@@ -9,16 +9,17 @@ export interface User {
 }
 
 export interface Recording {
-  media_id: string;
+  media_id: string | null;
   video_id: string;
   camera_id: string;
   filename?: string;
   duration_seconds: number;
-  playback_url: string;
+  playback_url: string | null;
   playback_status?: string;
   source_type?: 'upload' | 'simulation' | 'camera' | string;
   status?: 'ready' | 'queued' | 'processing' | 'failed' | string;
   capture_start?: string | null;
+  capture_end?: string | null;
   capture_timezone?: string | null;
   coverage?: { start_seconds: number; end_seconds: number } | null;
 }
@@ -64,6 +65,11 @@ export interface Camera {
   source_type: string;
   connection_status: string;
   searchable_until: string | null;
+  enabled?: boolean;
+  location?: string | null;
+  camera_group?: string | null;
+  mtx_path?: string | null;
+  live_url?: string | null;
 }
 
 export interface Job {

@@ -76,8 +76,166 @@ class PostgresVisualIndexTests(unittest.TestCase):
         migrate(schema=self.schema)
         with open_database(schema=self.schema, readonly=True) as c:
             self.assertEqual(c.execute('SELECT md5(row_to_json(s)::text) AS digest FROM scenes s').fetchone()['digest'], self.original)
-            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0005_indexed_coverage_only')
+            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0007_camera_configuration')
             self.assertEqual(c.execute("SELECT format_type(atttypid,atttypmod) AS t FROM pg_attribute WHERE attrelid='visual_embeddings'::regclass AND attname='embedding'").fetchone()['t'], 'vector(512)')
+
+    def test_camera_configuration_and_disabled_scope(self):
+        from src.stage12_workspace import PostgresWorkspaceStore
+        store = PostgresWorkspaceStore(lambda **kw: open_database(schema=self.schema, **kw))
+        camera = store.create_camera('RTSP-A', 'Loading dock', 'rtsp', 'dock/a',
+                                    location='North', camera_group='Outside')
+        self.assertEqual(camera['location'], 'North')
+        self.assertEqual(store.camera_for_mtx_path('dock/a')['source_type'], 'rtsp')
+        self.assertFalse(store.update_camera('RTSP-A', {'enabled': False})['enabled'])
+        self.assertIsNone(store.camera_for_mtx_path('dock/a'))
+        self.assertTrue(store.update_camera('RTSP-A', {'enabled': True})['enabled'])
+
+    def test_upload_is_playable_before_indexing(self):
+        from pathlib import Path
+        import shutil
+        import subprocess
+        import tempfile
+        from unittest.mock import patch
+
+        from fastapi.testclient import TestClient
+        from src.stage12 import create_app
+        from src.stage12_workspace import PostgresWorkspaceStore
+
+        if not shutil.which('ffmpeg') or not shutil.which('ffprobe'):
+            self.skipTest('FFmpeg and FFprobe are required for real media verification')
+        connect = lambda **kw: open_database(schema=self.schema, **kw)
+        store = PostgresWorkspaceStore(connect)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sample = root / 'fixture.mp4'
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=96x64:r=12',
+                            '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(sample)], check=True)
+            with patch('src.stage12.open_database', connect):
+                app = create_app(store=store, storage_root=root / 'managed')
+                with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 12345)) as client:
+                    setup = client.post('/api/setup/admin', json={'display_name':'Phase Two',
+                        'email':'phase2@example.test', 'password':'isolated-fixture-secret'})
+                    self.assertLess(setup.status_code, 300, setup.text)
+                    camera = client.post('/api/cameras', json={'camera_id':'UP', 'name':'Upload',
+                                                            'source_type':'upload', 'location':'Lab'})
+                    self.assertEqual(camera.status_code, 201, camera.text)
+                    with sample.open('rb') as clip:
+                        upload = client.post('/api/recordings/upload', files={'file':('fixture.mp4', clip, 'video/mp4')},
+                            data={'camera_id':'UP', 'capture_start_local':'2026-12-01T09:00',
+                                  'capture_timezone':'UTC'})
+                    self.assertLess(upload.status_code, 300, upload.text)
+                    app.state.catalog.refresh_if_due(force=True)
+                    rows = client.get('/api/recordings').json()['recordings']
+                    recording, = [row for row in rows if row['camera_id'] == 'UP']
+                    self.assertEqual(recording['playback_status'], 'available')
+                    self.assertEqual(recording['status'], 'queued')
+                    self.assertIsNone(recording['coverage'])
+                    self.assertEqual(recording['capture_end'], '2026-12-01T09:00:02+00:00')
+                    playback = client.get(recording['playback_url'], headers={'Range':'bytes=0-31'})
+                    self.assertEqual(playback.status_code, 206)
+                    self.assertEqual(len(playback.content), 32)
+                    scoped_media = app.state.catalog.items[recording['media_id']]
+                    self.store([self.sample(
+                        video=recording['video_id'], source_sha256=scoped_media['source_sha256'],
+                        source_camera_id='UP', source_video_path=str(scoped_media['path']),
+                        source_fps=12, source_duration_seconds=2.00001,
+                    )])
+                    app.state.catalog.refresh_if_due(force=True)
+                    refreshed, = [row for row in client.get('/api/recordings').json()['recordings']
+                                  if row['camera_id'] == 'UP']
+                    self.assertEqual(refreshed['playback_url'], recording['playback_url'])
+                    self.assertEqual(client.get(refreshed['playback_url'],
+                                                headers={'Range': 'bytes=0-31'}).status_code, 206)
+
+    def test_real_mediamtx_segment_enters_recording_catalog(self):
+        import socket
+        import subprocess
+        import tempfile
+        import time
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from fastapi.testclient import TestClient
+        from src.stage12 import create_app
+        from src.stage12_workspace import PostgresWorkspaceStore
+
+        binary = os.getenv('GROUP8_TEST_MEDIAMTX')
+        if not binary:
+            self.skipTest('Set GROUP8_TEST_MEDIAMTX to the installed MediaMTX executable')
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            port = sock.getsockname()[1]
+        connect = lambda **kw: open_database(schema=self.schema, **kw)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / 'mediamtx.yml'
+            config.write_text(f"""rtspAddress: 127.0.0.1:{port}
+rtspTransports: [tcp]
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+moq: no
+pathDefaults:
+  record: yes
+  recordPath: {root.as_posix()}/staging/%path/%s-%f
+  recordSegmentDuration: 60s
+paths:
+  fixture: {{}}
+""", encoding='utf-8')
+            server = subprocess.Popen([binary, str(config)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                for _ in range(50):
+                    try:
+                        with socket.create_connection(('127.0.0.1', port), timeout=.1):
+                            break
+                    except OSError:
+                        time.sleep(.1)
+                subprocess.run(['ffmpeg', '-v', 'error', '-re', '-f', 'lavfi', '-i', 'color=s=96x64:r=30',
+                                '-t', '6', '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
+                                '-g', '30', '-f', 'rtsp', '-rtsp_transport', 'tcp',
+                                f'rtsp://127.0.0.1:{port}/fixture'], timeout=20, check=True)
+                time.sleep(1)
+                segment, = (root / 'staging' / 'fixture').glob('*.mp4')
+            finally:
+                server.terminate()
+                server.wait(timeout=10)
+            with patch('src.stage12.open_database', connect), patch.dict(os.environ, {
+                'JARVISTRACE_MEDIAMTX_TOKEN': 'isolated-segment-fixture-token',
+                'JARVISTRACE_MEDIAMTX_RECORDINGS_ROOT': str(root / 'staging'),
+            }):
+                app = create_app(store=PostgresWorkspaceStore(connect), storage_root=root / 'managed')
+                with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 12345)) as client:
+                    self.assertEqual(client.post('/api/setup/admin', json={'display_name':'Phase Two',
+                        'email':'phase2@example.test', 'password':'isolated-fixture-secret'}).status_code, 201)
+                    self.assertEqual(client.post('/api/cameras',json={'camera_id':'LIVE','name':'Fixture',
+                                      'mtx_path':'fixture'}).status_code, 201)
+                    body = {'path': 'fixture', 'segment_path': str(segment)}
+                    headers = {'Authorization': 'Bearer isolated-segment-fixture-token'}
+                    event = client.post('/api/mediamtx/segment', json=body, headers=headers)
+                    self.assertEqual(event.status_code, 202, event.text)
+                    duplicate = client.post('/api/mediamtx/segment', json=body, headers=headers).json()
+                    self.assertTrue(duplicate['duplicate'])
+                    self.assertEqual(duplicate['job_id'], event.json()['job_id'])
+                    app.state.catalog.refresh_if_due(force=True)
+                    recording, = client.get('/api/recordings').json()['recordings']
+                    self.assertEqual(recording['playback_status'], 'available')
+                    self.assertEqual(recording['status'], 'queued')
+                    self.assertIsNotNone(recording['capture_end'])
+                    from src.recording_retention import expire_recording, retention_candidates
+                    self.assertEqual(retention_candidates('LIVE', 1, connect=connect), [])
+                    with connect() as conn:
+                        conn.execute("""UPDATE app_recordings SET status='ready', capture_start_utc=now()-interval '2 days',
+                            coverage_end_seconds=1 WHERE video_id=%s""", (recording['video_id'],))
+                        conn.execute("UPDATE indexing_jobs SET status='ready' WHERE video_id=%s", (recording['video_id'],))
+                    candidates = retention_candidates('LIVE', 1, connect=connect)
+                    self.assertEqual([row['video_id'] for row in candidates], [recording['video_id']])
+                    self.assertEqual(retention_candidates('OTHER', 1, connect=connect), [])
+                    self.assertEqual(expire_recording(candidates[0], root / 'managed', apply=True), 'expired')
+                    app.state.catalog.refresh_if_due(force=True)
+                    expired, = client.get('/api/recordings').json()['recordings']
+                    self.assertEqual(expired['playback_status'], 'unavailable')
+                    self.assertEqual(expired['status'], 'ready')
 
     def test_idempotent_insert_and_source_replacement_rejection(self):
         self.assertEqual(self.store([self.sample()]), 1)
@@ -99,6 +257,34 @@ class PostgresVisualIndexTests(unittest.TestCase):
         filtered = self.index.search(q, self.key, camera_id='CAM-A', start_seconds=1, end_seconds=3)
         self.assertEqual([r['frame_index'] for r in filtered], [20])
         self.assertEqual(self.index.search(q, 'x'*64), [])
+
+    def test_versioned_crop_retries_are_idempotent_and_baseline_excludes_them(self):
+        from src.workspace_crops import REVISION
+        crop = self.sample(frame=20, variant='crop', bbox_xyxy=[1,2,10,20],
+                           crop_provenance={'revision':REVISION})
+        legacy = self.sample(frame=30, variant='crop', bbox_xyxy=[1,2,10,20])
+        self.assertEqual(self.store([crop, legacy, self.sample()]), 3)
+        self.assertEqual(self.store([crop]), 0)
+        q = self.sample()['embedding']
+        ranked = self.index.search(q,self.key,variant='crop',crop_revision=REVISION)
+        self.assertEqual([(row['frame_index'],row['timestamp_seconds']) for row in ranked], [(20,2.0)])
+        baseline = self.index.search(q,self.key,exclude_versioned_crops=True)
+        self.assertEqual({row['frame_index'] for row in baseline}, {0,30})
+
+    def test_crop_class_filter_runs_before_candidate_limit(self):
+        from src.workspace_crops import REVISION
+        query = self.sample()['embedding']
+        weaker = np.zeros(512); weaker[1] = 1
+        phone = self.sample(frame=10,variant='crop',bbox_xyxy=[1,2,10,20],
+                            crop_provenance={'revision':REVISION,'class_id':67})
+        laptop = self.sample(frame=20,vector=weaker,variant='crop',bbox_xyxy=[1,2,10,20],
+                             crop_provenance={'revision':REVISION,'class_id':63})
+        self.store([phone,laptop])
+        def retrieve(class_id):
+            return self.index.search(query,self.key,limit=1,variant='crop',
+                                     crop_revision=REVISION,crop_class_ids=(class_id,))
+        self.assertEqual(retrieve(28), [])
+        self.assertEqual([row['frame_index'] for row in retrieve(63)], [20])
 
     def test_invalid_rows_roll_back_whole_batch(self):
         for bad in [self.sample(frame=100), self.sample(timestamp_seconds=5),

@@ -1,0 +1,15 @@
+# JarvisTrace project status
+
+Phase 2 extends the existing upload, MediaMTX and recording pipeline. See the [Phase 2 report](PHASE_REPORTS/PHASE_02.md) for the release gate and [operations guide](../JARVISTRACE_FRONTEND_AND_OPERATIONS.md) for startup. The [project audit](../PROJECT_AUDIT.md) describes the original baseline. Crop relevance remains tracked separately in the [evaluation notes](../evaluation/FRESH_SOURCE_CROP_ROLLOUT_2026-11-25.md).
+
+Phase 2 rollout received a **conditional pass**. The live database is on `0007_camera_configuration`, and 42 of 42 segments reached Ready in the two-stream 1080p soak. Isolated Phase 3 development can begin when authorized. Playback latency and combined-workload memory headroom remain gates for adding a continuous workload to the demo. Physical CCTV commissioning remains an operational follow-up.
+
+Phase 3 is conditionally verified for offline use. See [Phase 3 report](PHASE_REPORTS/PHASE_03.md). Continuous tracking and Phase 4 remain gated.
+
+Phase 3.1 adds a labeled offline pilot. Phase 4 and continuous tracking remain gated on a representative held-out evaluation and verified infrastructure and workload checks.
+
+Phase 3.2 allows bounded offline Phase 4 development subject to source-bound inputs and optional tracks. Continuous tracking deployment failed its verification gate. See [Phase 3.2](PHASE_REPORTS/PHASE_03_FINAL_VALIDATION.md).
+
+Phase 4 conditionally passed bounded offline indexing and scoped search. See [Phase 4](PHASE_REPORTS/PHASE_04.md). Existing search remains the default.
+
+Phase 4.1 held-out comparison retained the workspace search default. Context crops improved positive ranking on seven reviewed G507 clips, and both verified absent queries still returned candidates in every profile.

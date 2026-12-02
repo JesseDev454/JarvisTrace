@@ -1,0 +1,42 @@
+# Architecture decisions
+
+## Phase 2 camera and recording contracts
+
+```mermaid
+flowchart LR
+    RTSP["Authorized RTSP or simulator"] --> MTX["MediaMTX"]
+    MTX --> STAGE["Closed fMP4 segment"]
+    STAGE --> HOOK["Completion hook"]
+    UPLOAD["Administrator MP4 upload"] --> INGEST["Validate and hash"]
+    HOOK --> INGEST
+    INGEST --> STORAGE["Managed media"]
+    INGEST --> DB["PostgreSQL recordings and jobs"]
+    DB --> WORKER["Existing indexing worker"]
+    STORAGE --> HTTP["Authenticated Range playback"]
+    MTX --> LIVE["Scoped HLS and readiness"]
+```
+
+The app stores aliases only. Configure explicitly authorized RTSP upstreams under `paths` in a private MediaMTX configuration or via its environment overrides. Use a unique alias with `source: rtsp://...`, `rtspTransport: tcp` and `sourceOnDemand: no` for continuous capture. Restrict upstreams to known camera hosts. Browser-ready H.264 is the supported baseline. Transcode incompatible authorized feeds upstream before publishing. Keep the bundled listeners on loopback and keep upstream credentials out of Git and browser responses.
+
+| Request | Successful response |
+| --- | --- |
+| `GET /api/cameras` | `{cameras: [...]}` for the signed-in scope. Rows carry `camera_id`, `name`, `source_type`, `mtx_path`, `enabled`, `location`, `camera_group`, `connection_status`, `connected_since`, `live_url` and the legacy relative `searchable_until`. Readiness can be `online`, `offline`, `unknown`, `disabled` or `upload only`. |
+| `POST /api/cameras` | Administrator sends `camera_id`, `name`, optional `source_type`, `mtx_path`, `location` and `camera_group`. Returns 201 with `{camera: ...}`. ID and stream alias must be unique. |
+| `PATCH /api/cameras/{camera_id}` | Administrator sends any of `name`, `location`, `camera_group`, `enabled`. Null clears location/group. Returns `{camera: ...}`. Disabled cameras reject new uploads and hook events and disappear from investigator scope. Administrators can still access historical footage. Disabling the app camera leaves the MediaMTX source running until its operator disables it. |
+| `GET /api/cameras/{camera_id}/live/{asset}` | Scoped HLS playlist or segment from the configured loopback MediaMTX HLS server. Start with `index.m3u8`. Subsequent asset URLs may carry the MediaMTX `session` UUID query. Every asset request checks the JarvisTrace session and camera scope. The browser uses HLS.js with a native fallback. |
+| `POST /api/recordings/upload` | Administrator sends multipart `file`, `camera_id` and optional `capture_start_local` and `capture_timezone`. Returns 202 with the queued recording and job identifiers. |
+| `POST /api/mediamtx/segment` | Local bearer-token hook sends JSON `path` and `segment_path`. Returns 202 with `video_id`, `job_id`, `status` and `duplicate`. Transient errors are retried with bounded delays; invalid files and out-of-root paths are rejected. |
+| `GET /api/recordings` | Scoped `recordings` list. `playback_status` and `playback_url` describe local media. `status` and `coverage` describe indexing. `capture_start` and exclusive `capture_end` are UTC ISO timestamps or null. End is start plus probed duration. |
+| `GET /media/{media_id}` | Authenticated MP4 bytes with HTTP Range support. Missing or changed content fails playback verification. |
+
+Camera status is MediaMTX path readiness sampled on request. Historical file availability and index readiness are independent. The MediaMTX filename timestamp represents local recorder time. Uploads use the supplied capture clock. Absolute alignment to an upstream camera clock is uncalibrated.
+
+The hook posts to loopback port 8770 by default. Set `JARVISTRACE_MEDIAMTX_HOOK_PORT` when running an isolated API on a different local port. The hook and API share the existing token and recordings-root configuration.
+
+Default segment target is 60 seconds. MediaMTX closes at compatible frame boundaries or source end, so actual lengths vary. Configure `recordSegmentDuration` globally or per path. Set `recordDeleteAfter` only for staging once the operator has a reconciliation policy. The managed copy uses a separate path.
+
+Managed expiry is an explicit operator task. It selects aged, Ready segments from one named camera and requires the canonical managed filename and original content hash before removing the local original. The command defaults to a preview. Use `--hold VIDEO_ID` for footage exempt from cleanup. Uploads, pending or failed jobs, undated footage, other cameras and legacy files are excluded. Metadata and index evidence are retained. Once the original is removed, the recording listing shows playback as unavailable. The indexing status remains Ready.
+
+## Phase 3 offline job boundary
+
+A single process decodes selected CFR frames and applies YOLO once per sampled frame. Both trackers consume that same detector output for comparison. The investigation UI can inspect the persisted attachment files without requiring the demo stack or changing the production search database. Each source/rate pair has an independent report, and a segment boundary always starts a new tracker context. The report stores the model checksum, exact installed tracker settings and recording-relative timestamps.

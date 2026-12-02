@@ -1,0 +1,31 @@
+{
+  "camera": "CAM-TEST",
+  "recording": "test01",
+  "frame": 0,
+  "seconds": 0.0,
+  "category": "backpack",
+  "local_track": null,
+  "files": {
+    "frame": {
+      "sha256": "42e3e7005063025488aa14713a327e146dc7b1bc056e1e614b6a62e56908f8ef",
+      "size": [
+        360,
+        640
+      ]
+    },
+    "detection": {
+      "sha256": "af658c29b38e28f07132b02d416ad15bc19a7fbbfcbd653903b7665418f4c013",
+      "size": [
+        116,
+        108
+      ]
+    },
+    "context": {
+      "sha256": "e35186465682f527ce50477ddde54debb2f2fdc80203ce6ad5ceb8ae4968c830",
+      "size": [
+        162,
+        154
+      ]
+    }
+  }
+}

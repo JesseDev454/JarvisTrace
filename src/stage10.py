@@ -80,7 +80,7 @@ def _tracking_rows(path,video_id,camera_id,source_hash,metadata):
 
 def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
                     tracking_report=None,output_root=Path('outputs/stage10'),encoder=None,index=None,
-                    expected_source_sha256=None):
+                    expected_source_sha256=None,crop_detector=None,crop_revision=None):
     import cv2
     from PIL import Image
     if (not math.isfinite(every_seconds) or every_seconds<=0 or type(max_frames) is not int
@@ -124,7 +124,13 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
                 ok,pixels=cap.retrieve()
                 if not ok:
                     raise ValueError(f'Failed to decode frame {i}')
-                variants=[('frame',pixels,None,None)]
+                variants=[] if crop_detector else [('frame',pixels,None,None)]
+                if crop_detector and len(samples)<500:
+                    for proposal in crop_detector(pixels)[:500-len(samples)]:
+                        x1,y1,x2,y2=proposal['bbox_xyxy']
+                        provenance=dict(kind='unreviewed_detector_output',revision=crop_revision,
+                                        class_id=proposal['class_id'],confidence=proposal['confidence'])
+                        variants.append(('crop',pixels[y1:y2,x1:x2],[x1,y1,x2,y2],provenance))
                 for row in tracking.get(i,[]):
                     bbox = row['bbox_xyxy']
                     if (len(bbox)!=4 or not all(math.isfinite(v) for v in bbox)
@@ -148,7 +154,7 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
         cap.release()
     if _file_hash(source)!=digest:
         raise ValueError('Source changed during decoding; no embeddings were inserted')
-    if not samples:
+    if not samples and not (crop_detector and observed_frames):
         raise ValueError('No frames sampled')
     decode_seconds=time.perf_counter()-started
     load_started=time.perf_counter()
@@ -164,7 +170,7 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
         full_frame_samples=sum(s['variant']=='frame' for s in samples),crop_samples=sum(s['variant']=='crop' for s in samples),
         requested_interval_seconds=every_seconds,actual_interval_seconds=stride/fps,
         sampling_complete=observed_frames==len(range(0,frame_count,stride)),
-        last_sample_seconds=samples[-1]['timestamp_seconds'],max_frames=max_frames,
+        last_sample_seconds=((observed_frames-1)*stride)/fps,max_frames=max_frames,
         decoded_sample_sha256=hashlib.sha256(json.dumps(samples,sort_keys=True).encode()).hexdigest(),
         decode_seconds=decode_seconds,encoder_load_seconds=load_seconds,inserted_embeddings=0,
         completed_samples=0,status='indexing',report_path=str(report_path.resolve()))

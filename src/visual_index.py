@@ -112,7 +112,8 @@ class VisualIndex:
                 count(*) FILTER(WHERE variant='crop') AS crops FROM visual_embeddings''').fetchone()
 
     def search(self,vector,encoder_key,*,limit=10,camera_id=None,video_id=None,
-               start_seconds=None,end_seconds=None,variant=None,camera_ids=None):
+               start_seconds=None,end_seconds=None,variant=None,camera_ids=None,
+               crop_revision=None,exclude_versioned_crops=False,crop_class_ids=None):
         if type(limit) is not int or not 1<=limit<=100:
             raise ValueError('Result limit must be 1..100')
         for value in (start_seconds,end_seconds):
@@ -123,6 +124,16 @@ class VisualIndex:
         if variant not in (None,'frame','crop'):
             raise ValueError('Unknown visual variant')
         conditions,params = ['v.encoder_key=%s','v.source_camera_id IS NOT NULL'],[normalize_visual_vector(vector),encoder_key]
+        if crop_revision:
+            conditions.append("v.crop_provenance->>'revision'=%s")
+            params.append(crop_revision)
+        elif exclude_versioned_crops:
+            conditions.append("v.crop_provenance->>'revision' IS NULL")
+        if crop_class_ids is not None:
+            if variant != 'crop' or not crop_class_ids or any(type(i) is not int for i in crop_class_ids):
+                raise ValueError('Crop classes require crop-only search and integer class IDs')
+            conditions.append("v.crop_provenance->>'class_id'=ANY(%s::text[])")
+            params.append([str(i) for i in crop_class_ids])
         if camera_ids is not None:
             if not isinstance(camera_ids,(list,tuple)) or any(not isinstance(v,str) for v in camera_ids):
                 raise ValueError('Camera scope must be a list of camera IDs')

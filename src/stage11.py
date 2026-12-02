@@ -17,7 +17,8 @@ def search(query, *, camera_id=None, video_id=None, start_seconds=None,
            end_seconds=None, window_seconds=4, rrf_k=60, visual_weight=1,
            text_weight=1, limit=10, candidate_limit=100, variant=None,camera_ids=None,
            min_visual_similarity=None, min_text_similarity=None,
-           encoder=None, visual_index=None, text_index=None, text_embedder=None):
+           encoder=None, visual_index=None, text_index=None, text_embedder=None,
+           crop_revision=None,exclude_versioned_crops=False,crop_class_ids=None):
     if not isinstance(query,str) or not query.strip() or len(query)>1000:
         raise ValueError('Query must contain 1..1000 characters')
     if type(candidate_limit) is not int or not 1<=candidate_limit<=100:
@@ -34,19 +35,35 @@ def search(query, *, camera_id=None, video_id=None, start_seconds=None,
             raise ValueError('Requested camera is outside the authorized camera scope')
         filters['camera_ids']=camera_ids
     images=[]
+    raw_images=None
     descriptions=dict(results=[],disabled=True)
     if visual_weight>0:
         encoder=encoder or _encoder()
-        images=(visual_index or VisualIndex()).search(encoder.encode_text(query.strip()),
-                    _identity(encoder),limit=candidate_limit,variant=variant,**filters)
+        visual_filters=dict(filters)
+        if crop_revision:
+            visual_filters['crop_revision']=crop_revision
+        if exclude_versioned_crops:
+            visual_filters['exclude_versioned_crops']=True
+        index = visual_index or VisualIndex()
+        encoded = encoder.encode_text(query.strip())
+        key = _identity(encoder)
+        if crop_class_ids is not None:
+            images=index.search(encoded,key,limit=candidate_limit,variant=variant,
+                                crop_class_ids=crop_class_ids,**visual_filters)
+            if not images:
+                # Preserve the distinction between rejected evidence and an empty index.
+                raw_images=index.search(encoded,key,limit=candidate_limit,variant=variant,**visual_filters)
+        else:
+            images=index.search(encoded,key,limit=candidate_limit,variant=variant,**visual_filters)
     if text_weight>0:
         descriptions=(text_index or ReviewedTextIndex()).search(
                     (text_embedder or embed_text)(query.strip()),limit=candidate_limit,**filters)
     texts=descriptions['results']
     candidate_settings=dict(settings,limit=100)
-    raw_comparisons=dict(visual=fuse_windows(images,[],**candidate_settings),
+    raw_images = images if raw_images is None else raw_images
+    raw_comparisons=dict(visual=fuse_windows(raw_images,[],**candidate_settings),
                          text=fuse_windows([],texts,**candidate_settings),
-                         hybrid=fuse_windows(images,texts,**candidate_settings))
+                         hybrid=fuse_windows(raw_images,texts,**candidate_settings))
     raw_window_counts={mode:len(rows) for mode,rows in raw_comparisons.items()}
     accepted_settings=dict(candidate_settings,min_visual_similarity=min_visual_similarity,
                            min_text_similarity=min_text_similarity)

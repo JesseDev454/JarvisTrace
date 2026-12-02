@@ -155,41 +155,56 @@ class PostgresWorkspaceStore:
 
     def list_cameras(self, user):
         with self.connect(readonly=True) as conn:
-            rows = conn.execute("""SELECT c.camera_id,c.name,c.source_type,c.mtx_path,c.enabled,
+            rows = conn.execute("""SELECT c.camera_id,c.name,c.source_type,c.mtx_path,c.enabled,c.location,c.camera_group,
                 max(CASE WHEN r.status='ready' THEN r.coverage_end_seconds
                     WHEN r.video_id IS NULL AND EXISTS (SELECT 1 FROM visual_embeddings e
                         WHERE e.video_id=v.video_id AND e.source_camera_id IS NOT NULL)
                     THEN v.duration_seconds END) AS searchable_until
                 FROM app_cameras c LEFT JOIN video_recordings v ON v.camera_id=c.camera_id
                 LEFT JOIN app_recordings r USING(video_id)
-                WHERE c.enabled AND (%s='administrator' OR EXISTS (
+                WHERE %s='administrator' OR (c.enabled AND EXISTS (
                     SELECT 1 FROM app_camera_access a WHERE a.camera_id=c.camera_id AND a.user_id=%s))
                 GROUP BY c.camera_id ORDER BY c.camera_id""", (user["role"], user["id"])).fetchall()
-        return [dict(camera_id=r["camera_id"], name=r["name"], source_type=r["source_type"],
-                     connection_status="configured" if r["source_type"] == "mediamtx" else "available",
-                     searchable_until=format_relative(r["searchable_until"])) for r in rows]
+        return [{**r, "searchable_until": format_relative(r["searchable_until"])} for r in rows]
 
-    def create_camera(self, camera_id, name, source_type="mediamtx", mtx_path=None):
+    def create_camera(self, camera_id, name, source_type="mediamtx", mtx_path=None,
+                      *, location=None, camera_group=None):
         camera_id = camera_id.strip()
         name = name.strip()
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", camera_id):
             raise ValueError("Camera ID may contain letters, numbers, underscores, and hyphens")
         if not 1 <= len(name) <= 120:
             raise ValueError("Camera name must be 1 to 120 characters")
-        if source_type not in {"upload", "mediamtx"}:
+        if source_type not in {"upload", "mediamtx", "rtsp"}:
             raise ValueError("Unknown camera source type")
         mtx_path = mtx_path or camera_id
-        if source_type == "mediamtx" and not re.fullmatch(r"[A-Za-z0-9_/-]{1,120}", mtx_path):
+        if source_type != "upload" and not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", mtx_path):
             raise ValueError("MediaMTX path contains unsupported characters")
         with self.connect() as conn:
-            conn.execute("INSERT INTO app_cameras(camera_id,name,source_type,mtx_path) VALUES (%s,%s,%s,%s)",
-                         (camera_id, name, source_type, mtx_path if source_type == "mediamtx" else None))
-        return {"camera_id": camera_id, "name": name, "source_type": source_type,
-                "connection_status": "configured" if source_type == "mediamtx" else "available", "searchable_until": None}
+            row = conn.execute("""INSERT INTO app_cameras(camera_id,name,source_type,mtx_path,location,camera_group)
+                VALUES (%s,%s,%s,%s,%s,%s) RETURNING camera_id,name,source_type,mtx_path,location,camera_group,enabled""",
+                (camera_id, name, source_type, mtx_path if source_type != "upload" else None,
+                 location, camera_group)).fetchone()
+        return {**row, "searchable_until": None}
+
+    def update_camera(self, camera_id, changes):
+        with self.connect() as conn:
+            row = conn.execute("""SELECT camera_id,name,source_type,mtx_path,location,camera_group,enabled
+                FROM app_cameras WHERE camera_id=%s FOR UPDATE""", (camera_id,)).fetchone()
+            if row is None:
+                return None
+            row.update(changes)
+            if not row["name"].strip():
+                raise ValueError("Camera name must not be blank")
+            conn.execute("""UPDATE app_cameras SET name=%s,location=%s,camera_group=%s,enabled=%s
+                WHERE camera_id=%s""",
+                (row["name"].strip(), row["location"], row["camera_group"], row["enabled"], camera_id))
+        return next(camera for camera in self.list_cameras({"role": "administrator", "id": ""})
+                    if camera["camera_id"] == camera_id)
 
     def camera_for_mtx_path(self, mtx_path):
         with self.connect(readonly=True) as conn:
-            return conn.execute("SELECT camera_id FROM app_cameras WHERE mtx_path=%s AND enabled", (mtx_path,)).fetchone()
+            return conn.execute("SELECT camera_id,source_type FROM app_cameras WHERE mtx_path=%s AND enabled", (mtx_path,)).fetchone()
 
     def list_users(self):
         with self.connect(readonly=True) as conn:
@@ -272,7 +287,7 @@ class PostgresWorkspaceStore:
                     EXISTS(SELECT 1 FROM visual_embeddings e WHERE e.video_id=v.video_id AND e.source_camera_id IS NOT NULL) AS indexed
                     FROM video_recordings v LEFT JOIN app_recordings r USING(video_id)
                     WHERE EXISTS(SELECT 1 FROM visual_embeddings e WHERE e.video_id=v.video_id AND e.source_camera_id IS NOT NULL)
-                    OR r.status IN ('queued','processing','failed') ORDER BY v.video_id""").fetchall()
+                    OR r.video_id IS NOT NULL ORDER BY v.video_id""").fetchall()
             elif camera_ids:
                 rows = conn.execute("""SELECT v.video_id,coalesce(r.filename,v.video_id) AS filename,
                     coalesce(r.source_type,'indexed') AS source_type,coalesce(r.source_sha256,'') AS source_sha256,
@@ -282,12 +297,40 @@ class PostgresWorkspaceStore:
                     EXISTS(SELECT 1 FROM visual_embeddings e WHERE e.video_id=v.video_id AND e.source_camera_id IS NOT NULL) AS indexed
                     FROM video_recordings v LEFT JOIN app_recordings r USING(video_id)
                     WHERE v.camera_id=ANY(%s) AND (EXISTS(SELECT 1 FROM visual_embeddings e WHERE e.video_id=v.video_id AND e.source_camera_id IS NOT NULL)
-                    OR r.status IN ('queued','processing','failed')) ORDER BY v.video_id""", (camera_ids,)).fetchall()
+                    OR r.video_id IS NOT NULL) ORDER BY v.video_id""", (camera_ids,)).fetchall()
             else:
                 rows = []
         return rows
 
-    def finish_job(self, job_id, status, *, worker_id, failure_reason=None, coverage_end_seconds=None):
+    def crop_search_setting(self):
+        with self.connect(readonly=True) as conn:
+            return conn.execute(
+                'SELECT crop_search_enabled FROM workspace_search_settings WHERE singleton'
+            ).fetchone()['crop_search_enabled']
+
+    def set_crop_search_setting(self, enabled):
+        with self.connect() as conn:
+            conn.execute('UPDATE workspace_search_settings SET crop_search_enabled=%s WHERE singleton', (enabled,))
+
+    def has_crop_scope(self, revision, encoder_key, *, camera_ids=None, camera_id=None, video_id=None):
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute("""
+                SELECT (r.status='ready' AND r.crop_revision=%s) AS compatible
+                FROM video_recordings v LEFT JOIN app_recordings r USING(video_id)
+                WHERE (%s::text[] IS NULL OR v.camera_id=ANY(%s::text[]))
+                  AND (%s::text IS NULL OR v.camera_id=%s)
+                  AND (%s::text IS NULL OR v.video_id=%s)
+                  AND EXISTS (
+                    SELECT 1 FROM visual_embeddings e
+                    WHERE e.video_id=v.video_id AND e.encoder_key=%s
+                      AND e.source_camera_id=v.camera_id
+                      AND e.crop_provenance->>'revision' IS NULL
+                  )
+            """, (revision,camera_ids,camera_ids,camera_id,camera_id,video_id,video_id,encoder_key)).fetchall()
+        return bool(rows) and all(row['compatible'] is True for row in rows)
+
+    def finish_job(self, job_id, status, *, worker_id, failure_reason=None, coverage_end_seconds=None,
+                   crop_revision=None):
         with self.connect() as conn:
             row = conn.execute("""UPDATE indexing_jobs SET status=%s,failure_reason=%s,lease_owner=NULL,
                 lease_until=NULL,updated_at=now() WHERE job_id=%s AND lease_owner=%s AND status='processing'
@@ -297,8 +340,8 @@ class PostgresWorkspaceStore:
                 if coverage_end_seconds is None:
                     conn.execute("UPDATE app_recordings SET status=%s WHERE video_id=%s", (status,row["video_id"]))
                 else:
-                    conn.execute("UPDATE app_recordings SET status=%s,coverage_end_seconds=%s WHERE video_id=%s",
-                                 (status,coverage_end_seconds,row["video_id"]))
+                    conn.execute("UPDATE app_recordings SET status=%s,coverage_end_seconds=%s,crop_revision=%s WHERE video_id=%s",
+                                 (status,coverage_end_seconds,crop_revision,row["video_id"]))
             return row is not None
 
     def retry_job(self, job_id):

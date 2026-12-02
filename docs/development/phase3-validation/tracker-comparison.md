@@ -1,0 +1,3 @@
+# Tracker comparison
+
+On identical detections within each rate, the earlier G507 24-second run spent 0.39 and 4.87 seconds in ByteTrack and BoT-SORT at 5 FPS. At 10 FPS it spent 1.00 and 11.81 seconds respectively. The common end-to-end run took 21.20 and 39.96 seconds. Peak sampled RSS was 1.46 and 1.47 GiB, with 65.5 MiB peak PyTorch GPU allocation at both rates. The 5 FPS controlled labeling pilot found matching sampled ID results for both trackers. ByteTrack at 5 FPS remains the default recommendation for offline cost. No accuracy winner has been established. See the Phase 3 report for full raw-run locations.

@@ -1,0 +1,10 @@
+{
+  "source": "scene-search-prototype/videos/test01.mp4",
+  "provenance": "Manual visual review of three extracted frames, without using predictions to place boxes. Approximate visible pixel bounds. Fixed diagnostic subset of an already-used controlled clip.",
+  "classes": ["person", "backpack", "bottle"],
+  "frames": [
+    {"seconds":4,"objects":[["person-1","person",[273,25,523,359],"moving"],["backpack-1","backpack",[467,158,555,268],"partly occluded"],["bottle-1","bottle",[289,55,301,94],"small stationary"]]},
+    {"seconds":6,"objects":[["person-1","person",[278,46,510,359],"moving"],["backpack-1","backpack",[469,159,556,268],"partly occluded"],["bottle-1","bottle",[482,210,508,279],"partly occluded moving"]]},
+    {"seconds":7,"objects":[["person-1","person",[164,21,307,359],"moving"],["backpack-1","backpack",[467,159,557,268],"stationary"],["bottle-1","bottle",[484,211,509,279],"stationary"]]}
+  ]
+}

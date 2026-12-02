@@ -44,6 +44,15 @@ def frame_extraction(source,target,start,duration,fps):
     return spec,command
 
 
+def review_scope_instruction(clip_count):
+    """Describe the exact human-review scope for this generated pack."""
+    noun = 'clip' if clip_count == 1 else 'clips'
+    verb = 'Review the' if clip_count == 1 else 'Review all'
+    return (f'{verb} {clip_count} {noun} continuously before marking queries verified; '
+            f'record every relevant interval across the complete collection and confirm '
+            'negative labels only after reviewing its full duration.')
+
+
 def prepare(root,output,selections):
     root=Path(root).resolve();output=Path(output).resolve()
     output.mkdir(parents=True,exist_ok=True)
@@ -118,6 +127,7 @@ def prepare(root,output,selections):
         cards.append('<article><h2>'+html.escape(segment['clip_id'])+'</h2><p>'+html.escape(segment['observed'])+'</p><p>'+html.escape(source.name)+'</p><p>Source offset '+str(start)+'s; clip times start at 0. '+html.escape(segment['scenario'])+'</p><video aria-label="'+html.escape(segment['clip_id'])+'" controls preload="none" src="'+target.relative_to(output).as_posix()+'"></video><details><summary>Sampled preview (not exhaustive)</summary><img alt="Sampled preview for '+html.escape(segment['clip_id'])+'" src="previews/'+sheet.name+'"></details></article>')
         print(f'Prepared {video_id}: {start}..{start+duration}s',flush=True)
     ids=[c['video_id'] for c in clips]
+    review_instruction=review_scope_instruction(len(clips))
     proposed=[('q01','A person carrying a dark backpack.','backpack',True),
               ('q02','A dark bag resting on a bench.','bag',True),
               ('q03','A person carrying a shoulder bag.','shoulder bag',True),
@@ -129,7 +139,7 @@ def prepare(root,output,selections):
     queries=[dict(query_id=q,query=text,target_category=category,present=present,
                   review_status='proposed',reviewer=None,independent_of_predictions=True,
                   scope_video_ids=ids,scope_review_complete=False,relevant_intervals=[],
-                  notes='Hypothesis for human review, not an established event/absence. Review all seven clips; correct or reject unsupported queries.')
+                  notes='Hypothesis for human review, not an established event/absence. '+review_instruction+' Correct or reject unsupported queries.')
              for q,text,category,present in proposed]
     manifest=dict(format='group8-stage13-annotations-v1',clips=clips,queries=queries,
                   annotation_basis=config['selection_basis'],source_predictions_used=False)
@@ -138,7 +148,7 @@ def prepare(root,output,selections):
     if not annotation_path.exists():
         annotation_path.write_text(json.dumps(manifest,indent=2),encoding='utf-8')
     (output/'clips_manifest.json').write_text(json.dumps(dict(format='group8-stage13-clips-v1',clips=clips),indent=2))
-    (output/'review.html').write_text('<!doctype html><html lang="en"><meta charset="utf-8"><title>G507 independent annotation review</title><style>body{font:16px/1.5 system-ui;max-width:1100px;margin:32px auto;padding:20px}video,img{width:100%}article{border-top:1px solid #aaa;margin-top:30px;padding-top:20px}</style><h1>G507 annotation review</h1><p>All observations and query labels are PROPOSED. Watch continuous clips before marking verified. Do not consult retrieval predictions. Record every relevant interval across all seven clips; confirm negatives over the entire collection. Review annotations.proposed.json, save a separate annotations.verified.json and preserve the draft.</p>'+''.join(cards)+'</html>',encoding='utf-8')
+    (output/'review.html').write_text('<!doctype html><html lang="en"><meta charset="utf-8"><title>G507 independent annotation review</title><style>body{font:16px/1.5 system-ui;max-width:1100px;margin:32px auto;padding:20px}video,img{width:100%}article{border-top:1px solid #aaa;margin-top:30px;padding-top:20px}</style><h1>G507 annotation review</h1><p>All observations and query labels are PROPOSED. '+html.escape(review_instruction)+' Do not consult retrieval predictions. Review annotations.proposed.json, save a separate annotations.verified.json and preserve the draft.</p>'+''.join(cards)+'</html>',encoding='utf-8')
     return manifest
 
 

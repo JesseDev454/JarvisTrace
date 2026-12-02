@@ -56,9 +56,11 @@ be copied into the repository. The current workstation's binary is
 
 3. Back up the intended database, confirm the existing prototype schema, and
    apply additive migrations. The current Alembic head is
-   `0005_indexed_coverage_only`: `0004_jarvistrace_workspace` adds workspace
+   `0007_camera_configuration`: `0004_jarvistrace_workspace` adds workspace
    accounts, cameras, recording metadata, and jobs; `0005_indexed_coverage_only`
-   ensures queued and processing footage has no searchable coverage. The command
+   ensures queued and processing footage has no searchable coverage.
+   `0006_crop_search` adds the administrator opt-in and crop evidence revision.
+   `0007_camera_configuration` adds nullable camera location and group. The command
    checks/adopts the expected baseline before applying the revisions:
 
    ```powershell
@@ -104,7 +106,83 @@ at most 300 samples per job. Longer sources become searchable through the last
 verified sample; the displayed coverage watermark is partial. Incremental resume
 and longer-recording throughput are later performance work.
 
-## Simulate a live source through MediaMTX
+## Start, stop, and smoke test on Windows
+
+From the repository root in PowerShell:
+
+```powershell
+.\scripts\jarvistrace_demo.ps1 start
+# In another PowerShell window, from the same repository:
+.\scripts\jarvistrace_demo.ps1 stop
+```
+
+Open http://127.0.0.1:8770 after the launcher prints that it is ready. The
+launcher keeps running in the foreground. Ctrl+C also shuts it down. It checks
+the local PostgreSQL connection and migration revision, builds a missing
+frontend bundle, and starts FastAPI, one worker, and MediaMTX. It can start
+Docker Desktop and the existing `group8-postgres` container for the standard
+port 15432 setup. Shutdown leaves PostgreSQL available for subsequent runs.
+Use `-MediaMTX 'C:\path\to\mediamtx.exe'` when the binary is outside PATH
+and the standard Downloads folder.
+
+To loop footage, first configure the matching path in Cameras, then run:
+
+```powershell
+.\scripts\jarvistrace_demo.ps1 start -CameraPath CAM-TEST -VideoPath .\scene-search-prototype\videos\test01.mp4
+```
+
+For an automated production check, run from the repository root:
+
+```powershell
+.\scripts\jarvistrace_demo.ps1 smoke
+```
+
+Smoke starts and stops its own demo. It publishes the finite sample on two
+unique local paths, waits for both jobs to reach Ready, and uses Chrome or
+Playwright Chromium to check scoped search, playback, and access restrictions.
+It creates labeled smoke cameras, users, and recordings in the configured
+database. Logs and job IDs are under `outputs/demo_windows`. This check
+verifies the workflow. Search relevance still requires the reviewed evaluation.
+
+### Opt in to crop search
+
+An administrator can enable **Use crop search when footage has compatible crop
+evidence** under **Manage recordings → Cameras**. It defaults to off. New
+recordings get versioned object crop evidence from the worker. An indexing
+error in the crop stage leaves the recording usable with the regular ranking.
+Select a camera and recording with compatible evidence to exercise crop
+search. If any recording in the search scope lacks compatible evidence, the
+entire search uses the standard ranking. Text-only searches retain their
+existing behavior.
+
+For an explicit suitcase or laptop query, crop search requires the matching
+detector class before applying the similarity cutoff. This keeps phone crops
+out of those results. Phrases such as “suitcase or laptop” and “laptop bag”
+continue through ordinary crop ranking.
+
+Run the MediaMTX acceptance check with the reviewed 40-second Clip C:
+
+```powershell
+.\scripts\jarvistrace_demo.ps1 smoke -Crop -VideoPath '.\datasets\mevid\G507\evaluation\fresh_positive_candidate\clips\fresh_g507_c_case_b12c0cad8249_f2\video.mp4'
+```
+
+This temporarily enables crop search while it checks the scoped production
+browser, then restores the workspace setting. Run against the local demo
+workspace when it is idle.
+
+For the laptop and phone check, publish Charades C1DK7 as the positive and
+reviewed G507 Clip C as the separate negative recording:
+
+```powershell
+.\scripts\jarvistrace_demo.ps1 smoke -Crop `
+  -VideoPath '.\charades videos\C1DK7.mp4' `
+  -PhoneVideoPath '.\datasets\mevid\G507\evaluation\fresh_positive_candidate\clips\fresh_g507_c_case_b12c0cad8249_f2\video.mp4'
+```
+
+This checks the opening laptop interval (0–7 seconds), playback seek, and
+both laptop and suitcase queries against the recording containing phone crops.
+
+## Simulate a live source through MediaMTX manually
 
 The repository config records completed H.264/fMP4 segments under
 `mediamtx/recordings/<path>/` and invokes a local PowerShell hook when a segment
@@ -312,3 +390,17 @@ The production bundle served by FastAPI was opened in the local browser as an ad
 Next, keep the retrieval settings fixed and investigate the `q01`/clip 05 miss against its reviewed frames and indexed evidence. Do not relabel the interval or tune settings to hide the miss. Then sign in as the scoped investigator in the production browser and repeat both positive searches, the negative query, and restricted-camera checks. When CDN access is available, install Chromium revision 1243 and rerun `npm test` without the fallback executable. Repeat the latency run with the indexing worker already active and record that separate measurement before calling the demo ready.
 
 The full machine-readable evidence, including database revision, job/event identifiers, query outcomes, gap calculation, latency, and test results, is saved at `outputs/implementation/live-acceptance/results.json`. The research metrics shown in the app remain limited to the small, single-camera G507 validation round 2; they are not general accuracy estimates or proof of presence/absence. Full limitations remain in `docs/evaluation/STAGE13_VALIDATION_ROUND2_RESULTS.md`.
+
+## Phase 2 camera and recording operations
+
+After backing up the local database, apply the workspace migration and rebuild the frontend before restarting the demo. In **Manage recordings → Cameras**, register the camera ID and choose **Uploads only**, **Simulated stream**, or **Authorized RTSP**. For streams, the MediaMTX path must match the publishing alias or the private upstream configuration. Open **View live** when the source is online. Use **Recordings → Play recording** for closed files, including files waiting to be indexed.
+
+MediaMTX listens on loopback. Use the Control API at `http://127.0.0.1:9997/v3/paths/list` to distinguish an offline source from an unreachable relay. A source pulling from a physical camera needs a private MediaMTX path configured with an authorized RTSP URL, TCP transport and continuous pulling. Use a constant-frame-rate H.264 feed for recording validation.
+
+The 60-second segment default is configurable under `pathDefaults` or for a specific path. `recordDeleteAfter` governs only MediaMTX's staging folder. For managed recordings, preview the expiry policy from the project root. Use the actual camera ID and add one `--hold VIDEO_ID` for each exempt original.
+
+```powershell
+.\.venv\Scripts\python.exe -m src.recording_retention --camera CAM-TEST --days 30
+```
+
+Review the list, backups and holds before deliberately adding `--apply`. This expires verified originals for the selected stream camera and retains the catalog and index evidence. The default preview does not remove files. See the [Phase 2 report](development/PHASE_REPORTS/PHASE_02.md) and [request contracts](development/ARCHITECTURE_DECISIONS.md) for verification scope.

@@ -1,0 +1,24 @@
+{
+  "format": "group8-stage13-candidates-v1",
+  "selection_basis": "Fresh-source contact sheets only; no retrieval predictions or labels were consulted. Both excerpts are proposals for continuous human review. Object presence, category, event interval, and negative labels remain unverified.",
+  "segments": [
+    {
+      "clip_id": "fresh_g507_a_carried_item",
+      "source_filename": "2018-05-18.12-15-00.12-20-00.bus.G507.r13.avi",
+      "start_seconds": 50,
+      "duration_seconds": 40,
+      "evidence_seconds": [66.666667, 100.0],
+      "observed": "Sampled frames show people moving through the waiting area; a dark item appears on a person's back or side. Verify its identity and visibility interval in continuous playback.",
+      "scenario": "candidate carried bag; category and event unverified"
+    },
+    {
+      "clip_id": "fresh_g507_b_carried_item",
+      "source_filename": "2018-05-18.12-20-00.12-25-00.bus.G507.r13.avi",
+      "start_seconds": 0,
+      "duration_seconds": 40,
+      "evidence_seconds": [0, 33.366667],
+      "observed": "Sampled frames show people entering and occupying the waiting area; a dark item may be carried by one person. Verify presence, category, and intervals in continuous playback.",
+      "scenario": "candidate carried bag; category and event unverified"
+    }
+  ]
+}

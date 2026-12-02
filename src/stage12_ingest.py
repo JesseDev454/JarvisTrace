@@ -77,7 +77,7 @@ def inspect_mp4(path: Path, *, ffprobe: str | None = None, ffmpeg: str | None = 
 def _verify_constant_frame_rate(path: Path, nominal_fps: float, time_base: float,
                                 ffmpeg: str, timeout: int) -> None:
     """Check decoded frame timestamps, allowing only time-base rounding jitter."""
-    command = [ffmpeg, "-hide_banner", "-i", str(path), "-map", "0:v:0", "-vf", "vfrdet",
+    command = [ffmpeg, "-hide_banner", "-xerror", "-i", str(path), "-map", "0:v:0", "-vf", "vfrdet",
                "-an", "-f", "null", "-"]
     try:
         result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout)

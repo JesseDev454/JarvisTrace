@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>JarvisTrace tracking diagnostics</title>
+<style>
+body{font:16px system-ui;margin:2rem;background:#172029;color:#fff}
+label{display:block;margin:.8rem 0} figure{position:relative;margin:0;max-width:960px}
+video{display:block;width:100%}canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+img{max-width:240px}
+</style>
+<h1>Tracking diagnostics</h1>
+<label>Source video <input id="source" type="file" accept="video/*"></label>
+<label>Analysis report <input id="analysis" type="file" accept=".json"></label>
+<label>Representative crops <input id="crops" type="file" accept="image/jpeg" multiple></label>
+<label>Tracker <select id="tracker"><option value="bytetrack">ByteTrack</option><option value="botsort">BoT-SORT</option></select></label>
+<label>Track <select id="track"><option value="">All detections</option></select></label>
+<p id="status" role="status"></p>
+<figure><video id="video" controls></video><canvas id="overlay"></canvas></figure>
+<img id="crop" hidden alt="Representative crop of selected track">
+<script>
+const get=id=>document.getElementById(id);
+const video=get('video'), canvas=get('overlay'), context=canvas.getContext('2d');
+let report, videoUrl, cropUrl;
+get('source').onchange=()=>{
+  if(videoUrl) URL.revokeObjectURL(videoUrl);
+  if(get('source').files[0]) video.src=videoUrl=URL.createObjectURL(get('source').files[0]);
+};
+get('analysis').onchange=async()=>{
+  try {
+    report=JSON.parse(await get('analysis').files[0].text());
+    if(!Array.isArray(report.frames)||!report.tracks) throw Error('Unsupported report');
+    refreshTracks();
+  } catch(err) { report=null; get('status').textContent=err.message; }
+};
+function refreshTracks(){
+  const select=get('track');
+  select.replaceChildren(new Option('All detections',''));
+  for(const [id,item] of Object.entries(report?.tracks[get('tracker').value]||{}))
+    select.add(new Option(item.category+' '+id,id));
+  showCrop();
+}
+function showCrop(){
+  const crop=get('crop');
+  if(cropUrl) URL.revokeObjectURL(cropUrl);
+  const filename=report?.tracks[get('tracker').value]?.[get('track').value]?.crop;
+  const file=[...get('crops').files].find(item=>item.name===filename);
+  crop.hidden=!file;
+  if(file) crop.src=cropUrl=URL.createObjectURL(file);
+}
+get('tracker').onchange=refreshTracks;
+get('track').onchange=get('crops').onchange=showCrop;
+function draw(){
+  requestAnimationFrame(draw);
+  if(!report||!video.videoWidth)return;
+  if(canvas.width!==video.videoWidth||canvas.height!==video.videoHeight){
+    canvas.width=video.videoWidth; canvas.height=video.videoHeight;
+  }
+  context.clearRect(0,0,canvas.width,canvas.height);
+  const time=video.currentTime;
+  get('status').textContent=report.recording_id+' · '+time.toFixed(3)+' s';
+  const frame=report.frames.findLast(row=>row.seconds<=time);
+  if(!frame||time-frame.seconds>1/report.sample_fps+1/report.source_fps)return;
+  const name=get('tracker').value, id=get('track').value;
+  context.strokeStyle=context.fillStyle='#42f5cb';
+  context.font='18px system-ui';context.lineWidth=3;
+  for(const row of frame.detections){
+    if(id&&row.tracks[name]!==id)continue;
+    const [x,y,right,bottom]=row.box;
+    context.strokeRect(x,y,right-x,bottom-y);
+    context.fillText(row.category+' '+row.confidence.toFixed(2)+' '+(row.tracks[name]||''),x,Math.max(18,y-4));
+  }
+  const points=report.tracks[name][id]?.trajectory||[];
+  context.beginPath();
+  let previous=-2;
+  for(const [sample,seconds,x,y] of points){
+    if(seconds>time)break;
+    if(sample===previous+1)context.lineTo(x,y);
+    else context.moveTo(x,y);
+    previous=sample;
+  }
+  context.stroke();
+}
+draw();
+</script>
+</html>

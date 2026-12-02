@@ -1,0 +1,1393 @@
+{
+  "classes": [
+    "person",
+    "backpack",
+    "handbag",
+    "suitcase",
+    "bottle",
+    "laptop",
+    "cell phone"
+  ],
+  "clips": [
+    {
+      "id": "clip-01",
+      "split": "calibration",
+      "file": "datasets/mevid/G507/evaluation/frame_aligned/clips/g507_01_arrival_ceec5d52ec15_f2/video.mp4",
+      "sha256": "818251b86192a9bfb20863e95bab718e0913b47122e13d74eadb2335c58885bf",
+      "source_group": "ceec5d52ec15f881f5c5e24858714603c0c774c85725ac8b633ae0c17deb54b4",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-01-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000086.jpg",
+          "frame": 86,
+          "seconds": 2.8666666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000171.jpg",
+          "frame": 171,
+          "seconds": 5.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000343.jpg",
+          "frame": 343,
+          "seconds": 11.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000428.jpg",
+          "frame": 428,
+          "seconds": 14.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000600.jpg",
+          "frame": 600,
+          "seconds": 20.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000685.jpg",
+          "frame": 685,
+          "seconds": 22.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000856.jpg",
+          "frame": 856,
+          "seconds": 28.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-000942.jpg",
+          "frame": 942,
+          "seconds": 31.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-001028.jpg",
+          "frame": 1028,
+          "seconds": 34.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-001113.jpg",
+          "frame": 1113,
+          "seconds": 37.1,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-01-001199.jpg",
+          "frame": 1199,
+          "seconds": 39.96666666666667,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-02",
+      "split": "calibration",
+      "file": "datasets/mevid/G507/evaluation/frame_aligned/clips/g507_02_bench_a1f595ab998a_f2/video.mp4",
+      "sha256": "9a3801ae43478657d1193ecea6863e1461d6265a29ec46e7952a26fb6e3db5b5",
+      "source_group": "a1f595ab998a875b7b240a5712b5a848e3c0b50728e59ba2baa81c47a39d75ce",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-02-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000086.jpg",
+          "frame": 86,
+          "seconds": 2.8666666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000171.jpg",
+          "frame": 171,
+          "seconds": 5.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000343.jpg",
+          "frame": 343,
+          "seconds": 11.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000428.jpg",
+          "frame": 428,
+          "seconds": 14.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000600.jpg",
+          "frame": 600,
+          "seconds": 20.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000685.jpg",
+          "frame": 685,
+          "seconds": 22.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000856.jpg",
+          "frame": 856,
+          "seconds": 28.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-000942.jpg",
+          "frame": 942,
+          "seconds": 31.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-001028.jpg",
+          "frame": 1028,
+          "seconds": 34.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-001113.jpg",
+          "frame": 1113,
+          "seconds": 37.1,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-02-001199.jpg",
+          "frame": 1199,
+          "seconds": 39.96666666666667,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-03",
+      "split": "calibration",
+      "file": "datasets/mevid/G507/evaluation/frame_aligned/clips/g507_04_crossing_3b5398529833_f2/video.mp4",
+      "sha256": "603bf0b4b2b10550c35b8f345da0f8e295fbc050d759b1752dab2bc31c54f01a",
+      "source_group": "3b539852983395caa2829087bc37520fba411d6f6c24e1507fcb498d6d611f6f",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-03-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000086.jpg",
+          "frame": 86,
+          "seconds": 2.8666666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000171.jpg",
+          "frame": 171,
+          "seconds": 5.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000343.jpg",
+          "frame": 343,
+          "seconds": 11.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000428.jpg",
+          "frame": 428,
+          "seconds": 14.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000600.jpg",
+          "frame": 600,
+          "seconds": 20.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000685.jpg",
+          "frame": 685,
+          "seconds": 22.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000856.jpg",
+          "frame": 856,
+          "seconds": 28.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-000942.jpg",
+          "frame": 942,
+          "seconds": 31.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-001028.jpg",
+          "frame": 1028,
+          "seconds": 34.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-001113.jpg",
+          "frame": 1113,
+          "seconds": 37.1,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-03-001199.jpg",
+          "frame": 1199,
+          "seconds": 39.96666666666667,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-04",
+      "split": "calibration",
+      "file": "datasets/mevid/G507/evaluation/frame_aligned/clips/g507_05_luggage_c0a92d649884_f2/video.mp4",
+      "sha256": "3632bd49d61ddf311e4bdc8e3622054d50fc76d4e65db1c93ca3a2599cc13430",
+      "source_group": "c0a92d64988473e1ba9d4e6967f7b2a448c1dba99624966c0acecb73a971768a",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-04-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000086.jpg",
+          "frame": 86,
+          "seconds": 2.8666666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000171.jpg",
+          "frame": 171,
+          "seconds": 5.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000343.jpg",
+          "frame": 343,
+          "seconds": 11.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000428.jpg",
+          "frame": 428,
+          "seconds": 14.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000600.jpg",
+          "frame": 600,
+          "seconds": 20.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000685.jpg",
+          "frame": 685,
+          "seconds": 22.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000856.jpg",
+          "frame": 856,
+          "seconds": 28.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-000942.jpg",
+          "frame": 942,
+          "seconds": 31.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-001028.jpg",
+          "frame": 1028,
+          "seconds": 34.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-001113.jpg",
+          "frame": 1113,
+          "seconds": 37.1,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-04-001199.jpg",
+          "frame": 1199,
+          "seconds": 39.96666666666667,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-05",
+      "split": "held-out",
+      "file": "datasets/mevid/G507/evaluation/validation_round2/clips/g507_v2_01_d78d8764e5fd_f2/video.mp4",
+      "sha256": "70947ca39074815f1af9c718556b7e96e1fd4acf752d4f6c542c78c732e4b113",
+      "source_group": "d78d8764e5fde3c6a632ffbea58fa3b7e81abd91e8bf8148dc2d376ce2b157fb",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-05-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000064.jpg",
+          "frame": 64,
+          "seconds": 2.1333333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000128.jpg",
+          "frame": 128,
+          "seconds": 4.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000193.jpg",
+          "frame": 193,
+          "seconds": 6.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000321.jpg",
+          "frame": 321,
+          "seconds": 10.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000385.jpg",
+          "frame": 385,
+          "seconds": 12.833333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000450.jpg",
+          "frame": 450,
+          "seconds": 15.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000578.jpg",
+          "frame": 578,
+          "seconds": 19.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000642.jpg",
+          "frame": 642,
+          "seconds": 21.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000706.jpg",
+          "frame": 706,
+          "seconds": 23.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000835.jpg",
+          "frame": 835,
+          "seconds": 27.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-05-000899.jpg",
+          "frame": 899,
+          "seconds": 29.966666666666665,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-06",
+      "split": "held-out",
+      "file": "datasets/mevid/G507/evaluation/validation_round2/clips/g507_v2_02_7a5a21eb8f18_f2/video.mp4",
+      "sha256": "301c55d71f64dd65e32d3232695078150e5a4a5d0f12b6df67dfecb49b18e2dd",
+      "source_group": "7a5a21eb8f18b340d2981e341ba3b7b4ea8a62a7da7f4bb26df84274352059d9",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-06-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000064.jpg",
+          "frame": 64,
+          "seconds": 2.1333333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000128.jpg",
+          "frame": 128,
+          "seconds": 4.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000193.jpg",
+          "frame": 193,
+          "seconds": 6.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000321.jpg",
+          "frame": 321,
+          "seconds": 10.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000385.jpg",
+          "frame": 385,
+          "seconds": 12.833333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000450.jpg",
+          "frame": 450,
+          "seconds": 15.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000578.jpg",
+          "frame": 578,
+          "seconds": 19.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000642.jpg",
+          "frame": 642,
+          "seconds": 21.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000706.jpg",
+          "frame": 706,
+          "seconds": 23.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000835.jpg",
+          "frame": 835,
+          "seconds": 27.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-06-000899.jpg",
+          "frame": 899,
+          "seconds": 29.966666666666665,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-07",
+      "split": "held-out",
+      "file": "datasets/mevid/G507/evaluation/validation_round2/clips/g507_v2_03_a46ea474a7a5_f2/video.mp4",
+      "sha256": "e11db85c7a8d39cf75d3e927ccd45c3476f8351111cfdbd65e5ea1b11b5820b5",
+      "source_group": "a46ea474a7a58de1b942e8725bc9df0fa1b9cdadb042ef83b23005e69df4dd13",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-07-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000064.jpg",
+          "frame": 64,
+          "seconds": 2.1333333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000128.jpg",
+          "frame": 128,
+          "seconds": 4.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000193.jpg",
+          "frame": 193,
+          "seconds": 6.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000321.jpg",
+          "frame": 321,
+          "seconds": 10.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000385.jpg",
+          "frame": 385,
+          "seconds": 12.833333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000450.jpg",
+          "frame": 450,
+          "seconds": 15.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000578.jpg",
+          "frame": 578,
+          "seconds": 19.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000642.jpg",
+          "frame": 642,
+          "seconds": 21.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000706.jpg",
+          "frame": 706,
+          "seconds": 23.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000835.jpg",
+          "frame": 835,
+          "seconds": 27.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-07-000899.jpg",
+          "frame": 899,
+          "seconds": 29.966666666666665,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-08",
+      "split": "held-out",
+      "file": "datasets/mevid/G507/evaluation/validation_round2/clips/g507_v2_04_542ab7a8fb01_f2/video.mp4",
+      "sha256": "ceb8d9cd12bf8a7a722018bb1a325f595560e85d043670abb80551e5b4ec66d5",
+      "source_group": "542ab7a8fb0124ceb0448d8941172cce7d11bcf1f231cdeedb69ac0d34cbe876",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-08-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000064.jpg",
+          "frame": 64,
+          "seconds": 2.1333333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000128.jpg",
+          "frame": 128,
+          "seconds": 4.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000193.jpg",
+          "frame": 193,
+          "seconds": 6.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000321.jpg",
+          "frame": 321,
+          "seconds": 10.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000385.jpg",
+          "frame": 385,
+          "seconds": 12.833333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000450.jpg",
+          "frame": 450,
+          "seconds": 15.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000578.jpg",
+          "frame": 578,
+          "seconds": 19.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000642.jpg",
+          "frame": 642,
+          "seconds": 21.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000706.jpg",
+          "frame": 706,
+          "seconds": 23.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000835.jpg",
+          "frame": 835,
+          "seconds": 27.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-08-000899.jpg",
+          "frame": 899,
+          "seconds": 29.966666666666665,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-09",
+      "split": "held-out",
+      "file": "datasets/mevid/G507/evaluation/validation_round2/clips/g507_v2_05_941e0bdd49f3_f2/video.mp4",
+      "sha256": "506878d298b3e4f708e900904893023e784b06df4842fb2cee6e9bf2a5f127c9",
+      "source_group": "941e0bdd49f3b3006f2000674518d8a997f54045bfc5ef96f5fcbc2affaae863",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-09-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000064.jpg",
+          "frame": 64,
+          "seconds": 2.1333333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000128.jpg",
+          "frame": 128,
+          "seconds": 4.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000193.jpg",
+          "frame": 193,
+          "seconds": 6.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000321.jpg",
+          "frame": 321,
+          "seconds": 10.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000385.jpg",
+          "frame": 385,
+          "seconds": 12.833333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000450.jpg",
+          "frame": 450,
+          "seconds": 15.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000578.jpg",
+          "frame": 578,
+          "seconds": 19.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000642.jpg",
+          "frame": 642,
+          "seconds": 21.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000706.jpg",
+          "frame": 706,
+          "seconds": 23.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000835.jpg",
+          "frame": 835,
+          "seconds": 27.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-09-000899.jpg",
+          "frame": 899,
+          "seconds": 29.966666666666665,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-10",
+      "split": "held-out",
+      "file": "datasets/mevid/G507/evaluation/validation_round2/clips/g507_v2_06_5b6d7c83c973_f2/video.mp4",
+      "sha256": "15d91685348cae495f88172f4cdfa9fac98d169ab3e7823607dbccc181377432",
+      "source_group": "5b6d7c83c973669d40b35dfc88ef423eecd4414aff8afb12a2fd0eaa1992183a",
+      "fps": 30.0,
+      "frames": [
+        {
+          "image": "clip-10-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000064.jpg",
+          "frame": 64,
+          "seconds": 2.1333333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000128.jpg",
+          "frame": 128,
+          "seconds": 4.266666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000193.jpg",
+          "frame": 193,
+          "seconds": 6.433333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000257.jpg",
+          "frame": 257,
+          "seconds": 8.566666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000321.jpg",
+          "frame": 321,
+          "seconds": 10.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000385.jpg",
+          "frame": 385,
+          "seconds": 12.833333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000450.jpg",
+          "frame": 450,
+          "seconds": 15.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000514.jpg",
+          "frame": 514,
+          "seconds": 17.133333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000578.jpg",
+          "frame": 578,
+          "seconds": 19.266666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000642.jpg",
+          "frame": 642,
+          "seconds": 21.4,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000706.jpg",
+          "frame": 706,
+          "seconds": 23.533333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000771.jpg",
+          "frame": 771,
+          "seconds": 25.7,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000835.jpg",
+          "frame": 835,
+          "seconds": 27.833333333333332,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-10-000899.jpg",
+          "frame": 899,
+          "seconds": 29.966666666666665,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-11",
+      "split": "calibration",
+      "file": "scene-search-prototype/videos/test01.mp4",
+      "sha256": "12a1f8132ea778d577ff882982c9479aaf92cc0e30a3d5a8ed39a960d8453e65",
+      "source_group": "12a1f8132ea778d577ff882982c9479aaf92cc0e30a3d5a8ed39a960d8453e65",
+      "fps": 24.0,
+      "frames": [
+        {
+          "image": "clip-11-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000017.jpg",
+          "frame": 17,
+          "seconds": 0.7083333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000034.jpg",
+          "frame": 34,
+          "seconds": 1.4166666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000051.jpg",
+          "frame": 51,
+          "seconds": 2.125,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000068.jpg",
+          "frame": 68,
+          "seconds": 2.8333333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000085.jpg",
+          "frame": 85,
+          "seconds": 3.5416666666666665,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000102.jpg",
+          "frame": 102,
+          "seconds": 4.25,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000120.jpg",
+          "frame": 120,
+          "seconds": 5.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000137.jpg",
+          "frame": 137,
+          "seconds": 5.708333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000154.jpg",
+          "frame": 154,
+          "seconds": 6.416666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000171.jpg",
+          "frame": 171,
+          "seconds": 7.125,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000188.jpg",
+          "frame": 188,
+          "seconds": 7.833333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000205.jpg",
+          "frame": 205,
+          "seconds": 8.541666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000222.jpg",
+          "frame": 222,
+          "seconds": 9.25,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-11-000239.jpg",
+          "frame": 239,
+          "seconds": 9.958333333333334,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    },
+    {
+      "id": "clip-12",
+      "split": "calibration",
+      "file": "laptop_test.mp4",
+      "sha256": "332dae37ec1c6547c8627a55fee27d1eb4a766ab2c1bd68fd01b6f004567e272",
+      "source_group": "332dae37ec1c6547c8627a55fee27d1eb4a766ab2c1bd68fd01b6f004567e272",
+      "fps": 24.0,
+      "frames": [
+        {
+          "image": "clip-12-000000.jpg",
+          "frame": 0,
+          "seconds": 0.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000017.jpg",
+          "frame": 17,
+          "seconds": 0.7083333333333334,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000034.jpg",
+          "frame": 34,
+          "seconds": 1.4166666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000051.jpg",
+          "frame": 51,
+          "seconds": 2.125,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000068.jpg",
+          "frame": 68,
+          "seconds": 2.8333333333333335,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000085.jpg",
+          "frame": 85,
+          "seconds": 3.5416666666666665,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000102.jpg",
+          "frame": 102,
+          "seconds": 4.25,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000120.jpg",
+          "frame": 120,
+          "seconds": 5.0,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000137.jpg",
+          "frame": 137,
+          "seconds": 5.708333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000154.jpg",
+          "frame": 154,
+          "seconds": 6.416666666666667,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000171.jpg",
+          "frame": 171,
+          "seconds": 7.125,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000188.jpg",
+          "frame": 188,
+          "seconds": 7.833333333333333,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000205.jpg",
+          "frame": 205,
+          "seconds": 8.541666666666666,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000222.jpg",
+          "frame": 222,
+          "seconds": 9.25,
+          "reviewed": false,
+          "objects": []
+        },
+        {
+          "image": "clip-12-000239.jpg",
+          "frame": 239,
+          "seconds": 9.958333333333334,
+          "reviewed": false,
+          "objects": []
+        }
+      ]
+    }
+  ]
+}

@@ -6,10 +6,14 @@ import tempfile
 import subprocess
 import shutil
 from src.stage13_prepare import validate_segment,frame_extraction
-from src.stage13_prepare import prepare
+from src.stage13_prepare import prepare,review_scope_instruction
 
 
 class SegmentTests(unittest.TestCase):
+    def test_review_instructions_match_the_actual_clip_count(self):
+        self.assertIn('Review all 2 clips',review_scope_instruction(2))
+        self.assertIn('Review the 1 clip',review_scope_instruction(1))
+
     @unittest.skipUnless(shutil.which('ffmpeg'),'FFmpeg required for exact frame mapping regression')
     def test_real_extraction_starts_and_ends_at_selected_frames(self):
         import cv2

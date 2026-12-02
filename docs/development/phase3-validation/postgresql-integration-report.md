@@ -1,0 +1,10 @@
+# PostgreSQL integration
+
+The Docker Linux-engine pipe was initially absent and PostgreSQL port 15432 refused connections. The normal Program Files location was absent. The installer registry and CLI identified a per-user Docker Desktop installation. Starting its executable restored the engine and existing group8-postgres container. The production database accepted a read-only application connection and reported 0007_camera_configuration, pgvector 0.8.7, 18 cameras, 832 recordings and 86,771 embeddings. No database, WSL distribution, recordings or account state was reset.
+
+The Phase 2 baseline is 252 tests with PostgreSQL and MediaMTX enabled and a later focused run after the HLS change. Phase 3 reported 236 passing, 20 skipped without the PostgreSQL opt-in. The offline tracker persists JSON and crops. It has no SQL schema or foreign keys to validate. PostgreSQL persistence, migration safety for tracking records, and retention interaction with its artifacts remain open. The live revision was verified by read-only query. The demo root, session endpoint and MediaMTX Control API each returned HTTP 200 after restart. Published demo tracking remains disabled.
+
+
+The 20 previously skipped cases were PostgreSQL gated. They comprise six reviewed-text tests, one crop clone test, one evaluation indexing test and twelve workspace/visual-index tests, including the opt-in MediaMTX real-segment case. See outputs/phase3-validation/pytest.txt for the exact test locations.
+
+The PostgreSQL-enabled rerun used a disposable schema-only database, GROUP8_TEST_POSTGRES=1, GROUP8_TEST_MEDIAMTX pointing to v1.21.3, and PYTHONPATH pointing to the absolute scene-search-prototype path. The command python -m pytest --import-mode=importlib -q -rs passed 256 tests and 93 subtests with zero skips. This includes all 20 opt-in cases and four additions since the earlier 252-test rollup (the MediaMTX HLS regression and three tracker sampling cases). The two new metric scorer tests ran separately and passed.

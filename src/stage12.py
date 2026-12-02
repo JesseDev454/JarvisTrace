@@ -14,7 +14,8 @@ import tempfile
 import threading
 import time
 from typing import Literal
-from uuid import uuid4
+from urllib.error import HTTPError
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
@@ -28,6 +29,7 @@ from starlette.staticfiles import StaticFiles
 from dotenv import dotenv_values
 
 from src.pg_config import ROOT, open_database
+from src.camera_infrastructure import camera_health, media_paths, open_live_asset
 from src.stage11 import search
 from src.stage12_ingest import (MAX_UPLOAD_BYTES, parse_browser_datetime, segment_ids,
     segment_start_from_record_path, sha256_file, store_upload)
@@ -163,7 +165,7 @@ class UploadBodyLimitMiddleware:
 
 
 class PlaybackCatalog:
-    """Startup snapshot, restricted to verified indexed files inside storage roots."""
+    """Verified managed recordings and pinned legacy index sources."""
     def __init__(self,rows,roots):
         self.items={}
         roots=[Path(p).resolve() for p in roots]
@@ -185,8 +187,10 @@ class PlaybackCatalog:
                         or file_hash(path)!=key[2]):
                     raise ValueError('Source unavailable')
                 media_id=hashlib.sha256('\0'.join(key).encode()).hexdigest()
+                stat=path.stat()
                 self.items[media_id]=dict(video_id=key[0],camera_id=key[1],source_sha256=key[2],
-                                         path=path,duration_seconds=duration)
+                                         path=path,duration_seconds=duration,
+                                         file_signature=(stat.st_size,stat.st_mtime_ns))
             except (OSError,ValueError,TypeError):
                 self.unavailable+=1
 
@@ -198,9 +202,15 @@ class PlaybackCatalog:
     @staticmethod
     def database_rows():
         with open_database(readonly=True) as c:
-            return c.execute('''SELECT DISTINCT video_id,source_camera_id AS camera_id,
-                source_sha256,source_video_path,source_duration_seconds AS duration_seconds
-                FROM visual_embeddings WHERE source_camera_id IS NOT NULL''').fetchall()
+            return c.execute('''SELECT DISTINCT e.video_id,e.source_camera_id AS camera_id,
+                e.source_sha256,e.source_video_path,e.source_duration_seconds AS duration_seconds
+                FROM visual_embeddings e
+                WHERE e.source_camera_id IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM app_recordings r WHERE r.video_id=e.video_id
+                )
+                UNION ALL
+                SELECT v.video_id,v.camera_id,r.source_sha256,v.local_video_path,v.duration_seconds
+                FROM app_recordings r JOIN video_recordings v USING(video_id)''').fetchall()
 
     def refresh_if_due(self, *, force=False, interval_seconds=3):
         if not force and time.monotonic()-self._last_refresh < interval_seconds:
@@ -209,6 +219,9 @@ class PlaybackCatalog:
         grouped={}
         for row in rows:
             grouped.setdefault(source_key(row),[]).append(row)
+        current_ids={hashlib.sha256('\0'.join(key).encode()).hexdigest() for key in grouped}
+        for media_id in self.items.keys() - current_ids:
+            self.items.pop(media_id, None)
         for key,profiles in grouped.items():
             paths={Path(r['source_video_path']).resolve() for r in profiles}
             durations={float(r['duration_seconds']) for r in profiles}
@@ -219,20 +232,30 @@ class PlaybackCatalog:
             path=paths.pop(); duration=durations.pop()
             media_id=hashlib.sha256('\0'.join(key).encode()).hexdigest()
             prior=self.items.get(media_id)
-            if prior is not None:
+            if prior is not None and self.file_present(prior):
                 if prior['path']!=path or prior['duration_seconds']!=duration:
                     self.items.pop(media_id,None)
                     self.unavailable+=1
                 continue
+            self.items.pop(media_id,None)
             added=PlaybackCatalog(profiles,self.roots)
             self.items.update(added.items)
             self.unavailable+=added.unavailable
         self._last_refresh=time.monotonic()
 
+    @staticmethod
+    def file_present(item):
+        try:
+            stat=item['path'].stat()
+        except OSError:
+            return False
+        return (stat.st_size,stat.st_mtime_ns)==item['file_signature']
+
     def recordings(self):
         return [dict(media_id=k,video_id=v['video_id'],camera_id=v['camera_id'],
                      duration_seconds=v['duration_seconds'],playback_url='/media/'+k)
-                for k,v in sorted(self.items.items(),key=lambda item:(item[1]['camera_id'],item[1]['video_id']))]
+                for k,v in sorted(self.items.items(),key=lambda item:(item[1]['camera_id'],item[1]['video_id']))
+                if self.file_present(v)]
 
     def media_id_for(self,row):
         for key,value in self.items.items():
@@ -250,6 +273,9 @@ class SearchRequest(BaseModel):
     start_seconds:float|None=Field(default=None,ge=0)
     end_seconds:float|None=Field(default=None,gt=0)
     limit:int=Field(default=10,ge=1,le=20)
+    semantic_sources:list[Literal['frame','object','context','track']]|None=Field(default=None,min_length=1,max_length=4)
+    category:Literal['person','backpack','handbag','suitcase','bottle','laptop','cell phone']|None=None
+    offset:int=Field(default=0,ge=0,le=400)
 
     @field_validator('query')
     @classmethod
@@ -263,6 +289,12 @@ class SearchRequest(BaseModel):
     def check_times(self):
         if self.start_seconds is not None and self.end_seconds is not None and self.end_seconds<=self.start_seconds:
             raise ValueError('End time must follow start time')
+        if self.semantic_sources is None and (self.category or self.offset):
+            raise ValueError('Category and pagination require semantic sources')
+        if self.semantic_sources and len(set(self.semantic_sources)) != len(self.semantic_sources):
+            raise ValueError('Semantic sources must be unique')
+        if self.semantic_sources and self.mode=='text':
+            raise ValueError('Semantic sources require visual or hybrid mode')
         return self
 
 
@@ -294,8 +326,18 @@ class CameraCreateRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
     camera_id:str=Field(min_length=1,max_length=80)
     name:str=Field(min_length=1,max_length=120)
-    source_type:Literal['upload','mediamtx']='mediamtx'
+    source_type:Literal['upload','mediamtx','rtsp']='mediamtx'
     mtx_path:str|None=Field(default=None,max_length=120)
+    location:str|None=Field(default=None,max_length=120)
+    camera_group:str|None=Field(default=None,max_length=120)
+
+
+class CameraUpdateRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    name:str|None=Field(default=None,min_length=1,max_length=120)
+    location:str|None=Field(default=None,max_length=120)
+    camera_group:str|None=Field(default=None,max_length=120)
+    enabled:bool|None=None
 
 
 class MediaMTXSegmentRequest(BaseModel):
@@ -367,7 +409,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='no-referrer'
         response.headers['Cache-Control']='no-store'
-        response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+        response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
         return response
 
     def current_user(request):
@@ -490,15 +532,32 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             duration=float(row['duration_seconds'])
             status=row.get('status') or ('ready' if item else 'queued')
             capture=row.get('capture_start_utc')
+            capture_end=capture+timedelta(seconds=duration) if capture else None
             output.append(dict(media_id=item['media_id'] if item else None,video_id=video_id,
                 camera_id=row['camera_id'],filename=row.get('filename') or video_id,duration_seconds=duration,
                 playback_url=item['playback_url'] if item else None,playback_status='available' if item else 'unavailable',
                 source_type=row.get('source_type') or 'indexed',status=status,
-                capture_start=capture.isoformat() if capture else None,capture_timezone=row.get('capture_timezone'),
+                capture_start=capture.isoformat() if capture else None,
+                capture_end=capture_end.isoformat() if capture_end else None,
+                capture_timezone=row.get('capture_timezone'),
                 coverage=(dict(start_seconds=float(row.get('coverage_start_seconds') or 0),
                     end_seconds=float(duration if row.get('coverage_end_seconds') is None
                                       else row['coverage_end_seconds'])) if status=='ready' else None)))
         return dict(recordings=output,unavailable_sources=catalog.unavailable)
+
+    @app.get('/api/admin/search-settings')
+    def get_search_settings(request:Request):
+        admin_user(request)
+        return {'crop_search_enabled':store.crop_search_setting()}
+
+    @app.put('/api/admin/search-settings')
+    def put_search_settings(request:Request, payload:dict):
+        admin_user(request)
+        enabled=payload.get('crop_search_enabled')
+        if type(enabled) is not bool or set(payload)!={'crop_search_enabled'}:
+            raise HTTPException(422,'Supply a boolean crop_search_enabled setting')
+        store.set_crop_search_setting(enabled)
+        return {'crop_search_enabled':enabled}
 
     @app.post('/api/search')
     def run_search(body:SearchRequest,request:Request):
@@ -509,15 +568,28 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             raise HTTPException(503,'A search is already running. Try again shortly.')
         try:
             refresh_catalog()
-            args=body.model_dump(exclude={'query','mode'})
+            args=body.model_dump(exclude={'query','mode','semantic_sources','category','offset'})
             if user['role']!='administrator': args['camera_ids']=user.get('cameras',[])
-            args.update(visual_weight=0 if body.mode=='text' else 1,
+            if body.semantic_sources:
+                from src.phase4_semantic import search as semantic_search
+                semantic = semantic_search(body.query, sources=body.semantic_sources,
+                    category=body.category, offset=body.offset,
+                    minimum=configured_similarity_threshold('JARVISTRACE_MIN_VISUAL_SIMILARITY'), **args)
+                report=dict(comparison={body.mode:semantic['results']},
+                    raw_window_counts={body.mode:semantic['raw_total']},
+                    window_counts={body.mode:semantic['total']}, candidate_counts={},
+                    limitations='Cosine scores and rank fusion are ranking signals. Category filters apply to object evidence. Full frames remain eligible.',
+                    text_diagnostics={})
+            else:
+                args.update(visual_weight=0 if body.mode=='text' else 1,
                         text_weight=0 if body.mode=='visual' else 1,
                         min_visual_similarity=configured_similarity_threshold(
                             'JARVISTRACE_MIN_VISUAL_SIMILARITY'),
                         min_text_similarity=configured_similarity_threshold(
                             'JARVISTRACE_MIN_TEXT_SIMILARITY'))
-            report=search_fn(body.query,**args)
+                from src.workspace_crops import search_options
+                args.update(search_options(store,args,body.query))
+                report=search_fn(body.query,**args)
             results=[]
             for row in report['comparison'][body.mode]:
                 if user['role']!='administrator' and row['camera_id'] not in user.get('cameras',[]):
@@ -536,12 +608,17 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 mode:len(rows) for mode,rows in report['comparison'].items()}
             accepted_window_counts=report.get('window_counts') or {
                 mode:len(rows) for mode,rows in report['comparison'].items()}
-            result_status=('matches' if results else
+            result_status=('matches' if results else 'no_candidates' if body.offset else
                 'no_strong_match' if raw_window_counts.get(body.mode,0)>0 else 'no_candidates')
+            pagination={}
+            if body.semantic_sources:
+                total=accepted_window_counts.get(body.mode,0)
+                end=body.offset+len(results)
+                pagination=dict(total=total,next_offset=end if results and end<total else None)
             return dict(query=body.query,mode=body.mode,results=results,result_status=result_status,
                         raw_window_counts=raw_window_counts,accepted_window_counts=accepted_window_counts,
                         candidate_counts=report['candidate_counts'],limitations=report['limitations'],
-                        text_diagnostics=public_evidence(report['text_diagnostics']))
+                        text_diagnostics=public_evidence(report['text_diagnostics']),**pagination)
         except HTTPException:
             raise
         except Exception:
@@ -552,16 +629,60 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
     @app.get('/api/cameras')
     def cameras(request:Request):
         user=current_user(request)
-        try: return dict(cameras=store.list_cameras(user))
+        try: rows=store.list_cameras(user)
         except Exception: raise HTTPException(503,'Camera list unavailable. Check the local database.') from None
+        paths=media_paths() if any(row.get('mtx_path') for row in rows) else None
+        return dict(cameras=[camera_health(row,paths) for row in rows])
 
     @app.post('/api/cameras',status_code=201)
     def create_camera(body:CameraCreateRequest,request:Request):
         admin_user(request)
-        try: camera=store.create_camera(body.camera_id,body.name,body.source_type,body.mtx_path)
+        try: camera=store.create_camera(body.camera_id,body.name,body.source_type,body.mtx_path,
+                                        **body.model_dump(include={'location','camera_group'},exclude_unset=True))
         except ValueError as exc: raise HTTPException(422,str(exc)) from None
         except Exception: raise HTTPException(409,'Camera ID already exists or could not be saved') from None
-        return dict(camera=camera)
+        return dict(camera=camera_health(camera,media_paths() if camera.get('mtx_path') else None))
+
+    @app.patch('/api/cameras/{camera_id}')
+    def update_camera(camera_id:str,body:CameraUpdateRequest,request:Request):
+        admin_user(request)
+        changes=body.model_dump(exclude_unset=True)
+        if any(key in changes and changes[key] is None for key in ('name','enabled')):
+            raise HTTPException(422,'Camera name and enabled must have values')
+        try: camera=store.update_camera(camera_id,changes)
+        except ValueError as exc: raise HTTPException(422,str(exc)) from None
+        except Exception: raise HTTPException(503,'Camera could not be updated') from None
+        if camera is None: raise HTTPException(404,'Camera does not exist')
+        return dict(camera=camera_health(camera,media_paths() if camera.get('mtx_path') else None))
+
+    @app.get('/api/cameras/{camera_id}/live/{asset}')
+    def live_asset(camera_id:str,asset:str,request:Request,session:UUID|None=None):
+        user=current_user(request)
+        if not re.fullmatch(r'[A-Za-z0-9_-]+\.(m3u8|mp4|ts)',asset):
+            raise HTTPException(404,'Live stream asset is unavailable')
+        try:
+            camera=next((row for row in store.list_cameras(user) if row['camera_id']==camera_id),None)
+        except Exception:
+            raise HTTPException(503,'Camera configuration unavailable') from None
+        if not camera or not camera.get('enabled',True) or not camera.get('mtx_path'):
+            raise HTTPException(404,'Live stream is unavailable')
+        if not re.fullmatch(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*',camera['mtx_path']):
+            raise HTTPException(404,'Live stream is unavailable')
+        try:
+            upstream=open_live_asset(camera['mtx_path'],asset,session)
+        except HTTPError as exc:
+            exc.close()
+            raise HTTPException(404 if exc.code==404 else 503,'Live stream is unavailable') from None
+        except OSError:
+            raise HTTPException(503,'Live stream is unavailable') from None
+        media_type={'m3u8':'application/vnd.apple.mpegurl','mp4':'video/mp4','ts':'video/mp2t'}[asset.rsplit('.',1)[1]]
+
+        def stream():
+            with upstream:
+                while block:=upstream.read(65536):
+                    yield block
+
+        return StreamingResponse(stream(),media_type=media_type,background=BackgroundTask(upstream.close))
 
     @app.get('/api/users')
     def users(request:Request):
@@ -612,7 +733,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             if capture_timezone is not None and not isinstance(capture_timezone,str):
                 raise HTTPException(422,'Time zone must be text')
             camera_rows=await run_in_threadpool(store.list_cameras,{'role':'administrator','id':'','cameras':[]})
-            camera_ids={camera['camera_id'] for camera in camera_rows}
+            camera_ids={camera['camera_id'] for camera in camera_rows if camera.get('enabled',True)}
             if camera_id not in camera_ids: raise HTTPException(422,'Select a configured camera')
             captured,zone=parse_browser_datetime(capture_start_local,capture_timezone)
             saved=await run_in_threadpool(lambda:store_upload(file,filename=file.filename or '',
@@ -670,7 +791,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                                    probe=video_probe,expected_sha256=source_hash)
             result=store.enqueue_recording(video_id=saved['video_id'],camera_id=camera['camera_id'],path=saved['path'],
                 filename=saved['filename'],fps=saved['fps'],duration=saved['duration_seconds'],
-                source_sha256=saved['source_sha256'],source_type='mediamtx',capture_start=captured,
+                source_sha256=saved['source_sha256'],source_type=camera.get('source_type','mediamtx'),capture_start=captured,
                 capture_timezone='UTC' if captured else None,segment_event=(event_id,))
             return dict(job_id=result['job_id'],video_id=result['video_id'],status=result['status'],duplicate=result['duplicate'])
         except HTTPException: raise

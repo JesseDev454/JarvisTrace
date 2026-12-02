@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>JarvisTrace frame annotation</title>
+<style>
+body{font:16px system-ui;max-width:1050px;margin:2rem auto;padding:0 1rem}
+label{display:inline-block;margin:.4rem}canvas{max-width:100%;display:block;background:#172029;touch-action:none}
+</style>
+<h1>Frame annotation</h1>
+<p>Load the annotation pack, then drag a box around each visible target. Reuse anonymous IDs within a clip only. Mark empty frames reviewed after checking them.</p>
+<label>Annotation pack <input id="pack" type="file" webkitdirectory></label>
+<label>Resume exported review <input id="resume" type="file" accept=".json"></label>
+<label>Clip <select id="clip"></select></label>
+<button id="prev">Previous</button><button id="next">Next</button>
+<p id="status" role="status"></p>
+<label>Class <select id="category"></select></label>
+<label>Local object ID <input id="identity"></label>
+<label>Visibility <select id="visibility"><option>visible</option><option>partly occluded</option><option>uncertain</option></select></label>
+<button id="undo">Remove last box</button>
+<label><input type="checkbox" id="verified"> Frame reviewed</label>
+<button id="export">Export review JSON</button>
+<canvas id="canvas"></canvas>
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$('canvas'), ctx=canvas.getContext('2d');
+let pack, manifest, index=0, photo, start, url, revision=0;
+const clip=()=>manifest?.clips[+$('clip').value];
+const frame=()=>clip()?.frames[index];
+async function load(data){
+  manifest=data;index=0;
+  $('clip').replaceChildren(...data.clips.map((row,i)=>new Option(row.id+' '+row.split,i)));
+  $('category').replaceChildren(...data.classes.map(x=>new Option(x)));
+  await show();
+}
+$('pack').onchange=async()=>{
+  pack=new Map([...$('pack').files].map(file=>[file.name,file]));
+  await load(JSON.parse(await pack.get('manifest.json').text()));
+};
+$('resume').onchange=async()=>{
+  if(pack) await load(JSON.parse(await $('resume').files[0].text()));
+};
+async function show(){
+  const row=frame();
+  if(!row)return;
+  const ticket=++revision;
+  photo=null;start=null;
+  if(url)URL.revokeObjectURL(url);
+  const image=new Image();
+  image.src=url=URL.createObjectURL(pack.get(row.image));
+  await image.decode();
+  if(ticket!==revision)return;
+  photo=image;
+  canvas.width=photo.naturalWidth;canvas.height=photo.naturalHeight;
+  $('verified').checked=row.reviewed;
+  draw();
+}
+function draw(){
+  if(!photo)return;
+  ctx.drawImage(photo,0,0);
+  ctx.strokeStyle='#34ebad';ctx.fillStyle='#34ebad';ctx.lineWidth=2;ctx.font='15px sans-serif';
+  for(const [id,category,[x,y,r,b]] of frame().objects){
+    ctx.strokeRect(x,y,r-x,b-y);ctx.fillText(category+' '+id,x,Math.max(15,y-2));
+  }
+  $('status').textContent=clip().id+' · '+frame().seconds.toFixed(3)+' s · frame '+(index+1)+' / '+clip().frames.length+
+    ' · '+manifest.clips.flatMap(x=>x.frames).filter(x=>x.reviewed).length+' reviewed';
+}
+function point(ev){
+  const r=canvas.getBoundingClientRect();
+  return [Math.max(0,Math.min(canvas.width,Math.round((ev.clientX-r.left)*canvas.width/r.width))),
+    Math.max(0,Math.min(canvas.height,Math.round((ev.clientY-r.top)*canvas.height/r.height)))];
+}
+canvas.onpointerdown=ev=>{
+  if(!photo)return;
+  start=point(ev);canvas.setPointerCapture(ev.pointerId);
+};
+canvas.onpointerup=ev=>{
+  if(!start||!photo)return;
+  const [x,y]=start,[a,b]=point(ev);start=null;
+  const id=$('identity').value.trim();
+  if(!id||Math.abs(a-x)<2||Math.abs(b-y)<2)return;
+  frame().objects.push([id,$('category').value,[Math.min(x,a),Math.min(y,b),Math.max(x,a),Math.max(y,b)],$('visibility').value]);
+  frame().reviewed=false;$('verified').checked=false;draw();
+};
+$('clip').onchange=()=>{index=0;void show();};
+$('prev').onclick=()=>{if(index>0){index--;void show();}};
+$('next').onclick=()=>{if(index+1<clip()?.frames.length){index++;void show();}};
+$('undo').onclick=()=>{if(frame()){frame().objects.pop();frame().reviewed=false;$('verified').checked=false;draw();}};
+$('verified').onchange=()=>{if(frame()){frame().reviewed=$('verified').checked;draw();}};
+$('export').onclick=()=>{
+  if(!manifest)return;
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}));
+  link.download='phase3-human-review.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+</script>
+</html>

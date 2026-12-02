@@ -74,6 +74,13 @@ async function installApiMocks(page: Page) {
       { camera_id: 'G508', name: 'Reception', source_type: 'upload', connection_status: 'disconnected', searchable_until: null },
     ] },
   }));
+  let cropEnabled = false;
+  await page.route('**/api/admin/search-settings', (route) => {
+    if (route.request().method() === 'PUT') {
+      cropEnabled = route.request().postDataJSON().crop_search_enabled;
+    }
+    return route.fulfill({ json: { crop_search_enabled: cropEnabled } });
+  });
   await page.route('**/api/jobs**', (route) => route.fulfill({
     json: { jobs: [
       { job_id: 'job-1', filename: 'waiting-room.mp4', camera_id: 'G507', duration_seconds: 40, status: 'processing', failure_reason: null },
@@ -251,6 +258,12 @@ test('exposes recording, processing, user, and camera management screens', async
   await page.getByRole('link', { name: 'Recordings' }).click();
   await expect(page.getByRole('heading', { name: 'Manage recordings' })).toBeVisible();
   await expect(page.getByRole('table')).toContainText('waiting-room.mp4');
+  await page.getByRole('row', { name: /waiting-room\.mp4/ })
+    .getByRole('button', { name: 'Play recording' }).click();
+  const playback = page.getByRole('region', { name: 'Recording playback' });
+  await expect(playback.locator('video')).toHaveAttribute('src', '/media/opaque-demo-01');
+  await playback.getByRole('button', { name: 'Close recording' }).click();
+  await expect(playback).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Import footage' }).click();
   await expect(page.getByRole('heading', { name: 'Import footage' })).toBeVisible();
@@ -267,6 +280,24 @@ test('exposes recording, processing, user, and camera management screens', async
   await page.getByRole('link', { name: 'Cameras' }).click();
   await expect(page.getByRole('table')).toContainText('G507');
   await expect(page.getByRole('table')).toContainText('connected');
+  await page.route('**/api/cameras/G507', async (route) => {
+    expect(route.request().method()).toBe('PATCH');
+    expect(route.request().postDataJSON()).toMatchObject({ enabled: false, location: 'North wing' });
+    await route.fulfill({ json: { camera: {
+      camera_id: 'G507', name: 'Waiting room', source_type: 'mediamtx',
+      enabled: false, location: 'North wing', connection_status: 'disabled', searchable_until: null,
+    } } });
+  });
+  await page.getByRole('button', { name: 'Edit Waiting room' }).click();
+  await page.getByLabel('Location').fill('North wing');
+  await page.getByLabel('Availability').selectOption('disabled');
+  await page.getByRole('button', { name: 'Save camera' }).click();
+  await expect(page.getByRole('row', { name: /Waiting room/ })).toContainText('disabled');
+  const crop = page.getByRole('checkbox', { name: /use crop search/i });
+  await expect(crop).toBeEnabled();
+  await expect(crop).not.toBeChecked();
+  await crop.click();
+  await expect(crop).toBeChecked();
 });
 
 test('reflows at a phone width and keeps the search action keyboard reachable', async ({ page }) => {

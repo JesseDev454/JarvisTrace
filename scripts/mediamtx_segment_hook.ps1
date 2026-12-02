@@ -14,9 +14,28 @@ $payload = @{
     segment_path = $env:MTX_SEGMENT_PATH
 } | ConvertTo-Json -Compress
 
-Invoke-RestMethod `
-    -Method Post `
-    -Uri 'http://127.0.0.1:8770/api/mediamtx/segment' `
-    -Headers @{ Authorization = "Bearer $token" } `
-    -ContentType 'application/json' `
-    -Body $payload | Out-Null
+$port = 8770
+if ($env:JARVISTRACE_MEDIAMTX_HOOK_PORT) {
+    if (-not [int]::TryParse($env:JARVISTRACE_MEDIAMTX_HOOK_PORT, [ref]$port) -or $port -lt 1024 -or $port -gt 65535) {
+        throw 'JARVISTRACE_MEDIAMTX_HOOK_PORT must be a valid local port.'
+    }
+}
+
+for ($attempt = 0; $attempt -lt 4; $attempt++) {
+    try {
+        Invoke-RestMethod `
+            -Method Post `
+            -Uri "http://127.0.0.1:$port/api/mediamtx/segment" `
+            -Headers @{ Authorization = "Bearer $token" } `
+            -ContentType 'application/json' `
+            -TimeoutSec 120 `
+            -Body $payload | Out-Null
+        return
+    } catch {
+        $status = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
+        if ($attempt -eq 3 -or ($status -ge 400 -and $status -lt 500 -and $status -notin @(408, 429))) {
+            throw
+        }
+        Start-Sleep -Seconds ([math]::Pow(2, $attempt))
+    }
+}

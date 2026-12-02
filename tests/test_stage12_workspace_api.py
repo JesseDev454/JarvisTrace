@@ -1,4 +1,6 @@
 import hashlib
+from io import BytesIO
+from uuid import UUID
 from pathlib import Path
 import tempfile
 import unittest
@@ -134,6 +136,18 @@ class WorkspaceApiTests(unittest.TestCase):
         media_b=next(v for v in self.catalog.recordings() if v['camera_id']=='CAM-B')
         self.assertEqual(self.client.get(media_b['playback_url']).status_code,403)
         self.assertEqual(self.client.get('/api/jobs').status_code,403)
+        with patch('src.stage12.open_live_asset',return_value=BytesIO(b'#EXTM3U\n')) as upstream:
+            live=self.client.get('/api/cameras/CAM-A/live/index.m3u8')
+            self.assertEqual(live.status_code,200)
+            self.assertEqual(live.content,b'#EXTM3U\n')
+            self.assertEqual(self.client.get('/api/cameras/CAM-B/live/index.m3u8').status_code,404)
+            self.assertEqual(self.client.patch('/api/cameras/CAM-A',json={'enabled':False}).status_code,403)
+            upstream.assert_called_once_with('CAM-A','index.m3u8',None)
+        session = '7f704956-d229-42e2-8bfd-9779d40a238c'
+        with patch('src.stage12.open_live_asset',return_value=BytesIO(b'media')) as upstream:
+            asset = self.client.get('/api/cameras/CAM-A/live/video1_seg0.mp4', params={'session':session})
+            self.assertEqual(asset.status_code,200)
+            upstream.assert_called_once_with('CAM-A','video1_seg0.mp4',UUID(session))
 
     def test_verified_upload_is_saved_under_managed_root_and_queued(self):
         self.client.post('/api/setup/admin',json={'display_name':'Admin','email':'admin@example.test','password':'very secure test password'})

@@ -1,0 +1,23 @@
+{
+  "frames": 50,
+  "frames_without_detections": 0,
+  "detections_without_tracks": 25,
+  "tracks": {
+    "bytetrack": 6,
+    "botsort": 6
+  },
+  "crops": {
+    "bytetrack-1-24.jpg": "263fdf5206f80855da4ce02b2a26c7f22bbc2a71ccad830cb33d42ee1b079954",
+    "bytetrack-3-0.jpg": "8656f979baabc7e3c9bc6d14dda278b138a1eea5d3b5f1ac05a541e5e2d678b1",
+    "bytetrack-1-26.jpg": "48e5b62db1052144fc2c5b3893c96e28b682737a53530a290f2f55f7a75b3a15",
+    "bytetrack-5-26.jpg": "7afb73900c94c6cea2d0c5afce85a7e92b76d2d5e929f81774450b1872e1c078",
+    "bytetrack-5-24.jpg": "d840de0fc40b46d0f9c813873fbf320dfd305d19aa6cc9138f9b9357fa4c54e1",
+    "bytetrack-6-39.jpg": "da49ec5fc843f5937936145241bdb3b611c3ead706433a6d9739e8a879757c13",
+    "botsort-1-24.jpg": "263fdf5206f80855da4ce02b2a26c7f22bbc2a71ccad830cb33d42ee1b079954",
+    "botsort-3-0.jpg": "8656f979baabc7e3c9bc6d14dda278b138a1eea5d3b5f1ac05a541e5e2d678b1",
+    "botsort-1-26.jpg": "48e5b62db1052144fc2c5b3893c96e28b682737a53530a290f2f55f7a75b3a15",
+    "botsort-5-26.jpg": "7afb73900c94c6cea2d0c5afce85a7e92b76d2d5e929f81774450b1872e1c078",
+    "botsort-5-24.jpg": "d840de0fc40b46d0f9c813873fbf320dfd305d19aa6cc9138f9b9357fa4c54e1",
+    "botsort-6-39.jpg": "da49ec5fc843f5937936145241bdb3b611c3ead706433a6d9739e8a879757c13"
+  }
+}

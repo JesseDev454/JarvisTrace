@@ -68,3 +68,21 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(len(result['results']),1)
         self.assertEqual(result['settings']['min_visual_similarity'],None)
         self.assertIn('thresholds',result['limitations'])
+
+    def test_class_rejection_keeps_raw_evidence_without_returning_it(self):
+        class Encoder:
+            def encode_text(self, query):
+                return [1]
+
+        class Images:
+            def search(self, *args, **kwargs):
+                if kwargs.get('crop_class_ids') == (63,):
+                    return []
+                return [visual(1, similarity=.50)]
+
+        with patch('src.stage11._identity', return_value='key'):
+            result = search('laptop', encoder=Encoder(), visual_index=Images(),
+                            text_weight=0, variant='crop', crop_class_ids=(63,))
+        self.assertEqual(result['raw_window_counts']['hybrid'], 1)
+        self.assertEqual(result['window_counts']['hybrid'], 0)
+        self.assertEqual(result['results'], [])

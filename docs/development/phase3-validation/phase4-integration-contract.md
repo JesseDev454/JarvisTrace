@@ -1,0 +1,9 @@
+# Phase 4 integration contract
+
+Use each recording's stable camera ID, recording ID and source SHA-256 to bind Phase 3 evidence to the stored original. Validate recording scope, source hash, frame bounds and compatible timestamps before ingestion. Consume frame index and recording-relative seconds, detector category, confidence and pixel box. Reuse the source frame at that index as context and generate a bounded crop from the box. A tracked representative crop is optional. Keep its originating recording and observation provenance.
+
+A track reference consists of an analysis run identity, camera, recording, tracker and anonymous local ID. Keep intervals observed, preserve uncertainty, and never backfill identity through a gap. Carry model weight hash, detector settings, tracker settings, Ultralytics version and sample rate into derived evidence. Key writes by source, frame, detector profile and evidence type for idempotency. Reject replacement media under the same identity. Index valid frame and crop evidence even when association is incomplete or absent. Existing camera access and retention rules must govern both preview and underlying media. Phase 4 indexing has not been implemented here.
+
+Track observations store the last observed instant. An interval exported to a consumer using exclusive end times should declare its sampling policy and never extend beyond the recording duration. Store hashes for generated crops and propagate retention lineage to derived artifacts.
+
+Phase 3.2 verified local full-frame, object and contextual crop inputs from a detection with no assigned track. Consume only an atomically completed report with a matching source hash. File-backed data is supported for bounded offline development. Production ingestion still requires durable idempotency, access control and retention handling.

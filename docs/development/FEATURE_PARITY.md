@@ -1,0 +1,18 @@
+# Surveillance workflow coverage
+
+| Workflow | JarvisTrace Phase 2 |
+| --- | --- |
+| Camera commissioning | Stable IDs, source aliases, location and grouping are supported in the migrated workspace. Verified with local simulated cameras. Physical commissioning remains deferred. |
+| Live and historical access | Scoped 1080p HLS and historical Range playback were verified during concurrent use and camera recovery. Under-load historical playback latency remains above the provisional target. |
+| Capture continuity | Two 1080p feeds ran concurrently for over 20 minutes. All 42 segments reached Ready with the 60-second default. The unaffected feed had no observed gap over one second. |
+| Retention | Staging expiry is configurable. The per-camera managed preview and explicit holds were verified against existing footage by checking that its SHA-256 stayed the same. |
+
+See [camera research](../../research/verkada-command/phase-2/research/camera-infrastructure.md) for vendor evidence and the distinction between documented behavior and proposed equivalents.
+
+Phase 3 adds recording-scoped offline detection and anonymous track reports, with local diagnostic playback. Adjacent segment and continuous tracking parity remain open.
+
+Phase 3.1 quantified detection and sampled track associations on three controlled frames. Broader class accuracy and segment continuity remain unverified.
+
+Phase 4 adds four explicitly selectable evidence profiles and recording-local rank fusion. Continuous track indexing and representative quality remain unverified.
+
+Phase 4.1 measured source-profile ranking and concurrent isolated indexing/search/media access. Reliable rejection of verified absent queries remains an open retrieval requirement.

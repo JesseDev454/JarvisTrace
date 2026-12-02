@@ -1,0 +1,140 @@
+"""Isolated, bounded portable-object detection and tracker comparison."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import time
+
+CLASSES = {0: 'person', 24: 'backpack', 26: 'handbag', 28: 'suitcase',
+           39: 'bottle', 63: 'laptop', 67: 'cell phone'}
+
+
+def take_sample(index, source_fps, sample_fps):
+    return index == 0 or int(index * sample_fps / source_fps) > int((index - 1) * sample_fps / source_fps)
+
+
+def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=640):
+    import cv2
+    import numpy as np
+    import psutil
+    import torch
+    import ultralytics
+    import yaml
+    from ultralytics import YOLO
+    from ultralytics.trackers.bot_sort import BOTSORT
+    from ultralytics.trackers.byte_tracker import BYTETracker
+
+    if not 0 < seconds <= 300 or rate not in (5, 10):
+        raise ValueError('Use 5 or 10 FPS and a duration of up to 300 seconds')
+    if not weights.is_file():
+        raise ValueError('Provide existing local weights')
+    model = YOLO(str(weights))
+    if any(model.names.get(i) != label for i, label in CLASSES.items()):
+        raise ValueError('Weights do not expose the expected portable object classes')
+    root = Path(ultralytics.__file__).parent / 'cfg' / 'trackers'
+    settings = {name: yaml.safe_load((root / (name + '.yaml')).read_text())
+                for name in ('bytetrack', 'botsort')}
+    trackers = {name: cls(SimpleNamespace(**settings[name]))
+                for name, cls in [('bytetrack', BYTETracker), ('botsort', BOTSORT)]}
+    output.mkdir(parents=True, exist_ok=False)
+    capture = cv2.VideoCapture(str(video))
+    fps = capture.get(cv2.CAP_PROP_FPS)
+    if not capture.isOpened() or not np.isfinite(fps) or fps <= 0:
+        capture.release()
+        raise ValueError('Cannot read video or frame rate')
+    sums = dict.fromkeys(trackers, 0.)
+    tracks = {name: {} for name in trackers}
+    frames = []
+    process = psutil.Process()
+    started = time.perf_counter()
+    cpu = sum(process.cpu_times()[:2])
+    peak_ram = 0
+    inference = 0.
+    if device != 'cpu':
+        torch.cuda.init()
+        torch.cuda.reset_peak_memory_stats(int(device))
+    try:
+        for index in range(int(seconds * fps)):
+            if not capture.grab():
+                break
+            if not take_sample(index, fps, rate):
+                continue
+            ok, frame = capture.retrieve()
+            if not ok:
+                raise ValueError(f'Could not decode frame {index}')
+            timestamp = index / fps
+            before = time.perf_counter()
+            boxes = model.predict(frame, classes=list(CLASSES), imgsz=imgsz, conf=.1,
+                                  device=device, verbose=False, max_det=100)[0].boxes.cpu().numpy()
+            inference += time.perf_counter() - before
+            rows = []
+            for box, score, category in zip(boxes.xyxy, boxes.conf, boxes.cls):
+                rows.append(dict(box=box.tolist(), confidence=float(score), category=CLASSES[int(category)],
+                                 tracks={}))
+            for name, tracker in trackers.items():
+                before = time.perf_counter()
+                matched = tracker.update(boxes, frame)
+                sums[name] += time.perf_counter() - before
+                for x1, y1, x2, y2, track, score, category, detection in matched:
+                    track_id = f'{name}-{int(track)}-{int(category)}'
+                    row = rows[int(detection)]
+                    row['tracks'][name] = track_id
+                    meta = tracks[name].setdefault(track_id, dict(category=row['category'],
+                        start=timestamp, end=timestamp, trajectory=[], gaps=0, confidence=-1))
+                    if meta['trajectory'] and meta['trajectory'][-1][0] != len(frames)-1:
+                        meta['gaps'] += 1
+                    meta['trajectory'].append([len(frames), timestamp, float(x1+x2)/2, float(y1+y2)/2])
+                    meta['end'] = timestamp
+                    if row['confidence'] > meta['confidence']:
+                        left, top, right, bottom = map(int, row['box'])
+                        crop = frame[max(0,top):bottom, max(0,left):right]
+                        if crop.size and cv2.imwrite(str(output / (track_id + '.jpg')), crop):
+                            meta.update(confidence=row['confidence'], crop=track_id+'.jpg')
+            peak_ram = max(peak_ram, process.memory_info().rss)
+            frames.append(dict(frame=index, seconds=timestamp, detections=rows))
+    finally:
+        capture.release()
+    elapsed = time.perf_counter() - started
+    for collection in tracks.values():
+        for meta in collection.values():
+            meta['state'] = 'interrupted_observations' if meta['gaps'] else 'observed'
+            meta['ending'] = 'sample_boundary' if meta['trajectory'][-1][0] == len(frames)-1 else 'uncertain'
+    with weights.open('rb') as stream:
+        weights_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+    with video.open('rb') as stream:
+        video_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+    report = dict(camera_id=camera, recording_id=recording, source_sha256=video_hash,
+                  weights_sha256=weights_hash, version=ultralytics.__version__, settings=settings,
+                  sample_fps=rate, source_fps=fps, timing='frame_index_over_fps_CFR_only',
+                  detector=dict(imgsz=imgsz, confidence=.1, max_det=100, device=device),
+                  frames=frames, tracks=tracks, tracker_seconds=sums, elapsed=elapsed,
+                  inference_seconds=inference, cpu_seconds=sum(process.cpu_times()[:2])-cpu,
+                  peak_sampled_rss=peak_ram, gpu_allocated_peak=torch.cuda.max_memory_allocated(int(device))
+                  if device != 'cpu' else None)
+    temporary = output / 'analysis.tmp'
+    temporary.write_text(json.dumps(report), encoding='utf-8')
+    temporary.replace(output / 'analysis.json')
+    print(json.dumps(dict(frames=len(frames), tracks={k:len(v) for k,v in tracks.items()},
+                          tracker_seconds=sums, elapsed=elapsed, ram=peak_ram,
+                          gpu=report['gpu_allocated_peak'])))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('video', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--weights', type=Path, default=Path('scene-search-prototype/yolo11n.pt'))
+    parser.add_argument('--camera', required=True)
+    parser.add_argument('--recording', required=True)
+    parser.add_argument('--rate', type=int, choices=(5, 10), default=5)
+    parser.add_argument('--seconds', type=float, default=40)
+    parser.add_argument('--device', choices=('cpu', '0'), default='cpu')
+    parser.add_argument('--imgsz', type=int, choices=(640, 960), default=640)
+    args = parser.parse_args()
+    run(args.video, args.weights, args.output, args.camera, args.recording,
+        args.rate, args.seconds, args.device, args.imgsz)
+
+
+if __name__ == '__main__':
+    main()

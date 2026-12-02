@@ -20,6 +20,7 @@ class MediaMTXConfigTests(unittest.TestCase):
         self.assertEqual(config["webrtcAdditionalHosts"], ["127.0.0.1"])
         self.assertFalse(config["srt"])
         self.assertFalse(config["moq"])
+        self.assertEqual(config["apiAddress"], "127.0.0.1:9997")
 
 
 if __name__ == "__main__":

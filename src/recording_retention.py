@@ -50,6 +50,27 @@ def retention_candidates(camera_id, days, *, connect=open_database):
             ORDER BY r.capture_start_utc,v.video_id""", (camera_id, days)).fetchall()
 
 
+def expire_with_index(row, root, *, held=(), apply=False, connect=open_database):
+    """Expire a managed original and remove its searchable vector lineage."""
+    if not apply or row['video_id'] in held:
+        return expire_recording(row, root, held=held, apply=apply), 0
+    with connect() as conn:
+        current = conn.execute("""SELECT v.local_video_path,r.source_sha256
+            FROM video_recordings v JOIN app_recordings r USING(video_id)
+            JOIN indexing_jobs j USING(video_id)
+            WHERE v.video_id=%s AND r.status='ready' AND j.status='ready'
+                AND r.source_type IN ('mediamtx','rtsp') FOR UPDATE OF v,r,j""",
+            (row['video_id'],)).fetchone()
+        if not current or any(current[key]!=row[key] for key in current):
+            return 'changed', 0
+        result = expire_recording(row, root, apply=True)
+        if result not in {'expired','missing'}:
+            return result, 0
+        removed = conn.execute('DELETE FROM visual_embeddings WHERE video_id=%s AND source_sha256=%s',
+                               (row['video_id'],row['source_sha256'])).rowcount
+    return result, removed
+
+
 def main():
     from src.stage12 import app_setting, configured_path
 
@@ -64,10 +85,10 @@ def main():
     root = configured_path(app_setting("JARVISTRACE_STORAGE_ROOT", "scene-search-prototype/videos/managed"))
     rows = retention_candidates(args.camera, args.days)
     held = set(args.hold)
-    outcomes = [
-        {"video_id": row["video_id"], "status": expire_recording(row, root, held=held, apply=args.apply)}
-        for row in rows
-    ]
+    outcomes = []
+    for row in rows:
+        status, removed = expire_with_index(row, root, held=held, apply=args.apply)
+        outcomes.append(dict(video_id=row['video_id'], status=status, removed_vectors=removed))
     print(json.dumps({"camera_id": args.camera, "dry_run": not args.apply, "recordings": outcomes}, indent=2))
     return int(any(row["status"] == "filesystem_error" for row in outcomes))
 

@@ -222,7 +222,7 @@ paths:
                     self.assertEqual(recording['playback_status'], 'available')
                     self.assertEqual(recording['status'], 'queued')
                     self.assertIsNotNone(recording['capture_end'])
-                    from src.recording_retention import expire_recording, retention_candidates
+                    from src.recording_retention import expire_with_index, retention_candidates
                     self.assertEqual(retention_candidates('LIVE', 1, connect=connect), [])
                     with connect() as conn:
                         conn.execute("""UPDATE app_recordings SET status='ready', capture_start_utc=now()-interval '2 days',
@@ -231,7 +231,29 @@ paths:
                     candidates = retention_candidates('LIVE', 1, connect=connect)
                     self.assertEqual([row['video_id'] for row in candidates], [recording['video_id']])
                     self.assertEqual(retention_candidates('OTHER', 1, connect=connect), [])
-                    self.assertEqual(expire_recording(candidates[0], root / 'managed', apply=True), 'expired')
+                    candidate=candidates[0]
+                    with connect(readonly=True) as conn:
+                        registry=conn.execute('SELECT fps,duration_seconds FROM video_recordings WHERE video_id=%s',
+                                              (recording['video_id'],)).fetchone()
+                    from src.phase4_semantic import SOURCES, profile_key
+                    for kind in SOURCES:
+                        self.index.store_samples([self.sample(video=recording['video_id'],
+                            source_sha256=candidate['source_sha256'], source_camera_id='LIVE',
+                            source_video_path=candidate['local_video_path'], source_fps=registry['fps'],
+                            source_duration_seconds=registry['duration_seconds'],
+                            variant='frame' if kind=='frame' else 'crop',
+                            bbox_xyxy=None if kind=='frame' else [1,1,10,10],
+                            crop_provenance={'semantic_source':kind})],
+                            encoder_key=profile_key(self.key,kind), embedding_model='model-A',
+                            preprocess_version='resize224')
+                    self.assertEqual(expire_with_index(candidate, root / 'managed',
+                        held={recording['video_id']}, apply=True, connect=connect), ('held',0))
+                    self.assertEqual(self.index.stats()['total_embeddings'],4)
+                    self.assertEqual(expire_with_index(candidate, root / 'managed',
+                        apply=True, connect=connect), ('expired',4))
+                    self.assertEqual(self.index.stats()['total_embeddings'],0)
+                    self.assertEqual(expire_with_index(candidate, root / 'managed',
+                        apply=True, connect=connect), ('missing',0))
                     app.state.catalog.refresh_if_due(force=True)
                     expired, = client.get('/api/recordings').json()['recordings']
                     self.assertEqual(expired['playback_status'], 'unavailable')

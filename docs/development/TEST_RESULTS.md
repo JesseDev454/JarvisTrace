@@ -80,3 +80,5 @@ Phase 3.2 passed five focused tracker and scorer tests plus an installed Chrome 
 Phase 4 passed 260 PostgreSQL-enabled tests and 93 subtests, 26 browser tests with two expected skips, and a real isolated semantic API, thumbnail and playback smoke test.
 
 Phase 4.1 compared six profiles on seven reviewed G507 clips and ran 32 API search/range pairs during bounded indexing. Chrome also rendered a requested frame within 0.017 seconds of target while the isolated indexing task was still active. Nineteen focused regression tests passed.
+
+Phase 4.2 passed 263 PostgreSQL/MediaMTX-enabled backend tests and 93 subtests with zero skips, 15 focused tests, the production build and 26 Playwright tests with two expected Firefox skips. Disposable expiry removed all four profile vectors, preserved them under a hold and blocked stale thumbnail links after source loss.

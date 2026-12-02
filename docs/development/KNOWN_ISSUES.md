@@ -15,3 +15,5 @@ Phase 3.2 has 180 pending review frames. Dense identity labels, persistence reco
 Phase 4 still needs adjudicated positive and absent-object benchmark queries, shared-workload validation and a coordinated derivative retention policy.
 
 All Phase 4.1 profiles surfaced both verified negative descriptions without acceptance thresholds. Any new profile cutoff requires a separate calibration set and fresh validation.
+
+Phase 4.2 needs paired attribute distractors and independent labeled sources. Physical cleanup of shared crops and detached tracking artifacts remains open. Sustained deployment validation is deferred to Phase 8.

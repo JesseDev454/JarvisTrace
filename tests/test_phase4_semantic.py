@@ -35,3 +35,8 @@ def test_scoped_fusion_and_pagination(monkeypatch):
     assert all(call['camera_ids'] == ['cam'] for call in calls)
     assert 'crop_class_ids' not in calls[0]
     assert calls[1]['crop_class_ids'] == [24]
+    accepted = search('bag', sources=['frame','object'], limit=5,
+                      channel_minimums={'frame':.8,'object':.9}, encoder=encoder, index=Index())
+    assert accepted['raw_total'] == 2
+    assert accepted['total'] == 1
+    assert set(accepted['results'][0]['channels']) == {'frame'}

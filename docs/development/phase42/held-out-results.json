@@ -1,0 +1,1767 @@
+{
+  "annotations_sha256": "0e178d74b660d0e6a49b4cb8099097591f91c305f0c253f4b7664060c910848f",
+  "version": "cosine-floor-v1",
+  "policies": {
+    "frame": {
+      "baseline": {},
+      "fixed_context_floor": {
+        "frame": -0.01
+      },
+      "profile_floor": {
+        "frame": -0.01
+      },
+      "normalized_floor": {
+        "frame": -0.33598778172851407
+      }
+    },
+    "object": {
+      "baseline": {},
+      "fixed_context_floor": {
+        "object": -0.01
+      },
+      "profile_floor": {
+        "object": 0.28
+      },
+      "normalized_floor": {
+        "object": -0.0598951653213175
+      }
+    },
+    "context": {
+      "baseline": {},
+      "fixed_context_floor": {
+        "context": -0.01
+      },
+      "profile_floor": {
+        "context": -0.01
+      },
+      "normalized_floor": {
+        "context": -0.06202672020418312
+      }
+    },
+    "frame+object+context": {
+      "baseline": {},
+      "fixed_context_floor": {
+        "frame": -0.01,
+        "object": -0.01,
+        "context": -0.01
+      },
+      "profile_floor": {
+        "frame": -0.01,
+        "object": -0.01,
+        "context": -0.01
+      },
+      "normalized_floor": {
+        "frame": -0.33598778172851407,
+        "object": -0.0598951653213175,
+        "context": -0.06202672020418312
+      }
+    },
+    "frame+object+context+track": {
+      "baseline": {},
+      "fixed_context_floor": {
+        "frame": -0.01,
+        "object": -0.01,
+        "context": -0.01,
+        "track": -0.01
+      },
+      "profile_floor": {
+        "frame": 0.22,
+        "object": 0.22,
+        "context": 0.22,
+        "track": 0.22
+      },
+      "normalized_floor": {
+        "frame": 0.19668088901247877,
+        "object": 0.25953979283170314,
+        "context": 0.26964259846755656,
+        "track": 0.23930758458557658
+      }
+    }
+  },
+  "results": {
+    "frame": {
+      "baseline": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 53,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 59,
+            "rank": 15,
+            "top5": 0,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 53,
+            "rank": 5,
+            "top5": 1,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 55,
+            "rank": 33,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 58,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 59,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.3,
+        "recall5": 0.03968253968253968,
+        "hit5": 2,
+        "mrr": 0.3242424242424242,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "fixed_context_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 53,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 59,
+            "rank": 15,
+            "top5": 0,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 53,
+            "rank": 5,
+            "top5": 1,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 55,
+            "rank": 33,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 58,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 59,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.3,
+        "recall5": 0.03968253968253968,
+        "hit5": 2,
+        "mrr": 0.3242424242424242,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "profile_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 53,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 59,
+            "rank": 15,
+            "top5": 0,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 53,
+            "rank": 5,
+            "top5": 1,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 55,
+            "rank": 33,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 58,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 59,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.3,
+        "recall5": 0.03968253968253968,
+        "hit5": 2,
+        "mrr": 0.3242424242424242,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "normalized_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 53,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 59,
+            "rank": 15,
+            "top5": 0,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 53,
+            "rank": 5,
+            "top5": 1,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 55,
+            "rank": 33,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 58,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 59,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.3,
+        "recall5": 0.03968253968253968,
+        "hit5": 2,
+        "mrr": 0.3242424242424242,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      }
+    },
+    "object": {
+      "baseline": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 54,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 54,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 54,
+            "rank": 8,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 57,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 60,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.78125,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "fixed_context_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 54,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 54,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 54,
+            "rank": 8,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 57,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 60,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.78125,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "profile_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 23,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 11,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 25,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 18,
+            "rank": 8,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 0,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 9,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.78125,
+        "false_reject": 0.0,
+        "absent_reject": 0.5,
+        "false_accept": 0.5
+      },
+      "normalized_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 54,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 54,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 54,
+            "rank": 8,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 57,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 60,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.78125,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      }
+    },
+    "context": {
+      "baseline": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 57,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 4,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 57,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 54,
+            "rank": 2,
+            "top5": 2,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 56,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 60,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.75,
+        "recall5": 0.20569985569985572,
+        "hit5": 4,
+        "mrr": 0.875,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "fixed_context_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 57,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 4,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 57,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 54,
+            "rank": 2,
+            "top5": 2,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 56,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 60,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.75,
+        "recall5": 0.20569985569985572,
+        "hit5": 4,
+        "mrr": 0.875,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "profile_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 57,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 4,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 57,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 54,
+            "rank": 2,
+            "top5": 2,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 56,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 60,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.75,
+        "recall5": 0.20569985569985572,
+        "hit5": 4,
+        "mrr": 0.875,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "normalized_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 57,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 4,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 57,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 54,
+            "rank": 2,
+            "top5": 2,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 56,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 60,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.75,
+        "recall5": 0.20569985569985572,
+        "hit5": 4,
+        "mrr": 0.875,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      }
+    },
+    "frame+object+context": {
+      "baseline": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 66,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 64,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 68,
+            "rank": 9,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.7777777777777778,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "fixed_context_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 66,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 64,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 68,
+            "rank": 9,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.7777777777777778,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "profile_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 66,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 64,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 68,
+            "rank": 9,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.7777777777777778,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "normalized_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 66,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 64,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 68,
+            "rank": 9,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.7777777777777778,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      }
+    },
+    "frame+object+context+track": {
+      "baseline": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 69,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 64,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 68,
+            "rank": 7,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 69,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.7857142857142857,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "fixed_context_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 60,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 69,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 64,
+            "rank": 1,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 68,
+            "rank": 7,
+            "top5": 0,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 68,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 69,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.7,
+        "recall5": 0.11327561327561328,
+        "hit5": 3,
+        "mrr": 0.7857142857142857,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "profile_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 54,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 61,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 58,
+            "rank": 2,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 55,
+            "rank": 5,
+            "top5": 1,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 45,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 66,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.75,
+        "recall5": 0.16327561327561327,
+        "hit5": 4,
+        "mrr": 0.675,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      },
+      "normalized_floor": {
+        "queries": [
+          {
+            "query": "q01",
+            "present": true,
+            "returned": 39,
+            "rank": 1,
+            "top5": 5,
+            "expected": 45
+          },
+          {
+            "query": "q02",
+            "present": true,
+            "returned": 34,
+            "rank": 1,
+            "top5": 5,
+            "expected": 33
+          },
+          {
+            "query": "q03",
+            "present": true,
+            "returned": 47,
+            "rank": 2,
+            "top5": 4,
+            "expected": 21
+          },
+          {
+            "query": "q04",
+            "present": true,
+            "returned": 36,
+            "rank": 5,
+            "top5": 1,
+            "expected": 5
+          },
+          {
+            "query": "q07",
+            "present": false,
+            "returned": 25,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          },
+          {
+            "query": "q08",
+            "present": false,
+            "returned": 56,
+            "rank": null,
+            "top5": 0,
+            "expected": 0
+          }
+        ],
+        "precision5": 0.75,
+        "recall5": 0.16327561327561327,
+        "hit5": 4,
+        "mrr": 0.675,
+        "false_reject": 0.0,
+        "absent_reject": 0.0,
+        "false_accept": 1.0
+      }
+    }
+  },
+  "distributions": {
+    "legacy-frame": {
+      "absent_maxima": {
+        "q07": 0.21466431232307515,
+        "q08": 0.22315590243602423
+      },
+      "groups": {
+        "visual/nonoverlap/unclassified": {
+          "n": 249,
+          "min": 0.07391327924053215,
+          "median": 0.16710781055046287,
+          "max": 0.24233028338371065
+        },
+        "visual/overlap/unclassified": {
+          "n": 88,
+          "min": 0.07352353939273737,
+          "median": 0.12221436218090398,
+          "max": 0.24503692984580994
+        }
+      }
+    },
+    "frame": {
+      "absent_maxima": {
+        "q07": 0.21466431232307515,
+        "q08": 0.22315590243602423
+      },
+      "groups": {
+        "frame/nonoverlap/unclassified": {
+          "n": 249,
+          "min": 0.07391327924053215,
+          "median": 0.16710781055046287,
+          "max": 0.24233028338371065
+        },
+        "frame/overlap/unclassified": {
+          "n": 88,
+          "min": 0.07352353939273737,
+          "median": 0.12221436218090398,
+          "max": 0.24503692984580994
+        }
+      }
+    },
+    "object": {
+      "absent_maxima": {
+        "q07": 0.27185583114624023,
+        "q08": 0.3307591777587433
+      },
+      "groups": {
+        "object/nonoverlap/backpack": {
+          "n": 2,
+          "min": 0.19152999272763804,
+          "median": 0.19304220552653112,
+          "max": 0.1945544183254242
+        },
+        "object/nonoverlap/handbag": {
+          "n": 7,
+          "min": 0.1961309313774109,
+          "median": 0.2536677793761427,
+          "max": 0.2902698170817116
+        },
+        "object/nonoverlap/laptop": {
+          "n": 9,
+          "min": 0.24139911038886352,
+          "median": 0.26188209511255267,
+          "max": 0.3066795102739919
+        },
+        "object/nonoverlap/person": {
+          "n": 134,
+          "min": 0.173534144548527,
+          "median": 0.2615549486438187,
+          "max": 0.3307591777587433
+        },
+        "object/nonoverlap/suitcase": {
+          "n": 92,
+          "min": 0.1712060272693634,
+          "median": 0.24356055336468774,
+          "max": 0.3021383881568931
+        },
+        "object/overlap/backpack": {
+          "n": 1,
+          "min": 0.2509361580293227,
+          "median": 0.2509361580293227,
+          "max": 0.2509361580293227
+        },
+        "object/overlap/handbag": {
+          "n": 3,
+          "min": 0.28428356145122335,
+          "median": 0.28492558002471924,
+          "max": 0.3101258185468383
+        },
+        "object/overlap/laptop": {
+          "n": 5,
+          "min": 0.2382367565349648,
+          "median": 0.2955352575917477,
+          "max": 0.308367023121328
+        },
+        "object/overlap/person": {
+          "n": 72,
+          "min": 0.2160458117723465,
+          "median": 0.2857063965759326,
+          "max": 0.3503562390379621
+        },
+        "object/overlap/suitcase": {
+          "n": 14,
+          "min": 0.2444922473724036,
+          "median": 0.2589928878621088,
+          "max": 0.33321459094329464
+        }
+      }
+    },
+    "context": {
+      "absent_maxima": {
+        "q07": 0.2927482375206685,
+        "q08": 0.35803942584521464
+      },
+      "groups": {
+        "context/nonoverlap/backpack": {
+          "n": 6,
+          "min": 0.21950854361057281,
+          "median": 0.25733353587443347,
+          "max": 0.30344876009836674
+        },
+        "context/nonoverlap/handbag": {
+          "n": 6,
+          "min": 0.2503621578216553,
+          "median": 0.25881072878837585,
+          "max": 0.2941547544552471
+        },
+        "context/nonoverlap/laptop": {
+          "n": 5,
+          "min": 0.23649778962135315,
+          "median": 0.2658534049987793,
+          "max": 0.29269018260357593
+        },
+        "context/nonoverlap/person": {
+          "n": 132,
+          "min": 0.20428712938504678,
+          "median": 0.2508068606511935,
+          "max": 0.34178170410721886
+        },
+        "context/nonoverlap/suitcase": {
+          "n": 98,
+          "min": 0.20143291354179382,
+          "median": 0.2619782601038113,
+          "max": 0.35803942584521464
+        },
+        "context/overlap/backpack": {
+          "n": 4,
+          "min": 0.25049665564338497,
+          "median": 0.290550318923574,
+          "max": 0.3399044871330261
+        },
+        "context/overlap/handbag": {
+          "n": 4,
+          "min": 0.26788923144340515,
+          "median": 0.29203013716525744,
+          "max": 0.31653796683138835
+        },
+        "context/overlap/laptop": {
+          "n": 3,
+          "min": 0.2588192301636706,
+          "median": 0.26126568086538793,
+          "max": 0.2633995790302629
+        },
+        "context/overlap/person": {
+          "n": 71,
+          "min": 0.2093213969873553,
+          "median": 0.273254557057944,
+          "max": 0.3203519200859165
+        },
+        "context/overlap/suitcase": {
+          "n": 15,
+          "min": 0.23487431510908363,
+          "median": 0.2587007361263257,
+          "max": 0.35335081636749754
+        }
+      }
+    },
+    "frame+object+context": {
+      "absent_maxima": {
+        "q07": 0.2927482375206685,
+        "q08": 0.35803942584521464
+      },
+      "groups": {
+        "context/nonoverlap/backpack": {
+          "n": 6,
+          "min": 0.21950854361057281,
+          "median": 0.25733353587443347,
+          "max": 0.30344876009836674
+        },
+        "context/nonoverlap/handbag": {
+          "n": 6,
+          "min": 0.2503621578216553,
+          "median": 0.25881072878837585,
+          "max": 0.2941547544552471
+        },
+        "context/nonoverlap/laptop": {
+          "n": 5,
+          "min": 0.23649778962135315,
+          "median": 0.2658534049987793,
+          "max": 0.29269018260357593
+        },
+        "context/nonoverlap/person": {
+          "n": 132,
+          "min": 0.20428712938504678,
+          "median": 0.2508068606511935,
+          "max": 0.34178170410721886
+        },
+        "context/nonoverlap/suitcase": {
+          "n": 98,
+          "min": 0.20143291354179382,
+          "median": 0.2619782601038113,
+          "max": 0.35803942584521464
+        },
+        "context/overlap/backpack": {
+          "n": 4,
+          "min": 0.25049665564338497,
+          "median": 0.290550318923574,
+          "max": 0.3399044871330261
+        },
+        "context/overlap/handbag": {
+          "n": 4,
+          "min": 0.26788923144340515,
+          "median": 0.29203013716525744,
+          "max": 0.31653796683138835
+        },
+        "context/overlap/laptop": {
+          "n": 3,
+          "min": 0.2588192301636706,
+          "median": 0.26126568086538793,
+          "max": 0.2633995790302629
+        },
+        "context/overlap/person": {
+          "n": 71,
+          "min": 0.2093213969873553,
+          "median": 0.273254557057944,
+          "max": 0.3203519200859165
+        },
+        "context/overlap/suitcase": {
+          "n": 15,
+          "min": 0.23487431510908363,
+          "median": 0.2587007361263257,
+          "max": 0.35335081636749754
+        },
+        "frame/nonoverlap/unclassified": {
+          "n": 249,
+          "min": 0.07391327924053215,
+          "median": 0.16710781055046287,
+          "max": 0.24233028338371065
+        },
+        "frame/overlap/unclassified": {
+          "n": 88,
+          "min": 0.07352353939273737,
+          "median": 0.12221436218090398,
+          "max": 0.24503692984580994
+        },
+        "object/nonoverlap/backpack": {
+          "n": 2,
+          "min": 0.19152999272763804,
+          "median": 0.19304220552653112,
+          "max": 0.1945544183254242
+        },
+        "object/nonoverlap/handbag": {
+          "n": 7,
+          "min": 0.1961309313774109,
+          "median": 0.2536677793761427,
+          "max": 0.2902698170817116
+        },
+        "object/nonoverlap/laptop": {
+          "n": 9,
+          "min": 0.24139911038886352,
+          "median": 0.26188209511255267,
+          "max": 0.3066795102739919
+        },
+        "object/nonoverlap/person": {
+          "n": 134,
+          "min": 0.173534144548527,
+          "median": 0.2615549486438187,
+          "max": 0.3307591777587433
+        },
+        "object/nonoverlap/suitcase": {
+          "n": 92,
+          "min": 0.1712060272693634,
+          "median": 0.24356055336468774,
+          "max": 0.3021383881568931
+        },
+        "object/overlap/backpack": {
+          "n": 1,
+          "min": 0.2509361580293227,
+          "median": 0.2509361580293227,
+          "max": 0.2509361580293227
+        },
+        "object/overlap/handbag": {
+          "n": 3,
+          "min": 0.28428356145122335,
+          "median": 0.28492558002471924,
+          "max": 0.3101258185468383
+        },
+        "object/overlap/laptop": {
+          "n": 5,
+          "min": 0.2382367565349648,
+          "median": 0.2955352575917477,
+          "max": 0.308367023121328
+        },
+        "object/overlap/person": {
+          "n": 72,
+          "min": 0.2160458117723465,
+          "median": 0.2857063965759326,
+          "max": 0.3503562390379621
+        },
+        "object/overlap/suitcase": {
+          "n": 14,
+          "min": 0.2444922473724036,
+          "median": 0.2589928878621088,
+          "max": 0.33321459094329464
+        }
+      }
+    },
+    "frame+object+context+track": {
+      "absent_maxima": {
+        "q07": 0.2927482375206685,
+        "q08": 0.35803942584521464
+      },
+      "groups": {
+        "context/nonoverlap/backpack": {
+          "n": 6,
+          "min": 0.21950854361057281,
+          "median": 0.25733353587443347,
+          "max": 0.30344876009836674
+        },
+        "context/nonoverlap/handbag": {
+          "n": 6,
+          "min": 0.2503621578216553,
+          "median": 0.25881072878837585,
+          "max": 0.2941547544552471
+        },
+        "context/nonoverlap/laptop": {
+          "n": 5,
+          "min": 0.23649778962135315,
+          "median": 0.2658534049987793,
+          "max": 0.29269018260357593
+        },
+        "context/nonoverlap/person": {
+          "n": 132,
+          "min": 0.20428712938504678,
+          "median": 0.2508068606511935,
+          "max": 0.34178170410721886
+        },
+        "context/nonoverlap/suitcase": {
+          "n": 98,
+          "min": 0.20143291354179382,
+          "median": 0.2619782601038113,
+          "max": 0.35803942584521464
+        },
+        "context/overlap/backpack": {
+          "n": 4,
+          "min": 0.25049665564338497,
+          "median": 0.290550318923574,
+          "max": 0.3399044871330261
+        },
+        "context/overlap/handbag": {
+          "n": 4,
+          "min": 0.26788923144340515,
+          "median": 0.29203013716525744,
+          "max": 0.31653796683138835
+        },
+        "context/overlap/laptop": {
+          "n": 3,
+          "min": 0.2588192301636706,
+          "median": 0.26126568086538793,
+          "max": 0.2633995790302629
+        },
+        "context/overlap/person": {
+          "n": 71,
+          "min": 0.2093213969873553,
+          "median": 0.273254557057944,
+          "max": 0.3203519200859165
+        },
+        "context/overlap/suitcase": {
+          "n": 15,
+          "min": 0.23487431510908363,
+          "median": 0.2587007361263257,
+          "max": 0.35335081636749754
+        },
+        "frame/nonoverlap/unclassified": {
+          "n": 249,
+          "min": 0.07391327924053215,
+          "median": 0.16710781055046287,
+          "max": 0.24233028338371065
+        },
+        "frame/overlap/unclassified": {
+          "n": 88,
+          "min": 0.07352353939273737,
+          "median": 0.12221436218090398,
+          "max": 0.24503692984580994
+        },
+        "object/nonoverlap/backpack": {
+          "n": 2,
+          "min": 0.19152999272763804,
+          "median": 0.19304220552653112,
+          "max": 0.1945544183254242
+        },
+        "object/nonoverlap/handbag": {
+          "n": 7,
+          "min": 0.1961309313774109,
+          "median": 0.2536677793761427,
+          "max": 0.2902698170817116
+        },
+        "object/nonoverlap/laptop": {
+          "n": 9,
+          "min": 0.24139911038886352,
+          "median": 0.26188209511255267,
+          "max": 0.3066795102739919
+        },
+        "object/nonoverlap/person": {
+          "n": 134,
+          "min": 0.173534144548527,
+          "median": 0.2615549486438187,
+          "max": 0.3307591777587433
+        },
+        "object/nonoverlap/suitcase": {
+          "n": 92,
+          "min": 0.1712060272693634,
+          "median": 0.24356055336468774,
+          "max": 0.3021383881568931
+        },
+        "object/overlap/backpack": {
+          "n": 1,
+          "min": 0.2509361580293227,
+          "median": 0.2509361580293227,
+          "max": 0.2509361580293227
+        },
+        "object/overlap/handbag": {
+          "n": 3,
+          "min": 0.28428356145122335,
+          "median": 0.28492558002471924,
+          "max": 0.3101258185468383
+        },
+        "object/overlap/laptop": {
+          "n": 5,
+          "min": 0.2382367565349648,
+          "median": 0.2955352575917477,
+          "max": 0.308367023121328
+        },
+        "object/overlap/person": {
+          "n": 72,
+          "min": 0.2160458117723465,
+          "median": 0.2857063965759326,
+          "max": 0.3503562390379621
+        },
+        "object/overlap/suitcase": {
+          "n": 14,
+          "min": 0.2444922473724036,
+          "median": 0.2589928878621088,
+          "max": 0.33321459094329464
+        },
+        "track/nonoverlap/laptop": {
+          "n": 8,
+          "min": 0.21529865471728749,
+          "median": 0.233383932209973,
+          "max": 0.2976835611243771
+        },
+        "track/nonoverlap/person": {
+          "n": 142,
+          "min": 0.04717426515144907,
+          "median": 0.20101856440305782,
+          "max": 0.3249146044254303
+        },
+        "track/nonoverlap/suitcase": {
+          "n": 12,
+          "min": 0.23405812680721283,
+          "median": 0.26060972263500826,
+          "max": 0.2775892284406172
+        },
+        "track/overlap/laptop": {
+          "n": 4,
+          "min": 0.20409681176562278,
+          "median": 0.2437920623384966,
+          "max": 0.28403287279508005
+        },
+        "track/overlap/person": {
+          "n": 62,
+          "min": 0.06665719101854617,
+          "median": 0.2099478417822273,
+          "max": 0.3500640779695471
+        },
+        "track/overlap/suitcase": {
+          "n": 6,
+          "min": 0.22872161056761786,
+          "median": 0.26799025543135707,
+          "max": 0.31609354365150777
+        }
+      }
+    }
+  }
+}

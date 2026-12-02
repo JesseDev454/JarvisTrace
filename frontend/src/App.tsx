@@ -5,7 +5,12 @@ import type { Camera, Candidate, EvaluationSummary, Job, Recording, Role, Search
 type Screen = 'search' | 'recordings' | 'import' | 'processing' | 'users' | 'cameras' | 'about' | 'evaluation';
 type AuthMode = 'loading' | 'login' | 'setup';
 type SearchPhase = 'idle' | 'loading' | 'results' | 'empty' | 'error';
-type EmptySearchStatus = 'no_strong_match' | 'no_candidates';
+type EmptySearchStatus = Exclude<SearchResponse['result_status'], 'matches'>;
+const emptySearchCopy = {
+  no_strong_match: ['No strong match found', 'The indexed footage produced candidates, but none met the configured relevance check. This does not establish that the item was absent.'],
+  no_candidates: ['No indexed candidates for this search', 'No indexed candidates matched this description and these filters. This does not establish that the item was absent.'],
+  footage_unavailable: ['Matching footage is unavailable', 'The source recordings for these results are missing or have expired.'],
+};
 
 interface SessionPayload { user: User | null; setup_required?: boolean }
 
@@ -236,7 +241,7 @@ function SearchPage({
       {error && <p role="alert" className="notice notice-error search-notice">{error}</p>}
       {phase === 'loading' && <div className="state-panel loading-panel" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" />Searching indexed recordings…</div>}
       {phase === 'idle' && <section className="welcome-panel"><div className="welcome-icon" aria-hidden="true">⌕</div><h2>Start with what you remember</h2><p>Use ordinary descriptions such as “a person carrying a blue case”. Choose a camera or time range if you know it.</p><span className="privacy-note"><span className="privacy-dot" />Search stays on this workstation</span></section>}
-      {phase === 'empty' && <section className="state-panel empty-panel"><div className="state-icon" aria-hidden="true">◌</div><h2>{emptyResultStatus === 'no_strong_match' ? 'No strong match found' : 'No indexed candidates for this search'}</h2><p>{emptyResultStatus === 'no_strong_match' ? 'The indexed footage produced candidates, but none met the configured relevance check. This does not establish that the item was absent.' : 'No indexed candidates matched this description and these filters. This does not establish that the item was absent.'}</p><button type="button" className="button button-secondary" onClick={onClear}>Clear filters</button></section>}
+      {phase === 'empty' && <section className="state-panel empty-panel"><div className="state-icon" aria-hidden="true">◌</div><h2>{emptySearchCopy[emptyResultStatus][0]}</h2><p>{emptySearchCopy[emptyResultStatus][1]}</p><button type="button" className="button button-secondary" onClick={onClear}>Clear filters</button></section>}
       {phase === 'results' && <section className="results-layout" aria-label="Search results and playback">
         <div className="results-column">
           <div className="section-heading"><div><p className="eyebrow">REVIEW EACH CLIP</p><h2>Possible matches</h2></div><span className="result-count">{results.length} candidate{results.length === 1 ? '' : 's'}</span></div>
@@ -368,7 +373,7 @@ function RecordingsPage({ recordings, loading, error, navigate }: { recordings: 
             <td>{row.coverage ? `${formatTime(row.coverage.start_seconds)} – ${formatTime(row.coverage.end_seconds)}` : 'No indexed coverage'}</td>
             <td>{formatTime(row.duration_seconds)}</td>
             <td>{row.source_type || 'Indexed recording'}</td>
-            <td><span className="table-status"><StatusDot value={row.status || 'ready'} />{row.status || 'Ready'}</span></td>
+            <td><span className="table-status"><StatusDot value={row.status || 'ready'} />{row.status === 'ready' && row.indexed === false ? 'Unindexed' : row.status || 'Ready'}</span></td>
             <td>{row.playback_url ? <button className="button" onClick={() => {
               setPlaybackError(false);
               setPlayingId(row.video_id);
@@ -707,7 +712,7 @@ function App() {
       const payload = await requestJSON<SearchResponse>('/api/search', { method: 'POST', body: JSON.stringify(body), signal: controller.signal });
       if (controller.signal.aborted || requestId.current !== controller) return;
       setResults(payload.results);
-      setEmptyResultStatus(payload.result_status === 'no_strong_match' ? 'no_strong_match' : 'no_candidates');
+      setEmptyResultStatus(payload.result_status === 'matches' ? 'no_candidates' : payload.result_status);
       setPhase(payload.results.length ? 'results' : 'empty');
     } catch (cause) {
       if (controller.signal.aborted || requestId.current !== controller) return;

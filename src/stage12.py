@@ -276,6 +276,8 @@ class SearchRequest(BaseModel):
     semantic_sources:list[Literal['frame','object','context','track']]|None=Field(default=None,min_length=1,max_length=4)
     category:Literal['person','backpack','handbag','suitcase','bottle','laptop','cell phone']|None=None
     offset:int=Field(default=0,ge=0,le=400)
+    threshold_version:Literal['cosine-floor-v1']|None=None
+    semantic_thresholds:dict[Literal['frame','object','context','track'],float]|None=None
 
     @field_validator('query')
     @classmethod
@@ -295,6 +297,11 @@ class SearchRequest(BaseModel):
             raise ValueError('Semantic sources must be unique')
         if self.semantic_sources and self.mode=='text':
             raise ValueError('Semantic sources require visual or hybrid mode')
+        if self.threshold_version or self.semantic_thresholds is not None:
+            if (not self.threshold_version or not self.semantic_thresholds or
+                    set(self.semantic_thresholds)-set(self.semantic_sources or []) or
+                    any(not -1 <= v <= 1 for v in self.semantic_thresholds.values())):
+                raise ValueError('Supply versioned cosine floors for selected semantic sources')
         return self
 
 
@@ -362,7 +369,7 @@ class EvidenceCatalog:
         self.items={}
         self.lock=threading.Lock()
 
-    def register(self, evidence, camera_id):
+    def register(self, evidence, camera_id, media_id=None):
         path=evidence.get('image_path'); digest=evidence.get('image_sha256')
         if not path or not isinstance(digest,str) or not re.fullmatch(r'[a-f0-9]{64}',digest):
             return
@@ -373,7 +380,7 @@ class EvidenceCatalog:
         with self.lock:
             if len(self.items)>=5000:
                 self.items.clear()
-            self.items[asset_id]=dict(path=candidate,sha256=digest,camera_id=camera_id)
+            self.items[asset_id]=dict(path=candidate,sha256=digest,camera_id=camera_id,media_id=media_id)
         evidence['evidence_url']='/evidence/'+asset_id
 
     def get(self, asset_id):
@@ -537,12 +544,14 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 camera_id=row['camera_id'],filename=row.get('filename') or video_id,duration_seconds=duration,
                 playback_url=item['playback_url'] if item else None,playback_status='available' if item else 'unavailable',
                 source_type=row.get('source_type') or 'indexed',status=status,
+                indexed=bool(row.get('indexed',status=='ready')),
                 capture_start=capture.isoformat() if capture else None,
                 capture_end=capture_end.isoformat() if capture_end else None,
                 capture_timezone=row.get('capture_timezone'),
                 coverage=(dict(start_seconds=float(row.get('coverage_start_seconds') or 0),
                     end_seconds=float(duration if row.get('coverage_end_seconds') is None
-                                      else row['coverage_end_seconds'])) if status=='ready' else None)))
+                                      else row['coverage_end_seconds']))
+                    if status=='ready' and row.get('indexed',True) else None)))
         return dict(recordings=output,unavailable_sources=catalog.unavailable)
 
     @app.get('/api/admin/search-settings')
@@ -568,12 +577,13 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             raise HTTPException(503,'A search is already running. Try again shortly.')
         try:
             refresh_catalog()
-            args=body.model_dump(exclude={'query','mode','semantic_sources','category','offset'})
+            args=body.model_dump(exclude={'query','mode','semantic_sources','category','offset',
+                                          'threshold_version','semantic_thresholds'})
             if user['role']!='administrator': args['camera_ids']=user.get('cameras',[])
             if body.semantic_sources:
                 from src.phase4_semantic import search as semantic_search
                 semantic = semantic_search(body.query, sources=body.semantic_sources,
-                    category=body.category, offset=body.offset,
+                    category=body.category, offset=body.offset,channel_minimums=body.semantic_thresholds,
                     minimum=configured_similarity_threshold('JARVISTRACE_MIN_VISUAL_SIMILARITY'), **args)
                 report=dict(comparison={body.mode:semantic['results']},
                     raw_window_counts={body.mode:semantic['raw_total']},
@@ -591,15 +601,22 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 args.update(search_options(store,args,body.query))
                 report=search_fn(body.query,**args)
             results=[]
+            unavailable=0
             for row in report['comparison'][body.mode]:
                 if user['role']!='administrator' and row['camera_id'] not in user.get('cameras',[]):
                     continue
-                for channel in row.get('channels',{}).values():
-                    for evidence in channel.get('evidence',[]):
-                        evidence_catalog.register(evidence,row['camera_id'])
                 media_id=catalog.media_id_for(row)
                 media_item=catalog.items.get(media_id) if media_id else None
+                if ((media_item and not catalog.file_present(media_item)) or
+                        (not media_item and row.get('source_video_path') and
+                         not Path(row['source_video_path']).is_file())):
+                    unavailable+=1
+                    continue
                 if media_item: media_scope(user,media_item)
+                if media_id:
+                    for channel in row.get('channels',{}).values():
+                        for evidence in channel.get('evidence',[]):
+                            evidence_catalog.register(evidence,row['camera_id'],media_id)
                 item=public_evidence(row)
                 item['playback_url']='/media/'+media_id if media_id else None
                 item['playback_status']='available' if media_id else 'source unavailable; restart after checking indexed storage'
@@ -608,17 +625,18 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 mode:len(rows) for mode,rows in report['comparison'].items()}
             accepted_window_counts=report.get('window_counts') or {
                 mode:len(rows) for mode,rows in report['comparison'].items()}
-            result_status=('matches' if results else 'no_candidates' if body.offset else
+            result_status=('matches' if results else 'footage_unavailable' if unavailable else 'no_candidates' if body.offset else
                 'no_strong_match' if raw_window_counts.get(body.mode,0)>0 else 'no_candidates')
             pagination={}
             if body.semantic_sources:
                 total=accepted_window_counts.get(body.mode,0)
-                end=body.offset+len(results)
-                pagination=dict(total=total,next_offset=end if results and end<total else None)
+                end=body.offset+len(report['comparison'][body.mode])
+                pagination=dict(total=total,next_offset=end if end>body.offset and end<total else None)
             return dict(query=body.query,mode=body.mode,results=results,result_status=result_status,
                         raw_window_counts=raw_window_counts,accepted_window_counts=accepted_window_counts,
                         candidate_counts=report['candidate_counts'],limitations=report['limitations'],
-                        text_diagnostics=public_evidence(report['text_diagnostics']),**pagination)
+                        text_diagnostics=public_evidence(report['text_diagnostics']),
+                        unavailable_candidates=unavailable,threshold_version=body.threshold_version,**pagination)
         except HTTPException:
             raise
         except Exception:
@@ -850,6 +868,9 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         if item is None: raise HTTPException(404,'Evidence image unavailable; run the search again')
         if user['role']!='administrator' and item['camera_id'] not in user.get('cameras',[]):
             raise HTTPException(403,'This evidence is outside your camera access')
+        source=catalog.items.get(item['media_id'])
+        if not source or not catalog.file_present(source):
+            raise HTTPException(404,'Source recording is unavailable')
         try: snapshot=verified_snapshot(dict(path=item['path'],source_sha256=item['sha256']),evidence_catalog.roots)
         except (OSError,ValueError): raise HTTPException(409,'Evidence image changed or is missing') from None
         return StreamingResponse(snapshot,media_type='image/png',headers={'Cache-Control':'no-store'},background=BackgroundTask(snapshot.close))

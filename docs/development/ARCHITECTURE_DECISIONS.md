@@ -35,7 +35,7 @@ The hook posts to loopback port 8770 by default. Set `JARVISTRACE_MEDIAMTX_HOOK_
 
 Default segment target is 60 seconds. MediaMTX closes at compatible frame boundaries or source end, so actual lengths vary. Configure `recordSegmentDuration` globally or per path. Set `recordDeleteAfter` only for staging once the operator has a reconciliation policy. The managed copy uses a separate path.
 
-Managed expiry is an explicit operator task. It selects aged, Ready segments from one named camera and requires the canonical managed filename and original content hash before removing the local original. The command defaults to a preview. Use `--hold VIDEO_ID` for footage exempt from cleanup. Uploads, pending or failed jobs, undated footage, other cameras and legacy files are excluded. Metadata and index evidence are retained. Once the original is removed, the recording listing shows playback as unavailable. The indexing status remains Ready.
+Managed expiry is an explicit operator task. It selects aged, Ready segments from one named camera and requires the canonical managed filename and original content hash before removing the local original. The command defaults to a preview. Use `--hold VIDEO_ID` for footage exempt from cleanup. Uploads, pending or failed jobs, undated footage, other cameras and legacy files are excluded. Historical metadata is retained. Apply mode removes the original and its matching visual embeddings. The recording listing then shows playback unavailable and indexed false. The completed job status remains Ready. Shared thumbnails and detached analysis files remain on disk, with stale web evidence links blocked when the source is unavailable.
 
 ## Phase 3 offline job boundary
 

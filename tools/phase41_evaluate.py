@@ -85,17 +85,25 @@ def browser_check(app, cookie, playback, target, index_jobs):
 
 
 def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--labels', type=Path, default=LABELS)
+    parser.add_argument('--name', choices=('calibration','held-out'))
+    parser.add_argument('--workload-only', action='store_true')
+    options = parser.parse_args()
     OUT.mkdir(parents=True,exist_ok=True)
-    labels = json.loads(LABELS.read_text(encoding='utf-8-sig'))
+    labels = json.loads(options.labels.read_text(encoding='utf-8-sig'))
     clips = labels['clips']
     ids = {clip['video_id'] for clip in clips}
     queries = [q for q in labels['queries'] if q['review_status']=='verified'
                and q['scope_review_complete'] and set(q['scope_video_ids'])==ids]
-    assert {'q07','q08'} <= {q['query_id'] for q in queries}
-    workload_only = '--workload-only' in sys.argv
+    assert any(q['present'] for q in queries) and any(not q['present'] for q in queries)
+    workload_only = options.workload_only
     if workload_only:
         clips = clips[:2]
-    destination = OUT/('workload.json' if workload_only else 'results.json')
+    destination = OUT/(options.name+'.json' if options.name else
+                       'workload.json' if workload_only else 'results.json')
     schema = 'stage13_phase41_' + uuid.uuid4().hex[:12]
     create_isolated_schema(schema)
 
@@ -154,14 +162,21 @@ def main():
                     rank=hits[0] if hits else None,hits_at_5=sum(i<=5 for i in hits),
                     relevant_windows=len(expected),
                     seconds=time.perf_counter()-start, windows=[dict(video_id=r['video_id'],
-                    start=r['start_seconds'],end=r['end_seconds'],score=r['rrf_score']) for r in rows]))
+                    start=r['start_seconds'],end=r['end_seconds'],score=r['rrf_score'], camera_id=r['camera_id'], source_sha256=r['source_sha256'],
+                    relevant=ordinal in hits,channels={name:dict(similarity=entry['best_similarity'],
+                        rank=entry['rank'],category=next((e.get('crop_provenance',{}).get('category')
+                            for e in entry['evidence'] if e.get('crop_provenance')),None))
+                        for name,entry in r['channels'].items()})
+                        for ordinal,r in enumerate(rows,1)]))
             detailed[profile if isinstance(profile,str) else '+'.join(profile)] = results
-        evidence = dict(annotations_sha256=hashlib.sha256(LABELS.read_bytes()).hexdigest(),
+        evidence = dict(annotations_sha256=hashlib.sha256(options.labels.read_bytes()).hexdigest(),
                         builds=builds,profiles=detailed,
                         settings=dict(track_fps=5, detector_imgsz=640, every_seconds=2,
                             window_seconds=4, per_source_limit=100, minimum_similarity=None,
                             category_filter=None))
         destination.write_text(json.dumps(evidence,indent=2))
+        if options.name:
+            return
         with patch('src.stage12.open_database',connect):
             catalog = PlaybackCatalog.from_database([Path('datasets/mevid').resolve()])
         app = create_app(catalog=catalog,store=PostgresWorkspaceStore(connect),

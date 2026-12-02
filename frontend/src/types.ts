@@ -16,6 +16,7 @@ export interface Recording {
   duration_seconds: number;
   playback_url: string | null;
   playback_status?: string;
+  indexed?: boolean;
   source_type?: 'upload' | 'simulation' | 'camera' | string;
   status?: 'ready' | 'queued' | 'processing' | 'failed' | string;
   capture_start?: string | null;
@@ -52,7 +53,7 @@ export interface SearchResponse {
   query: string;
   mode: string;
   results: Candidate[];
-  result_status: 'matches' | 'no_strong_match' | 'no_candidates';
+  result_status: 'matches' | 'no_strong_match' | 'no_candidates' | 'footage_unavailable';
   raw_window_counts: Record<string, number>;
   accepted_window_counts: Record<string, number>;
   candidate_counts: { visual: number; text: number };

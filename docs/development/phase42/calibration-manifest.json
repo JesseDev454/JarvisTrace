@@ -1,0 +1,149 @@
+{
+  "calibration": {
+    "annotations": "datasets\\mevid\\G507\\evaluation\\validation_round2\\annotations.confirmed.json",
+    "annotation_sha256": "8d03cc13fb34581764a8761000da21fb9022607cca8579fd840fbb92b468d4b8",
+    "clips": [
+      {
+        "video_id": "g507_v2_01_d78d8764e5fd_f2",
+        "original_source_sha256": "d78d8764e5fde3c6a632ffbea58fa3b7e81abd91e8bf8148dc2d376ce2b157fb",
+        "source_sha256": "70947ca39074815f1af9c718556b7e96e1fd4acf752d4f6c542c78c732e4b113"
+      },
+      {
+        "video_id": "g507_v2_02_7a5a21eb8f18_f2",
+        "original_source_sha256": "7a5a21eb8f18b340d2981e341ba3b7b4ea8a62a7da7f4bb26df84274352059d9",
+        "source_sha256": "301c55d71f64dd65e32d3232695078150e5a4a5d0f12b6df67dfecb49b18e2dd"
+      },
+      {
+        "video_id": "g507_v2_03_a46ea474a7a5_f2",
+        "original_source_sha256": "a46ea474a7a58de1b942e8725bc9df0fa1b9cdadb042ef83b23005e69df4dd13",
+        "source_sha256": "e11db85c7a8d39cf75d3e927ccd45c3476f8351111cfdbd65e5ea1b11b5820b5"
+      },
+      {
+        "video_id": "g507_v2_04_542ab7a8fb01_f2",
+        "original_source_sha256": "542ab7a8fb0124ceb0448d8941172cce7d11bcf1f231cdeedb69ac0d34cbe876",
+        "source_sha256": "ceb8d9cd12bf8a7a722018bb1a325f595560e85d043670abb80551e5b4ec66d5"
+      },
+      {
+        "video_id": "g507_v2_05_941e0bdd49f3_f2",
+        "original_source_sha256": "941e0bdd49f3b3006f2000674518d8a997f54045bfc5ef96f5fcbc2affaae863",
+        "source_sha256": "506878d298b3e4f708e900904893023e784b06df4842fb2cee6e9bf2a5f127c9"
+      },
+      {
+        "video_id": "g507_v2_06_5b6d7c83c973_f2",
+        "original_source_sha256": "5b6d7c83c973669d40b35dfc88ef423eecd4414aff8afb12a2fd0eaa1992183a",
+        "source_sha256": "15d91685348cae495f88172f4cdfa9fac98d169ab3e7823607dbccc181377432"
+      }
+    ],
+    "queries": [
+      {
+        "query_id": "q01",
+        "query": "A person carrying a dark backpack.",
+        "present": true,
+        "target_category": "backpack"
+      },
+      {
+        "query_id": "q02",
+        "query": "A dark bag resting on a bench.",
+        "present": true,
+        "target_category": "bag"
+      },
+      {
+        "query_id": "q04",
+        "query": "A person carrying a blue handled case.",
+        "present": false,
+        "target_category": "luggage/case"
+      },
+      {
+        "query_id": "q07",
+        "query": "A red wheeled suitcase in the waiting room.",
+        "present": false,
+        "target_category": "suitcase"
+      },
+      {
+        "query_id": "q08",
+        "query": "A laptop placed on a bench.",
+        "present": false,
+        "target_category": "laptop"
+      }
+    ]
+  },
+  "held_out": {
+    "annotations": "datasets\\mevid\\G507\\evaluation\\frame_aligned\\interval_review_v1\\annotations.verified.json",
+    "annotation_sha256": "0e178d74b660d0e6a49b4cb8099097591f91c305f0c253f4b7664060c910848f",
+    "clips": [
+      {
+        "video_id": "g507_01_arrival_ceec5d52ec15_f2",
+        "original_source_sha256": "ceec5d52ec15f881f5c5e24858714603c0c774c85725ac8b633ae0c17deb54b4",
+        "source_sha256": "818251b86192a9bfb20863e95bab718e0913b47122e13d74eadb2335c58885bf"
+      },
+      {
+        "video_id": "g507_02_bench_a1f595ab998a_f2",
+        "original_source_sha256": "a1f595ab998a875b7b240a5712b5a848e3c0b50728e59ba2baa81c47a39d75ce",
+        "source_sha256": "9a3801ae43478657d1193ecea6863e1461d6265a29ec46e7952a26fb6e3db5b5"
+      },
+      {
+        "video_id": "g507_03_group_a1f595ab998a_f2",
+        "original_source_sha256": "a1f595ab998a875b7b240a5712b5a848e3c0b50728e59ba2baa81c47a39d75ce",
+        "source_sha256": "f0e30363ceccab7b1a8759838fed4f6d976921b9a9d53ea869f7fd38e9fd3159"
+      },
+      {
+        "video_id": "g507_04_crossing_3b5398529833_f2",
+        "original_source_sha256": "3b539852983395caa2829087bc37520fba411d6f6c24e1507fcb498d6d611f6f",
+        "source_sha256": "603bf0b4b2b10550c35b8f345da0f8e295fbc050d759b1752dab2bc31c54f01a"
+      },
+      {
+        "video_id": "g507_05_luggage_c0a92d649884_f2",
+        "original_source_sha256": "c0a92d64988473e1ba9d4e6967f7b2a448c1dba99624966c0acecb73a971768a",
+        "source_sha256": "3632bd49d61ddf311e4bdc8e3622054d50fc76d4e65db1c93ca3a2599cc13430"
+      },
+      {
+        "video_id": "g507_06_case_move_c0a92d649884_f2",
+        "original_source_sha256": "c0a92d64988473e1ba9d4e6967f7b2a448c1dba99624966c0acecb73a971768a",
+        "source_sha256": "7e5409efe2b29024992fa324c51cfab118924d626aa451057a220257d1c4e576"
+      },
+      {
+        "video_id": "g507_07_control_ceec5d52ec15_f2",
+        "original_source_sha256": "ceec5d52ec15f881f5c5e24858714603c0c774c85725ac8b633ae0c17deb54b4",
+        "source_sha256": "e5d660ca1b1e4b073595e13678d2f12395ff64fc846c139f37c2ee9a858449dd"
+      }
+    ],
+    "queries": [
+      {
+        "query_id": "q01",
+        "query": "A person carrying a dark backpack.",
+        "present": true,
+        "target_category": "backpack"
+      },
+      {
+        "query_id": "q02",
+        "query": "A dark bag resting on a bench.",
+        "present": true,
+        "target_category": "bag"
+      },
+      {
+        "query_id": "q03",
+        "query": "A person carrying a shoulder bag.",
+        "present": true,
+        "target_category": "shoulder bag"
+      },
+      {
+        "query_id": "q04",
+        "query": "A person carrying a blue handled case.",
+        "present": true,
+        "target_category": "luggage/case"
+      },
+      {
+        "query_id": "q07",
+        "query": "A red wheeled suitcase in the waiting room.",
+        "present": false,
+        "target_category": "suitcase"
+      },
+      {
+        "query_id": "q08",
+        "query": "A laptop placed on a bench.",
+        "present": false,
+        "target_category": "laptop"
+      }
+    ]
+  }
+}

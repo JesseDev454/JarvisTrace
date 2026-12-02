@@ -13,3 +13,5 @@ Phase 3.2 allows bounded offline Phase 4 development subject to source-bound inp
 Phase 4 conditionally passed bounded offline indexing and scoped search. See [Phase 4](PHASE_REPORTS/PHASE_04.md). Existing search remains the default.
 
 Phase 4.1 held-out comparison retained the workspace search default. Context crops improved positive ranking on seven reviewed G507 clips, and both verified absent queries still returned candidates in every profile.
+
+Phase 4.2 keeps the workspace search default. Offline Phase 5 development can proceed once authorized, with experimental relevance floors and the reported validation limits.

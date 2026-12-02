@@ -16,3 +16,5 @@ Phase 3.1 quantified detection and sampled track associations on three controlle
 Phase 4 adds four explicitly selectable evidence profiles and recording-local rank fusion. Continuous track indexing and representative quality remain unverified.
 
 Phase 4.1 measured source-profile ranking and concurrent isolated indexing/search/media access. Reliable rejection of verified absent queries remains an open retrieval requirement.
+
+Phase 4.2 adds explicit versioned floor requests, unavailable-footage handling, and managed expiry of searchable derivative vectors. Reliable rejection remains unverified for default rollout.

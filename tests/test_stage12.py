@@ -96,6 +96,42 @@ class PlaybackTests(unittest.TestCase):
         self.assertEqual(received['min_visual_similarity'],.28)
         self.assertEqual(received['min_text_similarity'],.47)
 
+    def test_unavailable_recording_is_removed_from_search(self):
+        self.video.unlink()
+        response=self.client.post('/api/search',json={'query':'bag'})
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()['results'],[])
+        self.assertEqual(response.json()['result_status'],'footage_unavailable')
+
+    def test_existing_thumbnail_link_stops_working_after_original_disappears(self):
+        image=self.root/'thumb.png'
+        image.write_bytes(b'test thumbnail bytes')
+
+        def search(query,**kwargs):
+            evidence=dict(image_path=str(image),image_sha256=hashlib.sha256(image.read_bytes()).hexdigest())
+            hit=dict(self.row,channels={'visual':{'evidence':[evidence]}})
+            return dict(comparison={'hybrid':[hit]},limitations='',candidate_counts={},text_diagnostics={})
+
+        app=create_app(catalog=self.catalog,search_fn=search,store=self.store,roots=[self.root])
+        with TestClient(app,base_url='http://127.0.0.1',client=('127.0.0.1',1234)) as client:
+            client.cookies.set('jarvistrace_session','test-session')
+            result=client.post('/api/search',json={'query':'bag'}).json()['results'][0]
+            url=result['channels']['visual']['evidence'][0]['evidence_url']
+            self.assertEqual(client.get(url).status_code,200)
+            self.video.unlink()
+            self.assertEqual(client.get(url).status_code,404)
+            self.assertTrue(image.is_file())
+
+    def test_versioned_cosine_floors_are_opt_in(self):
+        from unittest.mock import patch
+        body=dict(query='bag',semantic_sources=['context'],semantic_thresholds={'context':.3})
+        self.assertEqual(self.client.post('/api/search',json=body).status_code,422)
+        with patch('src.phase4_semantic.search',return_value=dict(results=[],total=0,raw_total=1)) as search:
+            response=self.client.post('/api/search',json=dict(body,threshold_version='cosine-floor-v1'))
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()['result_status'],'no_strong_match')
+        self.assertEqual(search.call_args.kwargs['channel_minimums'],{'context':.3})
+
     def test_ranges_head_invalid_ranges_and_unknown_ids(self):
         item=self.client.get('/api/recordings').json()['recordings'][0]
         url=item['playback_url']

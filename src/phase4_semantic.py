@@ -167,7 +167,7 @@ def index_recording(video_id, *, analysis=None, every=2., limit=120, batch_size=
 
 
 def search(query, *, sources, index=None, encoder=None, category=None, minimum=None,
-           offset=0, limit=10, **scope):
+           channel_minimums=None, offset=0, limit=10, **scope):
     if not sources or set(sources)-set(SOURCES) or len(sources)!=len(set(sources)):
         raise ValueError('Invalid semantic channels')
     encoder = encoder or _encoder()
@@ -177,6 +177,9 @@ def search(query, *, sources, index=None, encoder=None, category=None, minimum=N
     windows = {}
     raw = set()
     for channel in sources:
+        floor = (channel_minimums or {}).get(channel)
+        if minimum is not None:
+            floor = minimum if floor is None else max(minimum, floor)
         filters = dict(scope)
         if category and channel != 'frame':
             filters['crop_class_ids'] = [CLASSES[category]]
@@ -189,7 +192,7 @@ def search(query, *, sources, index=None, encoder=None, category=None, minimum=N
             key = tuple(row[k] for k in ('video_id','camera_id','source_sha256','start_seconds'))
             raw.add(key)
             explanation = row['channels']['visual']
-            if minimum is not None and explanation['best_similarity'] < minimum:
+            if floor is not None and explanation['best_similarity'] < floor:
                 continue
             rank += 1
             hit = windows.setdefault(key, dict(row, channels={}, rrf_score=0.))

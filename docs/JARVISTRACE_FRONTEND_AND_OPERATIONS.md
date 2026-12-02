@@ -403,4 +403,4 @@ The 60-second segment default is configurable under `pathDefaults` or for a spec
 .\.venv\Scripts\python.exe -m src.recording_retention --camera CAM-TEST --days 30
 ```
 
-Review the list, backups and holds before deliberately adding `--apply`. This expires verified originals for the selected stream camera and retains the catalog and index evidence. The default preview does not remove files. See the [Phase 2 report](development/PHASE_REPORTS/PHASE_02.md) and [request contracts](development/ARCHITECTURE_DECISIONS.md) for verification scope.
+Review the list, backups and holds before deliberately adding `--apply`. This expires verified originals for the selected stream camera and removes their matching searchable vectors. Historical catalog metadata is retained. The default preview does not remove files. See the [Phase 2 report](development/PHASE_REPORTS/PHASE_02.md) and [request contracts](development/ARCHITECTURE_DECISIONS.md) for verification scope.

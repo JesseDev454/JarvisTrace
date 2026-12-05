@@ -19,3 +19,7 @@ All Phase 4.1 profiles surfaced both verified negative descriptions without acce
 Phase 4.2 needs paired attribute distractors and independent labeled sources. Physical cleanup of shared crops and detached tracking artifacts remains open. Sustained deployment validation is deferred to Phase 8.
 
 Phase 5 missed relocations where object IDs fragmented or observations began after the event. Movement estimates require a verified fixed view. Posters require an available source recording and matching indexed full-frame evidence.
+
+## Stage 6.5.1
+
+Stage 6.5.1 covers the shared shell and search controls. The full camera-to-appearance production browser journey, time-zone controls and formative human testing remain open. A schema-only database copy needs the default workspace search settings row normally created by migration 0006. See the [Stage 6.5.1 report](PHASE_REPORTS/PHASE_06_5_1.md).

@@ -17,3 +17,7 @@ Phase 4.1 held-out comparison retained the workspace search default. Context cro
 Phase 4.2 keeps the workspace search default. Offline Phase 5 development can proceed once authorized, with experimental relevance floors and the reported validation limits.
 
 Phase 5 adds recording-local appearance history and opt-in movement diagnostics. Movement did not detect either reviewed relocation. The authenticated API also supports stills from verified indexed frame evidence. See [the Phase 5 report](PHASE_REPORTS/PHASE_05.md).
+
+## Stage 6.5.1
+
+Stage 6.5.1 integrates the approved shell and shared controls on an isolated branch. The production Search footage review is ready for user review. Stage 6.5.2 and Phase 7 remain gated. See the [Stage 6.5.1 report](PHASE_REPORTS/PHASE_06_5_1.md).

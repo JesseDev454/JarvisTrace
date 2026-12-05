@@ -90,3 +90,7 @@ Phase 4.2 passed 263 PostgreSQL/MediaMTX-enabled backend tests and 93 subtests w
 - The PostgreSQL poster lookup selected the earliest full-frame row for the matching camera and source hash and returned no row for mismatches. These checks used a disposable pgvector database restored from the demo schema without its data.
 - `npm run build` passed TypeScript and Vite. `npm test` passed 26 Chromium and Firefox tests, with two expected Firefox skips.
 - The Phase 5 command processed the existing authorized review fixture into five recording-local histories and three events. The diagnostic page script passed `node --check`.
+
+## Stage 6.5.1
+
+Stage 6.5.1 passed the production build, 26 browser tests and 267 PostgreSQL-enabled Python tests, including the opted-in MediaMTX case. See the stage report for the skipped cases, live browser evidence and reproduction settings. See the [Stage 6.5.1 report](PHASE_REPORTS/PHASE_06_5_1.md).

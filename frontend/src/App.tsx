@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError, formatTime, parseTime, recordingLabel, requestJSON } from './api';
+import { AccountMenu, Brand, Feedback, Icon } from './foundation';
 import type { Camera, Candidate, EvaluationSummary, Job, Recording, Role, SearchResponse, User } from './types';
 
 type Screen = 'search' | 'recordings' | 'import' | 'processing' | 'users' | 'cameras' | 'about' | 'evaluation';
@@ -134,35 +135,34 @@ function LoginScreen({ mode, onSignedIn }: { mode: Exclude<AuthMode, 'loading'>;
   );
 }
 
-function Brand() {
-  return <a className="brand" href="#/search" aria-label="JarvisTrace home"><span className="brand-mark" aria-hidden="true">J</span><span>JarvisTrace</span></a>;
-}
-
 function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Screen; navigate: (target: Screen) => void; signOut: () => void }) {
   const admin = user.role === 'administrator';
+  const link = (target: Screen, label: string, active: boolean, icon?: 'search' | 'camera' | 'clock', accessibleName?: string) =>
+    <a href={`#/${target}`} aria-label={accessibleName} aria-current={active ? 'page' : undefined} onClick={(event) => { event.preventDefault(); navigate(target); }}>
+      {icon && <Icon name={icon} />}{label}
+    </a>;
   return (
     <header className="topbar">
       <Brand />
       <nav className="main-nav" aria-label="Main navigation">
-        <a href="#/search" aria-current={screen === 'search' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate('search'); }}>Search footage</a>
-        {admin && <a href="#/recordings" aria-current={managementScreens.includes(screen) ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate('recordings'); }}>Manage recordings</a>}
-        <a href="#/about" aria-current={screen === 'about' || screen === 'evaluation' ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate('about'); }}>About</a>
+        {admin && link('cameras', 'Cameras', screen === 'cameras', 'camera')}
+        {link('search', 'Search footage', screen === 'search', 'search')}
+        {admin && link('recordings', 'Recordings', screen !== 'cameras' && managementScreens.includes(screen), 'clock', 'Manage recordings')}
       </nav>
-      <div className="account-menu">
-        <span className="avatar" aria-hidden="true">{user.display_name.trim().slice(0, 1).toUpperCase()}</span>
-        <span className="account-copy"><strong>{user.display_name}</strong><small>{roleLabel(user.role)}</small></span>
-        <button className="button button-quiet button-signout" onClick={signOut}>Sign out</button>
-      </div>
+      <AccountMenu name={user.display_name} role={roleLabel(user.role)}>
+        {link('about', 'About', screen === 'about' || screen === 'evaluation')}
+        <button type="button" onClick={signOut}>Sign out</button>
+      </AccountMenu>
     </header>
   );
 }
 
 function SearchPage({
-  recordings, phase, results, selected, query, setQuery, camera, setCamera, videoId, setVideoId,
+  recordings, recordingsLoading, recordingsError, phase, results, selected, query, setQuery, camera, setCamera, videoId, setVideoId,
   startText, setStartText, endText, setEndText, error, setError, busy, onSearch, onClear, onSelect,
   playerError, clearPlayerError, onPlaybackError, emptyResultStatus,
 }: {
-  recordings: Recording[]; phase: SearchPhase; results: Candidate[]; selected: Candidate | null;
+  recordings: Recording[]; recordingsLoading: boolean; recordingsError: string; phase: SearchPhase; results: Candidate[]; selected: Candidate | null;
   query: string; setQuery: (value: string) => void; camera: string; setCamera: (value: string) => void;
   videoId: string; setVideoId: (value: string) => void; startText: string; setStartText: (value: string) => void;
   endText: string; setEndText: (value: string) => void; error: string; setError: (value: string) => void;
@@ -201,26 +201,26 @@ function SearchPage({
   return (
     <main className="page-wrap search-page">
       <div className="page-heading search-heading">
-        <div><p className="eyebrow">INVESTIGATOR WORKSPACE</p><h1>Search footage</h1></div>
-        <p className="heading-note">Describe what you saw. Review the possible matches in the original recording.</p>
+        <div><p className="eyebrow">Visual search</p><h1>Find a missing object.</h1><p className="search-description">Describe an object and review possible matches in recorded footage.</p></div>
       </div>
 
       <form className="search-form" onSubmit={onSearch}>
         <div className="query-row">
-          <label className="query-field">Describe what you are looking for
-            <input aria-label="Describe what you are looking for" value={query} onChange={(e) => { setQuery(e.target.value); setError(''); }} placeholder="For example, a dark backpack beside the waiting room bench" required maxLength={1000} />
+          <label className="query-field">
+            <span className="jt-sr-only">Describe what you are looking for</span>
+            <Icon name="search" />
+            <input value={query} onChange={(e) => { setQuery(e.target.value); setError(''); }} placeholder="For example, a dark backpack beside a bench" required maxLength={1000} />
           </label>
-          <button className="button button-primary search-button" type="submit" disabled={busy}><span aria-hidden="true">⌕</span>{busy ? 'Searching…' : 'Search footage'}</button>
+          <select aria-label="Camera" value={camera} onChange={(e) => { setCamera(e.target.value); setVideoId(''); }}><option value="">All cameras</option>{cameraIds.map((id) => <option key={id} value={id}>{id}</option>)}</select>
+          <select aria-label="Recording" value={videoId} onChange={(e) => setVideoId(e.target.value)}><option value="">All recordings</option>{filteredRecordings.map((row) => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}</option>)}</select>
+          <button className="button button-primary search-button" type="submit" disabled={busy}>{busy ? 'Searching…' : 'Search footage'}</button>
         </div>
-        <div className="filters-row">
-          <label>Camera<select aria-label="Camera" value={camera} onChange={(e) => { setCamera(e.target.value); setVideoId(''); }}><option value="">All cameras</option>{cameraIds.map((id) => <option key={id} value={id}>{id}</option>)}</select></label>
-          <label>Recording<select aria-label="Recording" value={videoId} onChange={(e) => setVideoId(e.target.value)}><option value="">All recordings</option>{filteredRecordings.map((row) => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}</option>)}</select></label>
-          <label>From (MM:SS)<input aria-label="From time" inputMode="numeric" placeholder="00:00" value={startText} onChange={(e) => setStartText(e.target.value)} /></label>
-          <label>To (MM:SS)<input aria-label="To time" inputMode="numeric" placeholder="Any time" value={endText} onChange={(e) => setEndText(e.target.value)} /></label>
-          <span className="filter-summary">{recordings.length ? `${recordings.length} recording${recordings.length === 1 ? '' : 's'} available` : 'No recordings indexed yet'}</span>
-        </div>
-        <details>
-          <summary>Search profiles</summary>
+        <details className="search-options">
+          <summary>Time range and search profiles</summary>
+          <div className="filters-row">
+            <label>From (MM:SS)<input aria-label="From time" inputMode="numeric" placeholder="00:00" value={startText} onChange={(e) => setStartText(e.target.value)} /></label>
+            <label>To (MM:SS)<input aria-label="To time" inputMode="numeric" placeholder="Any time" value={endText} onChange={(e) => setEndText(e.target.value)} /></label>
+          </div>
           <label>Evidence source<select name="semanticProfile" defaultValue="">
             <option value="">Workspace default</option>
             <option value="frame">Offline index · full frames</option>
@@ -238,10 +238,14 @@ function SearchPage({
         <p className="coverage-gap-note">Times are UTC. Segment timestamps do not confirm continuous capture within a recording.</p>
       </section>}
 
-      {error && <p role="alert" className="notice notice-error search-notice">{error}</p>}
-      {phase === 'loading' && <div className="state-panel loading-panel" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" />Searching indexed recordings…</div>}
-      {phase === 'idle' && <section className="welcome-panel"><div className="welcome-icon" aria-hidden="true">⌕</div><h2>Start with what you remember</h2><p>Use ordinary descriptions such as “a person carrying a blue case”. Choose a camera or time range if you know it.</p><span className="privacy-note"><span className="privacy-dot" />Search stays on this workstation</span></section>}
-      {phase === 'empty' && <section className="state-panel empty-panel"><div className="state-icon" aria-hidden="true">◌</div><h2>{emptySearchCopy[emptyResultStatus][0]}</h2><p>{emptySearchCopy[emptyResultStatus][1]}</p><button type="button" className="button button-secondary" onClick={onClear}>Clear filters</button></section>}
+      {error && <Feedback kind="error">{error}</Feedback>}
+      {phase === 'loading' && <Feedback kind="loading">Searching indexed recordings…</Feedback>}
+      {phase === 'idle' && recordingsLoading && <Feedback kind="loading">Checking available recordings…</Feedback>}
+      {phase === 'idle' && !recordingsLoading && recordingsError && <Feedback kind="error">{recordingsError}</Feedback>}
+      {phase === 'idle' && !recordingsLoading && !recordingsError && (recordings.some((recording) => recording.indexed)
+        ? <Feedback kind="empty" title="Start with what you remember">Try “a person carrying a blue case”. Add a camera or time range if you know it.</Feedback>
+        : <Feedback kind="empty" title="No indexed recordings available">Search looks for matches in indexed footage your account can access.</Feedback>)}
+      {phase === 'empty' && <Feedback kind="empty" title={emptySearchCopy[emptyResultStatus][0]} action={<button type="button" className="button button-secondary" onClick={onClear}>Clear filters</button>}>{emptySearchCopy[emptyResultStatus][1]}</Feedback>}
       {phase === 'results' && <section className="results-layout" aria-label="Search results and playback">
         <div className="results-column">
           <div className="section-heading"><div><p className="eyebrow">REVIEW EACH CLIP</p><h2>Possible matches</h2></div><span className="result-count">{results.length} candidate{results.length === 1 ? '' : 's'}</span></div>
@@ -668,7 +672,7 @@ function App() {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!user || screen !== 'processing') return;
+    if (user?.role !== 'administrator' || screen !== 'processing') return;
     let active = true;
     const refresh = () => requestJSON<{ jobs: Job[] }>('/api/jobs').then((payload) => { if (active) setJobs(payload.jobs); }).catch((cause) => { if (active) setListError(cause instanceof Error ? cause.message : 'Processing queue is unavailable.'); });
     setListLoading(true); void refresh().finally(() => { if (active) setListLoading(false); });
@@ -677,7 +681,7 @@ function App() {
   }, [user?.id, screen]);
 
   useEffect(() => {
-    if (!user || screen !== 'users') return;
+    if (user?.role !== 'administrator' || screen !== 'users') return;
     let active = true;
     setListLoading(true); setListError('');
     requestJSON<{ users: User[] }>('/api/users').then((payload) => { if (active) setUsers(payload.users); }).catch((cause) => { if (active) setListError(cause instanceof Error ? cause.message : 'Users could not be loaded.'); }).finally(() => { if (active) setListLoading(false); });
@@ -756,12 +760,12 @@ function App() {
   const openScreen = (target: Screen) => { navigate(target); if (managementScreens.includes(target)) void loadManagementList(target); };
   const onSelect = (candidate: Candidate) => {
     setSelected(candidate); setPlayerError(candidate.playback_status !== 'available');
-    if (window.matchMedia('(max-width: 860px)').matches) window.setTimeout(() => document.querySelector('.player-column')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+    if (window.matchMedia('(max-width: 860px)').matches) window.setTimeout(() => document.querySelector('.player-column')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 50);
   };
 
   return <div className="app-shell">
     <TopBar user={user} screen={screen} navigate={openScreen} signOut={() => { void signOut(); }} />
-    {screen === 'search' && <SearchPage recordings={recordings} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} />}
+    {screen === 'search' && <SearchPage recordings={recordings} recordingsLoading={listLoading} recordingsError={listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} />}
     {managementScreens.includes(screen) && isAdmin && <main className="page-wrap management-page"><div className="page-heading"><div><p className="eyebrow">ADMINISTRATION</p><h1>Manage recordings</h1></div><p className="heading-note">Keep the footage library, cameras, and access ready for investigators.</p></div><ManagementTabs screen={screen} navigate={openScreen} />
       {screen === 'recordings' && <RecordingsPage recordings={recordings} loading={listLoading} error={listError} navigate={openScreen} />}
       {screen === 'import' && <ImportPage cameras={cameras.filter((camera) => camera.enabled !== false)} onImported={(message) => { setImportMessage(message); openScreen('processing'); }} />}
@@ -770,9 +774,9 @@ function App() {
       {screen === 'cameras' && <><CamerasPage cameras={cameras} loading={listLoading} error={listError} onCreated={(item) => setCameras((current) => [...current.filter((camera) => camera.camera_id !== item.camera_id), item])} />{user?.role === 'administrator' && <CropSearchSetting />}</>}
       {importMessage && screen === 'processing' && <p role="status" className="notice notice-success import-success">{importMessage}</p>}
     </main>}
+    {managementScreens.includes(screen) && !isAdmin && <main className="page-wrap"><h1>Restricted access</h1><Feedback kind="restricted" title="Administrator access required" action={<a className="button button-secondary" href="#/search" onClick={(event) => { event.preventDefault(); openScreen('search'); }}>Back to search</a>}>Your account can search footage from the cameras you have access to.</Feedback></main>}
     {screen === 'about' && <AboutPage onEvaluate={() => openScreen('evaluation')} />}
     {screen === 'evaluation' && <EvaluationPage data={evaluation} onBack={() => openScreen('about')} />}
-    <footer className="site-footer"><span>JarvisTrace</span><span>Group 8 · Final year project</span><button className="text-button" onClick={() => openScreen('about')}>About this system</button></footer>
   </div>;
 }
 

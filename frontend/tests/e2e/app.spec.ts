@@ -133,7 +133,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('searches footage, opens a candidate, and shows its evidence and player', async ({ page }) => {
-  await expect(page.getByRole('heading', { name: 'Search footage' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find a missing object.' })).toBeVisible();
   await page.getByLabel('Describe what you are looking for').fill('a dark bag on a bench');
   await page.getByLabel('Camera').selectOption('G507');
   await page.getByRole('button', { name: 'Search footage' }).click();
@@ -244,6 +244,7 @@ test('preserves the selected candidate when its recording cannot play', async ({
 });
 
 test('shows research evaluation in a separate, clearly qualified screen', async ({ page }) => {
+  await page.locator('summary[aria-label=Account]').click();
   await page.getByRole('link', { name: 'About' }).click();
   await expect(page.getByRole('heading', { name: 'About JarvisTrace' })).toBeVisible();
   await page.getByRole('link', { name: 'Research evaluation' }).click();
@@ -277,7 +278,7 @@ test('exposes recording, processing, user, and camera management screens', async
   await expect(page.getByRole('table')).toContainText('Ama Mensah');
   await expect(page.getByRole('table')).toContainText('Investigator');
 
-  await page.getByRole('link', { name: 'Cameras' }).click();
+  await page.getByRole('link', { name: 'Cameras', exact: true }).last().click();
   await expect(page.getByRole('table')).toContainText('G507');
   await expect(page.getByRole('table')).toContainText('connected');
   await page.route('**/api/cameras/G507', async (route) => {
@@ -304,6 +305,10 @@ test('reflows at a phone width and keeps the search action keyboard reachable', 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByLabel('Describe what you are looking for').focus();
   await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Camera', { exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Recording', { exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Search footage' })).toBeFocused();
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
@@ -325,7 +330,7 @@ test('first-run setup creates an administrator and opens the investigator worksp
   await page.getByLabel('Email address').fill('goodluck@example.test');
   await page.getByLabel('Password').fill('a long local-only password');
   await page.getByRole('button', { name: 'Create administrator' }).click();
-  await expect(page.getByRole('heading', { name: 'Search footage' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find a missing object.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Manage recordings' })).toBeVisible();
 });
 
@@ -336,9 +341,17 @@ test('investigator navigation keeps administration out of the everyday workspace
     setup_required: false,
   } }));
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Search footage' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Find a missing object.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Manage recordings' })).toHaveCount(0);
+  await page.locator('summary[aria-label=Account]').click();
   await expect(page.getByRole('link', { name: 'About' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('summary[aria-label=Account]')).toBeFocused();
+  await expect(page.getByRole('link', { name: 'About' })).toBeHidden();
+  await page.evaluate(() => { location.hash = '#/users'; });
+  await expect(page.getByRole('heading', { name: 'Restricted access' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to search' }).click();
+  await expect(page.getByRole('heading', { name: 'Find a missing object.' })).toBeVisible();
 });
 
 test('phone-sized search and selected footage remain accessible without horizontal scrolling', async ({ page }, testInfo) => {
@@ -439,9 +452,10 @@ test('captures and checks accessibility for the approved screen states', async (
   await page.getByRole('link', { name: 'Users & access' }).click();
   await expect(page.getByRole('table')).toContainText('Ama Mensah');
   await capture('10-users-access');
-  await page.getByRole('link', { name: 'Cameras' }).click();
+  await page.getByRole('link', { name: 'Cameras', exact: true }).last().click();
   await expect(page.getByRole('table')).toContainText('G507');
   await capture('11-cameras');
+  await page.locator('summary[aria-label=Account]').click();
   await page.getByRole('link', { name: 'About' }).click();
   await expect(page.getByRole('heading', { name: 'About JarvisTrace' })).toBeVisible();
   await capture('12-about');

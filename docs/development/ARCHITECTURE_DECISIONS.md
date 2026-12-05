@@ -45,3 +45,9 @@ A single process decodes selected CFR frames and applies YOLO once per sampled f
 
 - `GET /api/recording-history/{media_id}` accepts optional `movement` and `category` filters and returns source-bound observations. Set `JARVISTRACE_MOVEMENT_REPORT_ROOT` to the local report directory. The API verifies authentication, camera scope, the recording hash and the artifact binding. It excludes experimental person-object events.
 - `GET /media/{media_id}/poster` returns an authenticated JPEG up to 480 × 270 pixels. The lookup uses the recording ID, camera and original source hash. The frame artifact must be available within an evidence root and pass checksum verification. A missing source or frame returns 404. The endpoint serves a still from recorded footage.
+
+## Stage 6.5.3 — Search scope and camera handoff
+
+The existing search route accepts a camera, one recording, and recording-relative time bounds. Local capture dates narrow the authorized recording selector. Searches with capture dates require one selected recording so ranking runs over the requested scope in the existing API. A recording with unknown capture time is available without a date filter.
+
+The camera handoff uses the selected result's camera and recording identifiers and carries its playback position in workspace state. The camera route resolves the recording against the authorized catalogue. The return action restores the selected result, filter values, scroll position, and latest settled camera playback offset.

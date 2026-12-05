@@ -167,7 +167,7 @@ export function CameraDirectory({ catalog, query, setQuery, location, setLocatio
   </main>;
 }
 
-function RecordingPlayer({ recording }: { recording: Recording }) {
+function RecordingPlayer({ recording, initialTime = 0, onPosition }: { recording: Recording; initialTime?: number; onPosition?: (seconds: number) => void }) {
   const player = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [time, setTime] = useState(0);
@@ -240,8 +240,23 @@ function RecordingPlayer({ recording }: { recording: Recording }) {
       <div className="jt-recorded-frame">
         <video key={attempt} ref={player} src={recording.playback_url ?? undefined} preload="metadata" playsInline
           className="jt-surveillance-video" aria-label="Recorded footage"
-          onLoadedMetadata={event => { const video = event.currentTarget; if (Number.isFinite(video.duration)) setDuration(video.duration); video.playbackRate = rate; }}
-          onTimeUpdate={event => syncFallback(event.currentTarget)} onSeeked={event => syncFallback(event.currentTarget)}
+          onLoadedMetadata={event => { const video = event.currentTarget; if (Number.isFinite(video.duration)) {
+            setDuration(video.duration);
+            if (initialTime > 0) {
+              video.currentTime = Math.min(initialTime, video.duration);
+              setSeekPosition(video.currentTime);
+            }
+          }
+          video.playbackRate = rate; }}
+          onTimeUpdate={event => {
+            const video = event.currentTarget;
+            syncFallback(video);
+            if (!video.seeking) onPosition?.(video.currentTime);
+          }} onSeeked={event => {
+            const video = event.currentTarget;
+            syncFallback(video);
+            onPosition?.(video.currentTime);
+          }}
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
           onError={() => { setFailed(true); setPlaying(false); }} />
         <span className="jt-media-tag">Recorded footage</span>
@@ -276,17 +291,18 @@ function RecordingPlayer({ recording }: { recording: Recording }) {
   </>;
 }
 
-export function CameraWorkspace({ id, catalog, onSearch, origin }: {
+export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn, onPosition }: {
   id: string; catalog: Catalog; onSearch: (cameraId: string) => void; origin?: DOMRect;
+  match?: { videoId: string; seconds: number }; onReturn?: () => void; onPosition?: (seconds: number) => void;
 }) {
   const { cameras, recordings, loading, cameraError, recordingError, refresh } = catalog;
   const camera = cameras.find(row => row.camera_id === id);
   const heading = useCameraLabelArrival(origin, Boolean(camera));
   const [mode, setMode] = useState<'live' | 'recorded'>('recorded');
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(match?.videoId ?? '');
   const [attempt, setAttempt] = useState(0);
   const options = recordings.filter(row => row.camera_id === id).sort((a, b) => captureOrder(b) - captureOrder(a));
-  const recording = options.find(row => row.video_id === selected) ?? options.find(playable) ?? options[0];
+  const recording = selected ? options.find(row => row.video_id === selected) : options.find(playable) ?? options[0];
   const recordingId = recording?.video_id;
   useEffect(() => { if (!selected && recordingId) setSelected(recordingId); }, [selected, recordingId]);
 
@@ -301,7 +317,7 @@ export function CameraWorkspace({ id, catalog, onSearch, origin }: {
   return <main className="page-wrap jt-surveillance">
     <header className="page-heading jt-surveillance-heading">
       <div><p className="eyebrow">Camera workspace</p><h1 ref={heading} tabIndex={-1}>{camera.name}</h1><p>{[site(camera), camera.camera_group].filter(Boolean).join(' · ')} · <CameraStatus camera={camera} verified={!cameraError} /></p></div>
-      <a className="button button-secondary" href="#/cameras">Back to cameras</a>
+      {onReturn ? <button className="button button-secondary" onClick={onReturn}>Back to results</button> : <a className="button button-secondary" href="#/cameras">Back to cameras</a>}
     </header>
     <div className="jt-camera-workbar">
       <label>Camera<select name="camera" aria-label="Camera" value={id} onChange={event => { window.location.hash = cameraLink(event.target.value); }}>
@@ -311,7 +327,8 @@ export function CameraWorkspace({ id, catalog, onSearch, origin }: {
         <button type="button" className="button button-secondary" aria-pressed={mode === 'recorded'} onClick={() => setMode('recorded')}>Recorded footage</button>
       </div>
       {mode === 'recorded' && options.length > 0 && <label>Recording<select name="recording" aria-label="Recording" value={recording?.video_id ?? ''} onChange={event => setSelected(event.target.value)}>
-        {options.map(row => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}{timestamp(row.capture_start) ? ' · ' + timestamp(row.capture_start) : ''}{playable(row) ? '' : ' · unavailable'}</option>)}
+        {!recording && <option value="">Selected recording unavailable</option>}
+        {options.map(row => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}{playable(row) ? '' : ' · unavailable'}</option>)}
       </select></label>}
       <button type="button" className="button button-secondary jt-camera-search" onClick={() => onSearch(id)}><Icon name="search" />Search this camera</button>
     </div>
@@ -322,11 +339,13 @@ export function CameraWorkspace({ id, catalog, onSearch, origin }: {
           : <p className="jt-camera-placeholder"><Icon name="camera" />{camera.connection_status === 'offline' && !cameraError ? 'Camera offline' : 'Live footage unavailable'}</p>}
       </div>
     </section> : <section aria-label="Historical footage">
-      <div className="jt-view-heading"><div><h2>Recorded footage</h2>{recording && <p>{recordingLabel(recording)}</p>}</div></div>
+      <div className="jt-view-heading"><div><h2>Recorded footage</h2>{recording && <p>{recordingLabel(recording)} · local time when known</p>}</div></div>
       {recordingError && <Feedback kind="error">{recordingError}</Feedback>}
-      {recording && playable(recording) ? <RecordingPlayer key={recording.video_id + recording.playback_url} recording={recording} />
-        : !recordingError && <Feedback kind="empty" title={recording ? 'Recording unavailable' : 'No recorded footage'}>
-          {recording ? 'The selected recording cannot be opened.' : 'This camera has no recordings available to view.'}
+      {recording?.filename && <details className="evidence-details"><summary>Recording details</summary><p>{recording.filename}</p></details>}
+      {recording && playable(recording) ? <RecordingPlayer key={recording.video_id + recording.playback_url} recording={recording} initialTime={match?.videoId === recording.video_id ? match.seconds : 0}
+          onPosition={match?.videoId === recording.video_id ? onPosition : undefined} />
+        : !recordingError && <Feedback kind="empty" title={recording || match ? 'Recording unavailable' : 'No recorded footage'}>
+          {recording || match ? 'The selected recording cannot be opened.' : 'This camera has no recordings available to view.'}
         </Feedback>}
     </section>}
   </main>;

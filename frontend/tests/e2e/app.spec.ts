@@ -139,7 +139,7 @@ test('searches footage, opens a candidate, and shows its evidence and player', a
   await page.getByRole('button', { name: 'Search footage' }).click();
 
   await expect(page.getByRole('heading', { name: 'Possible matches' })).toBeVisible();
-  const candidate = page.getByRole('button', { name: /Camera G507.*00:04.*00:08/i });
+  const candidate = page.getByRole('button', { name: /Waiting room.*00:04.*00:08/i });
   await expect(candidate).toBeVisible();
   await candidate.click();
 
@@ -237,7 +237,7 @@ test('preserves the selected candidate when its recording cannot play', async ({
   }));
   await page.getByLabel('Describe what you are looking for').fill('blue handled case');
   await page.getByRole('button', { name: 'Search footage' }).click();
-  await page.getByRole('button', { name: /Camera G507.*00:04.*00:08/i }).click();
+  await page.getByRole('button', { name: /Waiting room.*00:04.*00:08/i }).click();
   await expect(page.getByText('Playback unavailable')).toBeVisible();
   await expect(page.getByLabel('Describe what you are looking for')).toHaveValue('blue handled case');
   await expect(page.getByRole('button', { name: /try again/i })).toBeVisible();
@@ -258,9 +258,12 @@ test('shows research evaluation in a separate, clearly qualified screen', async 
 test('exposes recording, processing, user, and camera management screens', async ({ page }) => {
   await page.getByRole('link', { name: 'Recordings' }).click();
   await expect(page.getByRole('heading', { name: 'Manage recordings' })).toBeVisible();
-  await expect(page.getByRole('table')).toContainText('waiting-room.mp4');
-  await page.getByRole('row', { name: /waiting-room\.mp4/ })
-    .getByRole('button', { name: 'Play recording' }).click();
+  const recordingRow = page.getByRole('row', { name: /demo01/ });
+  await expect(recordingRow).toContainText('Capture time unknown');
+  await expect(recordingRow.getByText('waiting-room.mp4')).toBeHidden();
+  await recordingRow.getByText('Recording details', { exact: true }).click();
+  await expect(recordingRow.getByText('waiting-room.mp4')).toBeVisible();
+  await recordingRow.getByRole('button', { name: 'Play recording' }).click();
   const playback = page.getByRole('region', { name: 'Recording playback' });
   await expect(playback.locator('video')).toHaveAttribute('src', '/media/opaque-demo-01');
   await playback.getByRole('button', { name: 'Close recording' }).click();
@@ -369,7 +372,7 @@ test('phone-sized search and selected footage remain accessible without horizont
   await capture('14-mobile-search-start');
   await page.getByLabel('Describe what you are looking for').fill('a dark bag on a bench');
   await page.getByRole('button', { name: 'Search footage' }).click();
-  await page.getByRole('button', { name: /Camera G507.*00:04.*00:08/i }).click();
+  await page.getByRole('button', { name: /Waiting room.*00:04.*00:08/i }).click();
   await expect(page.getByRole('region', { name: 'Selected footage' })).toBeVisible();
   await capture('15-mobile-results-player');
 });
@@ -429,14 +432,14 @@ test('captures and checks accessibility for the approved screen states', async (
   await setSearch((route) => fulfillSearch(route, { results: [match] }));
   await page.getByLabel('Describe what you are looking for').fill('dark bag on the bench');
   await page.getByRole('button', { name: 'Search footage' }).click();
-  await page.getByRole('button', { name: /Camera G507.*00:04.*00:08/i }).click();
+  await page.getByRole('button', { name: /Waiting room.*00:04.*00:08/i }).click();
   await expect(page.getByRole('region', { name: 'Selected footage' })).toBeVisible();
   await capture('05-search-results-player');
 
   await setSearch((route) => fulfillSearch(route, { results: [{ ...match, playback_status: 'unavailable', playback_url: null }] }));
   await page.getByLabel('Describe what you are looking for').fill('handled blue case');
   await page.getByRole('button', { name: 'Search footage' }).click();
-  await page.getByRole('button', { name: /Camera G507.*00:04.*00:08/i }).click();
+  await page.getByRole('button', { name: /Waiting room.*00:04.*00:08/i }).click();
   await expect(page.getByText('Playback unavailable')).toBeVisible();
   await capture('06-playback-unavailable');
 
@@ -542,4 +545,54 @@ test('shows an unavailable workspace for an unlisted direct camera route', async
   await page.evaluate(() => { location.hash = '#/camera/outside-scope'; });
   await expect(page.getByRole('heading', { name: 'Camera unavailable', exact: true })).toBeVisible();
   await expect(page.locator('video')).toHaveCount(0);
+});
+
+
+test('scopes capture dates through a real recording filter and returns to the selected search window', async ({ page }) => {
+  await page.route('**/api/recordings', route => route.fulfill({ json: { recordings: [
+    { ...recordings[0], capture_start: '2026-12-04T12:00:00', indexed: true },
+    { ...recordings[1], capture_start: null, indexed: false },
+  ] } }));
+  let requests = 0;
+  await page.route('**/api/search', async route => {
+    requests += 1;
+    expect(route.request().postDataJSON()).toMatchObject({ query: 'Black backpack', camera_id: 'G507', video_id: 'demo01', start_seconds: 3 });
+    await fulfillSearch(route, { results: [match] });
+  });
+  await page.getByRole('button', { name: 'Black backpack', exact: true }).click();
+  await page.getByLabel('Camera', { exact: true }).selectOption('G507');
+  await page.getByText('Dates, clip time and search profile').click();
+  await page.getByLabel('Capture date from').fill('2026-12-04');
+  await page.getByLabel('From time').fill('00:03');
+  await page.getByRole('button', { name: 'Search footage' }).click();
+  await expect(page.getByRole('alert')).toContainText('Choose a recording');
+  expect(requests).toBe(0);
+  const selector = page.getByRole('combobox', { name: 'Recording', exact: true });
+  await expect(selector.locator('option').nth(1)).toContainText('00:40');
+  await expect(selector).not.toContainText('waiting-room.mp4');
+  await selector.selectOption('demo01');
+  await page.getByRole('button', { name: 'Search footage' }).click();
+  const result = page.getByRole('button', { name: /Waiting room.*select possible match/i });
+  await result.click();
+  await page.getByRole('button', { name: 'Open camera workspace' }).click();
+  await expect(page).toHaveURL(/#\/camera\/G507$/);
+  await expect(page.getByRole('combobox', { name: 'Recording', exact: true })).toHaveValue('demo01');
+  await page.getByRole('button', { name: 'Back to results' }).click();
+  await expect(page.getByLabel('Describe what you are looking for')).toHaveValue('Black backpack');
+  await expect(page.getByLabel('Capture date from')).toHaveValue('2026-12-04');
+  await expect(selector).toHaveValue('demo01');
+  await expect(result).toHaveAttribute('aria-pressed', 'true');
+  expect(requests).toBe(1);
+});
+
+test('distinguishes no indexed footage from a forbidden camera scope', async ({ page }) => {
+  await page.route('**/api/recordings', route => route.fulfill({ json: { recordings: recordings.map(row => ({...row, indexed: false})) } }));
+  await page.route('**/api/search', route => fulfillSearch(route, { results: [], result_status: 'no_candidates' }));
+  await page.getByRole('button', { name: 'Water bottle', exact: true }).click();
+  const search = page.getByRole('button', { name: 'Search footage' });
+  await search.click();
+  await expect(page.getByRole('heading', { name: 'Insufficient indexed footage' })).toBeVisible();
+  await page.route('**/api/search', route => route.fulfill({ status: 403, json: { detail: 'Forbidden' } }));
+  await search.click();
+  await expect(page.getByRole('heading', { name: 'Search access restricted' })).toBeVisible();
 });

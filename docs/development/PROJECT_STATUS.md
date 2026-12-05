@@ -1,5 +1,7 @@
 # JarvisTrace project status
 
+Stage 6.5.3 integrates the approved footage search workspace on the checkpoint branch. Review the [search integration report](PHASE_REPORTS/PHASE_06_5_3.md) for the acceptance evidence and relevance limits. Stage 6.5.4 and Phase 7 remain gated for review.
+
 Phase 2 extends the existing upload, MediaMTX and recording pipeline. See the [Phase 2 report](PHASE_REPORTS/PHASE_02.md) for the release gate and [operations guide](../JARVISTRACE_FRONTEND_AND_OPERATIONS.md) for startup. The [project audit](../PROJECT_AUDIT.md) describes the original baseline. Crop relevance remains tracked separately in the [evaluation notes](../evaluation/FRESH_SOURCE_CROP_ROLLOUT_2026-11-25.md).
 
 Phase 2 rollout received a **conditional pass**. The live database is on `0007_camera_configuration`, and 42 of 42 segments reached Ready in the two-stream 1080p soak. Isolated Phase 3 development can begin when authorized. Playback latency and combined-workload memory headroom remain gates for adding a continuous workload to the demo. Physical CCTV commissioning remains an operational follow-up.

@@ -404,3 +404,13 @@ The 60-second segment default is configurable under `pathDefaults` or for a spec
 ```
 
 Review the list, backups and holds before deliberately adding `--apply`. This expires verified originals for the selected stream camera and removes their matching searchable vectors. Historical catalog metadata is retained. The default preview does not remove files. See the [Phase 2 report](development/PHASE_REPORTS/PHASE_02.md) and [request contracts](development/ARCHITECTURE_DECISIONS.md) for verification scope.
+
+## Search footage and recording times
+
+Choose an authorized camera or recording, then describe the object. The capture-date filters narrow the recording picker in the browser's local time. Select a recording to apply that date scope. The optional From and To clip times are offsets from the start of each searched recording.
+
+Capture timestamps come from ingest metadata. Live and replay publishers are recorded with the segment start time observed by the recorder. A timestamp visible inside replayed footage belongs to the source pixels and may report a different date, time zone, camera label or clock. Uploaded capture metadata is supplied separately at upload. The UI displays an unknown capture time when none is available.
+
+Opening a search result loads its supporting footage. Use **Open camera workspace** to continue from that position and **Back to results** to return to the same search.
+
+Stage 6.5.2 measured variable live startup latency (3.8–12.9 seconds in the two-feed loopback check) and observed MediaMTX recorder clock-drift resets. Phase 8 must measure startup and investigate timestamp continuity under sustained load.

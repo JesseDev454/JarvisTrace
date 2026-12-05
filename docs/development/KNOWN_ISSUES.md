@@ -23,3 +23,10 @@ Phase 5 missed relocations where object IDs fragmented or observations began aft
 ## Stage 6.5.1
 
 Stage 6.5.1 covers the shared shell and search controls. The full camera-to-appearance production browser journey, time-zone controls and formative human testing remain open. A schema-only database copy needs the default workspace search settings row normally created by migration 0006. See the [Stage 6.5.1 report](PHASE_REPORTS/PHASE_06_5_1.md).
+
+## Stage 6.5.3
+
+- In the isolated Stage 6.5.3 fixture, the four representative queries all returned the same three Reception windows. Ranking and threshold defaults are unchanged. Formal retrieval accuracy remains Phase 9 work.
+- Cross-recording capture-date search requires a broader server-side scope contract. The current interface filters the recording picker by date and submits one recording.
+- The camera directory and detailed camera route poll the full authorized catalogue every six seconds. Search itself performs no catalogue polling. Large catalogues and simultaneous investigator sessions require load testing.
+- Stage 6.5.2 observed 3.8–12.9 seconds for loopback live startup and MediaMTX recorder clock-drift resets. Both remain Phase 8 measurement and reliability requirements.

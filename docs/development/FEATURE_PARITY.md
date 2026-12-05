@@ -20,3 +20,12 @@ Phase 4.1 measured source-profile ranking and concurrent isolated indexing/searc
 Phase 4.2 adds explicit versioned floor requests, unavailable-footage handling, and managed expiry of searchable derivative vectors. Reliable rejection remains unverified for default rollout.
 
 Phase 5 adds recording-scoped appearance history and local diagnostic event overlays. An authenticated recording can return a poster when a matching indexed frame is available.
+
+## Stage 6.5.3 — Investigator search
+
+| Workflow | Verified production behaviour |
+| --- | --- |
+| Natural-language footage search | Scoped ranked windows with authorized thumbnails, recording-relative times and playable source footage |
+| Date and time selection | Local capture dates narrow the recording selector. Clip-relative time bounds are passed to the existing search route. |
+| Search-to-camera navigation | Opens the associated camera and recording at the preview offset. Return restores the selected result and playback offset. |
+| Result quality | A controlled absent query still returned three windows. Formal retrieval accuracy remains Phase 9 work. |

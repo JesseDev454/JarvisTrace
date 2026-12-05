@@ -94,3 +94,12 @@ Phase 4.2 passed 263 PostgreSQL/MediaMTX-enabled backend tests and 93 subtests w
 ## Stage 6.5.1
 
 Stage 6.5.1 passed the production build, 26 browser tests and 267 PostgreSQL-enabled Python tests, including the opted-in MediaMTX case. See the stage report for the skipped cases, live browser evidence and reproduction settings. See the [Stage 6.5.1 report](PHASE_REPORTS/PHASE_06_5_1.md).
+
+## Stage 6.5.3 — Footage search integration
+
+- Baseline at 21e422a. Production build passed. Browser suite passed 34 with 2 planned Firefox skips.
+- Final production build passed typecheck and emitted the Vite bundle. Vite reported the existing HLS chunk-size warning.
+- Final Chromium and Firefox regression passed 38 with 2 planned Firefox skips. The Chromium screenshot and axe checks passed. The outcomes from the mocked suite are independent of the real search acceptance run.
+- PostgreSQL and MediaMTX-enabled pytest passed 267 tests and 93 subtests with 3 legacy fixture-dependent skips.
+- The locally served production bundle verified scoped search, protected evidence, decoded playback, a search-to-camera handoff at 4.000 s, and a return to the original result at 6.000 s with matching filters.
+- Search quality remains limited. See the [Stage 6.5.3 report](PHASE_REPORTS/PHASE_06_5_3.md).

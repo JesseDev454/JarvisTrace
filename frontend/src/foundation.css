@@ -41,11 +41,23 @@
 .query-field { position: relative; min-width: 0; }
 .query-field .jt-icon { position: absolute; top: 50%; left: 16px; translate: 0 -50%; pointer-events: none; color: var(--ink); }
 .search-form :is(input,select) { width: 100%; min-height: 46px; min-width: 0; padding: 0 12px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 0; }
-.query-row > select { max-width: 250px; }
+.query-row > select { max-width: 275px; font-size: 13px; }
 .query-field input { padding-inline-start: 47px; }
 .query-field input::placeholder { color: var(--muted); }
 .search-button { min-height: 46px; padding-inline: 20px; }
-.search-options { margin-top: 6px; }
+.search-suggestions { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 4px; }
+.search-suggestions button { min-height: 30px; font-size: 12px; }
+.search-filter-note { margin: 4px 0 8px; color: var(--muted); font-size: 12px; }
+.search-options { margin-top: 1px; }
+.search-options :is(select,input):focus-visible, .search-form select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.search-page .player-heading h2 { scroll-margin-top: 112px; }
+.search-page .section-heading h2, .search-page .player-heading h2 { font-size: 16px; letter-spacing: -.02em; }
+.search-page .section-heading { min-height: 33px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.search-page .clip-range { color: var(--accent); font: 12px/1.4 var(--mono); white-space: normal; text-align: end; }
+.search-page .clip-range span { color: var(--muted); }
+.search-page .ranking-note { order: 3; grid-column: 1 / -1; margin: 0; color: var(--muted); }
+.search-page .player-empty, .search-page .player-unavailable { background: var(--paper); border-radius: 0; color: var(--muted); }
+.search-page .player-placeholder-mark { background: var(--accent-light); color: var(--accent); border-radius: 0; }
 .search-options summary { width: fit-content; min-height: 40px; padding-block: 10px; color: var(--accent); cursor: pointer; font-size: 13px; font-weight: 650; }
 .search-options label { display: grid; gap: 4px; width: fit-content; max-width: 100%; font-size: 12px; }
 .search-options .filters-row { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 8px; }
@@ -94,10 +106,13 @@
   .main-nav a { font-size: 12px; }
   .query-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .query-field, .search-button { grid-column: 1 / -1; }
-  .search-heading { margin-bottom: 19px; }
+  .search-heading { margin-bottom: 12px; }
   .search-heading h1 { margin-bottom: 8px; font-size: 28px; }
   .search-description { font-size: 14px; line-height: 1.5; }
-  .query-field input { min-height: 50px; }
+  .query-field input { min-height: 46px; }
+  .search-page:has(.results-layout) .search-description { display: none; }
+  .search-page .result-copy small { display: none; }
+  .search-page .player-heading h2 { scroll-margin-top: 125px; }
   .search-page .empty-panel { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {

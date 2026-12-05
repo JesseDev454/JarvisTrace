@@ -39,6 +39,22 @@ export function parseTime(value: string): number | undefined {
   return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
-export function recordingLabel(recording: { filename?: string; video_id: string }): string {
-  return recording.filename || recording.video_id;
+export function captureDay(timestamp?: string | null): string {
+  if (!timestamp) return '';
+  const date = new Date(timestamp);
+  if (!Number.isFinite(date.getTime())) return '';
+  return [
+    String(date.getFullYear()).padStart(4, '0'),
+    String(date.getMonth() + 1).padStart(2, '0'),
+    String(date.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
+const captureFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+
+export function recordingLabel(recording: { capture_start?: string | null; duration_seconds: number }): string {
+  const capture = recording.capture_start && captureDay(recording.capture_start)
+    ? captureFormat.format(new Date(recording.capture_start))
+    : 'Capture time unknown';
+  return `${capture} · ${formatTime(recording.duration_seconds)}`;
 }

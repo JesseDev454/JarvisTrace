@@ -1,16 +1,24 @@
-import { CameraDirectory, CameraWorkspace, useSurveillanceCatalog } from './surveillance';
+import { cameraLink, CameraDirectory, CameraWorkspace, useSurveillanceCatalog } from './surveillance';
 import { LiveCameraVideo } from './live-video';
 import { useNavigationRail } from './motion';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ApiError, formatTime, parseTime, recordingLabel, requestJSON } from './api';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ApiError, captureDay, formatTime, parseTime, recordingLabel, requestJSON } from './api';
 import { AccountMenu, Brand, Feedback, Icon } from './foundation';
 import type { Camera, Candidate, EvaluationSummary, Job, Recording, Role, SearchResponse, User } from './types';
 
 type Screen = 'search' | 'recordings' | 'import' | 'processing' | 'users' | 'cameras' | 'camera' | 'camera-settings' | 'about' | 'evaluation';
 type AuthMode = 'loading' | 'login' | 'setup';
-type SearchPhase = 'idle' | 'loading' | 'results' | 'empty' | 'error';
-type EmptySearchStatus = Exclude<SearchResponse['result_status'], 'matches'>;
+type SearchPhase = 'idle' | 'loading' | 'results' | 'empty' | 'error' | 'restricted';
+type EmptySearchStatus = Exclude<SearchResponse['result_status'], 'matches'> | 'unindexed';
+type SearchReturn = { candidate: Candidate; position: number; scroll: number; listScroll: number };
+
+function capturesInRange(row: Recording, from: string, to: string) {
+  if (!from && !to) return true;
+  const day = captureDay(row.capture_start);
+  return Boolean(day && (!from || day >= from) && (!to || day <= to));
+}
 const emptySearchCopy = {
+  unindexed: ['Insufficient indexed footage', 'Search can only review recordings that have been indexed. Choose another recording or try again after processing.'],
   no_strong_match: ['No strong match found', 'The indexed footage produced candidates, but none met the configured relevance check. This does not establish that the item was absent.'],
   no_candidates: ['No indexed candidates for this search', 'No indexed candidates matched this description and these filters. This does not establish that the item was absent.'],
   footage_unavailable: ['Matching footage is unavailable', 'The source recordings for these results are missing or have expired.'],
@@ -172,7 +180,8 @@ function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Scree
 function SearchPage({
   recordings, recordingsLoading, recordingsError, phase, results, selected, query, setQuery, camera, setCamera, videoId, setVideoId,
   startText, setStartText, endText, setEndText, error, setError, busy, onSearch, onClear, onSelect,
-  playerError, clearPlayerError, onPlaybackError, emptyResultStatus,
+  playerError, clearPlayerError, onPlaybackError, emptyResultStatus, cameras, fromDay, toDay, setDates,
+  profile, setProfile, saved, onOpenCamera,
 }: {
   recordings: Recording[]; recordingsLoading: boolean; recordingsError: string; phase: SearchPhase; results: Candidate[]; selected: Candidate | null;
   query: string; setQuery: (value: string) => void; camera: string; setCamera: (value: string) => void;
@@ -180,12 +189,40 @@ function SearchPage({
   endText: string; setEndText: (value: string) => void; error: string; setError: (value: string) => void;
   busy: boolean; onSearch: (event: FormEvent<HTMLFormElement>) => void; onClear: () => void;
   onSelect: (candidate: Candidate) => void; playerError: boolean; clearPlayerError: () => void; onPlaybackError: () => void;
-  emptyResultStatus: EmptySearchStatus;
+  emptyResultStatus: EmptySearchStatus; cameras: Camera[];
+  fromDay: string; toDay: string; setDates: (from: string, to: string) => void;
+  profile: string; setProfile: (value: string) => void;
+  saved: SearchReturn | null; onOpenCamera: (state: SearchReturn) => void;
 }) {
-  const cameraIds = useMemo(() => Array.from(new Set([...recordings.map((row) => row.camera_id), ...(camera ? [camera] : [])])).sort(), [recordings, camera]);
+  const cameraIds = useMemo(() => [...new Set([...cameras.map(row => row.camera_id), ...recordings.map(row => row.camera_id), ...(camera ? [camera] : [])])].sort(), [cameras, recordings, camera]);
+  const cameraName = (id: string) => cameras.find(row => row.camera_id === id)?.name ?? 'Camera ' + id;
+  const recordingById = new Map(recordings.map(row => [row.video_id, row]));
   const coverageGaps = useMemo(() => measuredCoverageGaps(recordings), [recordings]);
-  const filteredRecordings = camera ? recordings.filter((row) => row.camera_id === camera) : recordings;
+  const filteredRecordings = recordings.filter(row => (!camera || row.camera_id === camera) && capturesInRange(row, fromDay, toDay));
+  const [filtersOpen, setFiltersOpen] = useState(Boolean(fromDay || toDay || startText || endText || profile));
+  const bounded = useRef(true);
+  const resultList = useRef<HTMLOListElement>(null);
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (restored.current || !saved || saved.candidate !== selected) return;
+    restored.current = true;
+    window.scrollTo(0, saved.scroll);
+    if (resultList.current) {
+      resultList.current.scrollTop = saved.listScroll;
+      resultList.current.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
+  }, [saved, selected]);
   const playerRef = useRef<HTMLVideoElement>(null);
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  const openedResult = useRef<Candidate | null>(null);
+  useEffect(() => {
+    if (!selected || selected === saved?.candidate || selected === openedResult.current) return;
+    openedResult.current = selected;
+    if (window.matchMedia('(max-width: 860px)').matches) {
+      previewHeading.current?.focus({ preventScroll: true });
+      previewHeading.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  }, [selected, saved]);
   const selectedEvidence = selected ? evidenceFor(selected) : [];
   const crop = selectedEvidence.find((item) => item.variant === 'crop' && item.evidence_url)
     ?? selectedEvidence.find((item) => item.evidence_url);
@@ -193,19 +230,22 @@ function SearchPage({
   useEffect(() => {
     const video = playerRef.current;
     if (!selected || !video || !selected.playback_url || playerError) return;
+    bounded.current = true;
     const seekAndPlay = () => {
-      video.currentTime = selected.start_seconds;
-      void video.play().catch(() => undefined);
+      const resume = saved?.candidate === selected;
+      video.currentTime = Math.min(video.duration, resume ? saved.position : selected.start_seconds);
+      if (!resume) void video.play().catch(() => undefined);
     };
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) seekAndPlay();
     else video.addEventListener('loadedmetadata', seekAndPlay, { once: true });
     return () => video.removeEventListener('loadedmetadata', seekAndPlay);
-  }, [selected, playerError]);
+  }, [selected, playerError, saved]);
 
   const replay = () => {
     const video = playerRef.current;
-    if (!video || !selected) return;
     clearPlayerError();
+    if (!video || !selected || video.readyState === 0) return;
+    bounded.current = true;
     video.currentTime = selected.start_seconds;
     void video.play().catch(() => undefined);
   };
@@ -223,17 +263,27 @@ function SearchPage({
             <Icon name="search" />
             <input value={query} onChange={(e) => { setQuery(e.target.value); setError(''); }} placeholder="For example, a dark backpack beside a bench" required maxLength={1000} />
           </label>
-          <select aria-label="Camera" value={camera} onChange={(e) => { setCamera(e.target.value); setVideoId(''); }}><option value="">All cameras</option>{cameraIds.map((id) => <option key={id} value={id}>{id}</option>)}</select>
+          <select aria-label="Camera" value={camera} onChange={(e) => { setCamera(e.target.value); setVideoId(''); }}><option value="">All cameras</option>{cameraIds.map((id) => <option key={id} value={id}>{cameraName(id)}</option>)}</select>
           <select aria-label="Recording" value={videoId} onChange={(e) => setVideoId(e.target.value)}><option value="">All recordings</option>{filteredRecordings.map((row) => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}</option>)}</select>
           <button className="button button-primary search-button" type="submit" disabled={busy}>{busy ? 'Searching…' : 'Search footage'}</button>
         </div>
-        <details className="search-options">
-          <summary>Time range and search profiles</summary>
+        <div className="search-suggestions" aria-label="Example searches">
+          {['Black backpack', 'Water bottle', 'Bag beside a chair'].map(example => <button key={example} type="button" className="text-button"
+            onClick={() => { setQuery(example); setError(''); }}>{example}</button>)}
+        </div>
+        <details className="search-options" open={filtersOpen} onToggle={event => setFiltersOpen(event.currentTarget.open)}>
+          <summary>Dates, clip time and search profile</summary>
+          <div className="filters-row">
+            <label>Capture date from<input type="date" value={fromDay} onChange={event => setDates(event.target.value, toDay)} /></label>
+            <label>Capture date to<input type="date" value={toDay} onChange={event => setDates(fromDay, event.target.value)} /></label>
+          </div>
+          {(fromDay || toDay) && <p className="search-filter-note">Dates use local capture time. Choose a recording from the filtered list to search these dates.</p>}
+          <p className="search-filter-note">Clip times start at 00:00 within each recording.</p>
           <div className="filters-row">
             <label>From (MM:SS)<input aria-label="From time" inputMode="numeric" placeholder="00:00" value={startText} onChange={(e) => setStartText(e.target.value)} /></label>
             <label>To (MM:SS)<input aria-label="To time" inputMode="numeric" placeholder="Any time" value={endText} onChange={(e) => setEndText(e.target.value)} /></label>
           </div>
-          <label>Evidence source<select name="semanticProfile" defaultValue="">
+          <label>Evidence source<select name="semanticProfile" value={profile} onChange={event => setProfile(event.target.value)}>
             <option value="">Workspace default</option>
             <option value="frame">Offline index · full frames</option>
             <option value="object">Offline index · object crops</option>
@@ -246,11 +296,12 @@ function SearchPage({
 
       {coverageGaps.length > 0 && <section className="coverage-gap-panel" role="region" aria-label="Recording coverage gaps">
         <div className="coverage-gap-heading"><span className="coverage-gap-mark" aria-hidden="true">↗</span><div><h2>Gaps between indexed recordings</h2><p>No indexed recording covers these measured intervals between saved segments.</p></div></div>
-        <ul>{coverageGaps.map((gap) => <li key={`${gap.cameraId}-${gap.startsAt}`}><strong>{gap.cameraId}</strong><span>{formatUtcTimestamp(gap.startsAt)} – {formatUtcTimestamp(gap.endsAt)}</span><small>{formatGapDuration(gap.endsAt - gap.startsAt)}</small></li>)}</ul>
+        <ul>{coverageGaps.map((gap) => <li key={`${gap.cameraId}-${gap.startsAt}`}><strong>{cameraName(gap.cameraId)}</strong><span>{formatUtcTimestamp(gap.startsAt)} – {formatUtcTimestamp(gap.endsAt)}</span><small>{formatGapDuration(gap.endsAt - gap.startsAt)}</small></li>)}</ul>
         <p className="coverage-gap-note">Times are UTC. Segment timestamps do not confirm continuous capture within a recording.</p>
       </section>}
 
-      {error && <Feedback kind="error">{error}</Feedback>}
+      {error && (phase === 'restricted' ? <Feedback kind="restricted" title="Search access restricted">{error}</Feedback>
+        : <Feedback kind="error">{error}</Feedback>)}
       {phase === 'loading' && <Feedback kind="loading">Searching indexed recordings…</Feedback>}
       {phase === 'idle' && recordingsLoading && <Feedback kind="loading">Checking available recordings…</Feedback>}
       {phase === 'idle' && !recordingsLoading && recordingsError && <Feedback kind="error">{recordingsError}</Feedback>}
@@ -260,30 +311,32 @@ function SearchPage({
       {phase === 'empty' && <Feedback kind="empty" title={emptySearchCopy[emptyResultStatus][0]} action={<button type="button" className="button button-secondary" onClick={onClear}>Clear filters</button>}>{emptySearchCopy[emptyResultStatus][1]}</Feedback>}
       {phase === 'results' && <section className="results-layout" aria-label="Search results and playback">
         <div className="results-column">
-          <div className="section-heading"><div><p className="eyebrow">REVIEW EACH CLIP</p><h2>Possible matches</h2></div><span className="result-count">{results.length} candidate{results.length === 1 ? '' : 's'}</span></div>
-          <ol className="result-list">
+          <div className="section-heading"><div><h2>Possible matches</h2></div><span className="result-count">{results.length} candidate{results.length === 1 ? '' : 's'}</span></div>
+          <ol className="result-list" ref={resultList}>
             {results.map((candidate, index) => {
-              const evidence = evidenceFor(candidate).find((item) => item.evidence_url);
+              const samples = evidenceFor(candidate);
+              const evidence = samples.find(item => item.evidence_url && item.variant !== 'crop')
+                ?? samples.find(item => item.evidence_url);
+              const recording = recordingById.get(candidate.video_id);
               const active = selected === candidate;
               return <li key={`${candidate.video_id}-${candidate.start_seconds}-${index}`}>
                 <article className={`result-card${active ? ' result-card-selected' : ''}`}>
-                  <button className="result-select" onClick={() => onSelect(candidate)} aria-label={`Camera ${candidate.camera_id} from ${formatTime(candidate.start_seconds)} to ${formatTime(candidate.end_seconds)}, select possible match`} aria-pressed={active}>
-                    {evidence?.evidence_url ? <img className="result-thumb" src={evidence.evidence_url} alt="" loading="lazy" /> : <span className="result-thumb result-thumb-placeholder" aria-hidden="true"><span>JT</span></span>}
-                    <span className="result-copy"><strong>Camera {candidate.camera_id}</strong><span>{formatTime(candidate.start_seconds)} – {formatTime(candidate.end_seconds)}</span><small>{recordings.find((r) => r.video_id === candidate.video_id)?.filename || candidate.video_id}</small></span>
+                  <button className="result-select" onClick={() => onSelect(candidate)} aria-label={`${cameraName(candidate.camera_id)} from ${formatTime(candidate.start_seconds)} to ${formatTime(candidate.end_seconds)}, select possible match`} aria-pressed={active}>
+                    {evidence?.evidence_url ? <img className="result-thumb" src={evidence.evidence_url} alt="" loading="lazy" /> : <span className="result-thumb result-thumb-placeholder" aria-hidden="true"><Icon name="camera" /></span>}
+                    <span className="result-copy"><strong>{cameraName(candidate.camera_id)}</strong><span>{formatTime(candidate.start_seconds)} – {formatTime(candidate.end_seconds)}</span><small>{recording ? recordingLabel(recording) : "Capture time unknown"}</small></span>
                     <span className="result-open" aria-hidden="true">↗</span>
                   </button>
                 </article>
               </li>;
             })}
           </ol>
-          <p className="ranking-note">Results are ranked candidates, not confidence scores or proof of presence or absence.</p>
         </div>
 
-        <section className="player-column" ref={undefined} aria-label="Selected footage" role="region">
+        <section className="player-column" aria-label="Selected footage" role="region">
           {selected ? <>
-            <div className="player-heading"><div><p className="eyebrow">SELECTED CLIP</p><h2>Camera {selected.camera_id}</h2></div><span className="clip-range">{formatTime(selected.start_seconds)} <span>to</span> {formatTime(selected.end_seconds)}</span></div>
+            <div className="player-heading"><div><h2 ref={previewHeading} tabIndex={-1}>{cameraName(selected.camera_id)}</h2>{recordingById.get(selected.video_id) && <p className="search-filter-note">{recordingLabel(recordingById.get(selected.video_id)!)}</p>}</div><span className="clip-range">{formatTime(selected.start_seconds)} <span>to</span> {formatTime(selected.end_seconds)} <span>in recording</span></span></div>
             {selected.playback_url && !playerError ? <video
-              key={selected.playback_url}
+              key={selected.playback_url + ':' + selected.start_seconds + ':' + selected.end_seconds}
               ref={playerRef}
               className="recording-player"
               src={selected.playback_url}
@@ -294,20 +347,27 @@ function SearchPage({
               onError={onPlaybackError}
               onTimeUpdate={(event) => {
                 const video = event.currentTarget;
-                if (video.currentTime >= selected.end_seconds && !video.paused) {
+                if (bounded.current && video.currentTime >= selected.end_seconds && !video.paused) {
                   video.pause();
                   video.currentTime = selected.end_seconds;
                 }
               }}
             /> : <div className="player-unavailable" role="status"><span aria-hidden="true">▣</span><strong>Playback unavailable</strong><p>The candidate is still selected. Check that this recording is available, then try again.</p><button className="button button-secondary" onClick={replay}>Try again</button></div>}
-            <div className="player-actions"><button className="button button-secondary" onClick={replay} disabled={!selected.playback_url}><span aria-hidden="true">↻</span> Replay this clip</button><button className="text-button" onClick={() => { const video = playerRef.current; if (video) { video.currentTime = 0; void video.play().catch(() => undefined); } }}>Play surrounding footage</button></div>
-            <div className="object-preview">
-              {crop?.evidence_url ? <img src={crop.evidence_url} alt="Object preview from the selected clip" loading="lazy" /> : <div className="object-placeholder" aria-hidden="true">Frame evidence</div>}
-              <div><p className="eyebrow">VISUAL EVIDENCE</p><h3>Object preview</h3><p>Sampled at {formatTime(crop?.timestamp_seconds ?? selected.start_seconds)}. Check the full clip before drawing a conclusion.</p></div>
+            <div className="player-actions"><button className="button button-secondary" onClick={replay} disabled={!selected.playback_url}><span aria-hidden="true">↻</span> Replay this clip</button><button className="text-button" onClick={() => { const video = playerRef.current; if (video) { bounded.current = false; void video.play().catch(() => undefined); } }}>Play surrounding footage</button>
+              <button className="button button-secondary" disabled={!selected.playback_url} onClick={() => {
+                const video = playerRef.current;
+                onOpenCamera({ candidate: selected, position: video && video.readyState > 1 && !video.seeking ? video.currentTime : selected.start_seconds,
+                  scroll: window.scrollY, listScroll: resultList.current?.scrollTop ?? 0 });
+              }}>Open camera workspace</button>
             </div>
-            <details className="evidence-details"><summary>Why this window matched</summary><ul>{selectedEvidence.map((item, index) => <li key={`${item.frame_index ?? item.timestamp_seconds}-${index}`}><strong>{item.variant === 'crop' ? 'Detector crop' : item.description ? 'Reviewed description' : 'Full-frame sample'}</strong><span>{item.timestamp_seconds !== undefined ? ` · ${formatTime(item.timestamp_seconds)}` : ''}</span>{item.description && <p>{item.description}</p>}</li>)}</ul></details>
+            <div className="object-preview">
+              {crop?.evidence_url ? <img src={crop.evidence_url} alt={crop.variant === "crop" ? "Object preview from the selected clip" : "Frame preview from the selected clip"} loading="lazy" /> : <div className="object-placeholder" aria-hidden="true">Frame evidence</div>}
+              <div><p className="eyebrow">VISUAL EVIDENCE</p><h3>{crop?.variant === "crop" ? "Object preview" : "Frame evidence"}</h3><p>{crop?.timestamp_seconds === undefined ? "Review the recording for supporting footage." : "Sampled at " + formatTime(crop.timestamp_seconds) + " within the recording."}</p></div>
+            </div>
+            <details className="evidence-details"><summary>Recording and match details</summary>{recordingById.get(selected.video_id)?.filename && <p>{recordingById.get(selected.video_id)?.filename}</p>}<ul>{selectedEvidence.map((item, index) => <li key={`${item.frame_index ?? item.timestamp_seconds}-${index}`}><strong>{item.variant === 'crop' ? 'Detector crop' : item.description ? 'Reviewed description' : 'Full-frame sample'}</strong><span>{item.timestamp_seconds !== undefined ? ` · ${formatTime(item.timestamp_seconds)}` : ''}</span>{item.description && <p>{item.description}</p>}</li>)}</ul></details>
           </> : <div className="player-empty"><div className="player-placeholder-mark" aria-hidden="true">▶</div><p>Select a possible match to review its original recording.</p></div>}
         </section>
+        <p className="ranking-note">Results are ranked candidates. Review the recording to confirm what it shows.</p>
       </section>}
       <p className="page-footnote">A result helps you review a recording. It does not identify a person or establish what happened.</p>
     </main>
@@ -362,7 +422,7 @@ function RecordingsPage({ recordings, loading, error, navigate }: { recordings: 
     <div className="management-heading"><div><p className="eyebrow">FOOTAGE LIBRARY</p><h2>Recordings</h2><p className="muted">Open saved footage and check its indexing status.</p></div><button className="button button-primary" onClick={() => navigate('import')}><span aria-hidden="true">＋</span> Import footage</button></div>
     {error && <p className="notice notice-error" role="alert">{error}</p>}
     {playing?.playback_url && <section className="state-panel" aria-label="Recording playback">
-      <h3>{recordingLabel(playing)}</h3>
+      <h3>{recordingLabel(playing)}</h3>{playing.filename && <details className="evidence-details"><summary>Recording details</summary><p>{playing.filename}</p></details>}
       <button className="button" onClick={() => setPlayingId('')}>Close recording</button>
       <video key={playing.video_id} controls width="100%" preload="metadata" src={playing.playback_url} onError={() => setPlaybackError(true)} />
       {playbackError && <p role="alert" className="notice notice-error">This recording could not be played. Refresh the recording library to check availability.</p>}
@@ -380,7 +440,7 @@ function RecordingsPage({ recordings, loading, error, navigate }: { recordings: 
           </tr></thead>
           <tbody>{recordings.map((row) => <tr key={row.video_id}>
             <td>
-              <strong>{recordingLabel(row)}</strong><small>{row.video_id}</small>
+              <strong>{recordingLabel(row)}</strong><small>{row.video_id}</small>{row.filename && <details className="evidence-details"><summary>Recording details</summary><p>{row.filename}</p></details>}
               {row.capture_start && row.capture_end && <small>
                 {formatUtcTimestamp(Date.parse(row.capture_start))} – {formatUtcTimestamp(Date.parse(row.capture_end))} UTC
               </small>}
@@ -610,6 +670,11 @@ function App() {
   const [listError, setListError] = useState('');
   const [query, setQuery] = useState(''); const [camera, setCamera] = useState(''); const [videoId, setVideoId] = useState('');
   const [startText, setStartText] = useState(''); const [endText, setEndText] = useState('');
+  const [fromDay, setFromDay] = useState(''); const [toDay, setToDay] = useState('');
+  const [profile, setProfile] = useState('');
+  const [savedSearch, setSavedSearch] = useState<SearchReturn | null>(null);
+  const cameraPosition = useRef<number | null>(null);
+  const onCameraPosition = useCallback((seconds: number) => { cameraPosition.current = seconds; }, []);
   const [phase, setPhase] = useState<SearchPhase>('idle'); const [results, setResults] = useState<Candidate[]>([]); const [selected, setSelected] = useState<Candidate | null>(null);
   const [emptyResultStatus, setEmptyResultStatus] = useState<EmptySearchStatus>('no_candidates');
   const [formError, setFormError] = useState(''); const [searchBusy, setSearchBusy] = useState(false);
@@ -690,12 +755,16 @@ function App() {
     const start = parseTime(startText); const end = parseTime(endText);
     if (Number.isNaN(start) || Number.isNaN(end)) { setFormError('Enter time as MM:SS, for example 01:24.'); return; }
     if (start !== undefined && end !== undefined && end <= start) { setFormError('End time must be after the start time.'); return; }
+    if (fromDay && toDay && fromDay > toDay) { setFormError('The last capture date must be on or after the first.'); return; }
+    if ((fromDay || toDay) && !recordings.some(row => row.video_id === videoId && (!camera || row.camera_id === camera) && capturesInRange(row, fromDay, toDay))) {
+      setFormError('Choose a recording within the capture dates before searching.'); return;
+    }
     requestId.current?.abort();
+    setSavedSearch(null);
     const controller = new AbortController(); requestId.current = controller;
     setSearchBusy(true); setPhase('loading'); setResults([]); setSelected(null); setPlayerError(false);
     const body: Record<string, string | number | string[]> = { query: cleanQuery, mode: 'hybrid', limit: 10 };
-    const profile = new FormData(event.currentTarget).get('semanticProfile');
-    if (typeof profile === 'string' && profile) body.semantic_sources = profile.split(',');
+    if (profile) body.semantic_sources = profile.split(',');
     if (camera) body.camera_id = camera;
     if (videoId) body.video_id = videoId;
     if (start !== undefined) body.start_seconds = start;
@@ -704,10 +773,18 @@ function App() {
       const payload = await requestJSON<SearchResponse>('/api/search', { method: 'POST', body: JSON.stringify(body), signal: controller.signal });
       if (controller.signal.aborted || requestId.current !== controller) return;
       setResults(payload.results);
-      setEmptyResultStatus(payload.result_status === 'matches' ? 'no_candidates' : payload.result_status);
+      const scope = recordings.filter(row => (!camera || row.camera_id === camera) && (!videoId || row.video_id === videoId));
+      const hasNoIndex = !profile && !listError && !listLoading && scope.every(row => row.indexed === false);
+      const status = payload.result_status === 'matches' ? 'no_candidates' : payload.result_status;
+      setEmptyResultStatus(status === 'no_candidates' && hasNoIndex ? 'unindexed' : status);
       setPhase(payload.results.length ? 'results' : 'empty');
     } catch (cause) {
       if (controller.signal.aborted || requestId.current !== controller) return;
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        setPhase('restricted');
+        setFormError('Sign in with access to the selected camera or choose another camera.');
+        return;
+      }
       setPhase('error');
       setFormError(`Search did not complete. ${cause instanceof Error ? cause.message : 'Search service unavailable. Try again.'}`);
     } finally {
@@ -717,6 +794,7 @@ function App() {
 
   function clearSearch() {
     requestId.current?.abort(); setQuery(''); setCamera(''); setVideoId(''); setStartText(''); setEndText('');
+    setFromDay(''); setToDay(''); setProfile(''); setSavedSearch(null);
     setFormError(''); setPhase('idle'); setResults([]); setSelected(null); setEmptyResultStatus('no_candidates'); setSearchBusy(false); setPlayerError(false);
   }
 
@@ -747,8 +825,7 @@ function App() {
   const isAdmin = user.role === 'administrator';
   const openScreen = (target: Screen) => { navigate(target); if (managementScreens.includes(target)) void loadManagementList(target); };
   const onSelect = (candidate: Candidate) => {
-    setSelected(candidate); setPlayerError(candidate.playback_status !== 'available');
-    if (window.matchMedia('(max-width: 860px)').matches) window.setTimeout(() => document.querySelector('.player-column')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }), 50);
+    setSavedSearch(null); setSelected(candidate); setPlayerError(false);
   };
 
   return <div className="app-shell">
@@ -756,12 +833,22 @@ function App() {
     {screen === 'cameras' && <CameraDirectory catalog={surveillance} query={directoryQuery} setQuery={setDirectoryQuery}
       location={directorySite} setLocation={setDirectorySite} onOpen={(id, rect) => setCameraOrigin({ id, rect })} />}
     {screen === 'camera' && <CameraWorkspace key={cameraRouteId} id={cameraRouteId} catalog={surveillance}
+      match={savedSearch?.candidate.camera_id === cameraRouteId ? { videoId: savedSearch.candidate.video_id, seconds: savedSearch.position } : undefined}
+      onReturn={savedSearch?.candidate.camera_id === cameraRouteId ? () => {
+        setSavedSearch(current => current ? { ...current, position: cameraPosition.current ?? current.position } : null);
+        openScreen('search');
+      } : undefined} onPosition={onCameraPosition}
       origin={cameraOrigin?.id === cameraRouteId ? cameraOrigin.rect : undefined} onSearch={(cameraId) => {
       requestId.current?.abort(); setSearchBusy(false);
-      setCamera(cameraId); setVideoId(''); setSelected(null); setResults([]); setPhase('idle'); setFormError('');
+      setSavedSearch(null); setFromDay(''); setToDay(''); setCamera(cameraId); setVideoId(''); setSelected(null); setResults([]); setPhase('idle'); setFormError('');
       openScreen('search');
     }} />}
-    {screen === 'search' && <SearchPage recordings={recordings} recordingsLoading={listLoading} recordingsError={listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} />}
+    {screen === 'search' && <SearchPage cameras={cameras} fromDay={fromDay} toDay={toDay} profile={profile} setProfile={setProfile}
+      setDates={(from, to) => { setFromDay(from); setToDay(to); setVideoId(''); setFormError(''); }}
+      saved={savedSearch} onOpenCamera={(state) => {
+        setSavedSearch(state); cameraPosition.current = state.position; setCameraOrigin(null);
+        window.location.hash = cameraLink(state.candidate.camera_id);
+      }} recordings={recordings} recordingsLoading={listLoading} recordingsError={listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} />}
     {managementScreens.includes(screen) && isAdmin && <main className="page-wrap management-page"><div className="page-heading"><div><p className="eyebrow">ADMINISTRATION</p><h1>Manage recordings</h1></div><p className="heading-note">Keep the footage library, cameras, and access ready for investigators.</p></div><ManagementTabs screen={screen} navigate={openScreen} />
       {screen === 'recordings' && <RecordingsPage recordings={recordings} loading={listLoading} error={listError} navigate={openScreen} />}
       {screen === 'import' && <ImportPage cameras={cameras.filter((camera) => camera.enabled !== false)} onImported={(message) => { setImportMessage(message); openScreen('processing'); }} />}

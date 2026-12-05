@@ -1,10 +1,12 @@
+import { CameraDirectory, CameraWorkspace, useSurveillanceCatalog } from './surveillance';
+import { LiveCameraVideo } from './live-video';
 import { useNavigationRail } from './motion';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError, formatTime, parseTime, recordingLabel, requestJSON } from './api';
 import { AccountMenu, Brand, Feedback, Icon } from './foundation';
 import type { Camera, Candidate, EvaluationSummary, Job, Recording, Role, SearchResponse, User } from './types';
 
-type Screen = 'search' | 'recordings' | 'import' | 'processing' | 'users' | 'cameras' | 'about' | 'evaluation';
+type Screen = 'search' | 'recordings' | 'import' | 'processing' | 'users' | 'cameras' | 'camera' | 'camera-settings' | 'about' | 'evaluation';
 type AuthMode = 'loading' | 'login' | 'setup';
 type SearchPhase = 'idle' | 'loading' | 'results' | 'empty' | 'error';
 type EmptySearchStatus = Exclude<SearchResponse['result_status'], 'matches'>;
@@ -16,13 +18,13 @@ const emptySearchCopy = {
 
 interface SessionPayload { user: User | null; setup_required?: boolean }
 
-const managementScreens: Screen[] = ['recordings', 'import', 'processing', 'users', 'cameras'];
+const managementScreens: Screen[] = ['recordings', 'import', 'processing', 'users', 'camera-settings'];
 const managementLinks: Array<{ screen: Screen; label: string }> = [
   { screen: 'recordings', label: 'Recordings' },
   { screen: 'import', label: 'Import footage' },
   { screen: 'processing', label: 'Processing' },
   { screen: 'users', label: 'Users & access' },
-  { screen: 'cameras', label: 'Cameras' },
+  { screen: 'camera-settings', label: 'Cameras' },
 ];
 
 function roleLabel(role: Role): string {
@@ -31,9 +33,16 @@ function roleLabel(role: Role): string {
 
 function initialScreen(): Screen {
   const value = window.location.hash.replace(/^#\/?/, '');
-  return managementScreens.includes(value as Screen) || value === 'about' || value === 'evaluation'
+  if (value.startsWith('camera/')) return 'camera';
+  return managementScreens.includes(value as Screen) || value === 'cameras' || value === 'about' || value === 'evaluation'
     ? value as Screen
     : 'search';
+}
+
+function cameraFromHash(): string {
+  const path = window.location.hash.replace(/^#\/?camera\//, '');
+  try { return decodeURIComponent(path); }
+  catch { return ''; }
 }
 
 function evidenceFor(candidate: Candidate) {
@@ -138,7 +147,7 @@ function LoginScreen({ mode, onSignedIn }: { mode: Exclude<AuthMode, 'loading'>;
 
 function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Screen; navigate: (target: Screen) => void; signOut: () => void }) {
   const admin = user.role === 'administrator';
-  const { navigation, rail } = useNavigationRail(screen);
+  const { navigation, rail } = useNavigationRail(screen === 'camera' ? 'cameras' : screen);
   const link = (target: Screen, label: string, active: boolean, icon?: 'search' | 'camera' | 'clock', accessibleName?: string) =>
     <a href={`#/${target}`} aria-label={accessibleName} aria-current={active ? 'page' : undefined} onClick={(event) => { event.preventDefault(); navigate(target); }}>
       {icon && <Icon name={icon} />}{label}
@@ -148,9 +157,9 @@ function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Scree
       <Brand />
       <nav ref={navigation} className="main-nav" aria-label="Main navigation">
         <span ref={rail} className="jt-nav-rail" aria-hidden="true" />
-        {admin && link('cameras', 'Cameras', screen === 'cameras', 'camera')}
+        {link('cameras', 'Cameras', screen === 'cameras' || screen === 'camera', 'camera')}
         {link('search', 'Search footage', screen === 'search', 'search')}
-        {admin && link('recordings', 'Recordings', screen !== 'cameras' && managementScreens.includes(screen), 'clock', 'Manage recordings')}
+        {admin && link('recordings', 'Recordings', managementScreens.includes(screen), 'clock', 'Manage recordings')}
       </nav>
       <AccountMenu name={user.display_name} role={roleLabel(user.role)}>
         {link('about', 'About', screen === 'about' || screen === 'evaluation')}
@@ -173,7 +182,7 @@ function SearchPage({
   onSelect: (candidate: Candidate) => void; playerError: boolean; clearPlayerError: () => void; onPlaybackError: () => void;
   emptyResultStatus: EmptySearchStatus;
 }) {
-  const cameraIds = useMemo(() => Array.from(new Set(recordings.map((row) => row.camera_id))).sort(), [recordings]);
+  const cameraIds = useMemo(() => Array.from(new Set([...recordings.map((row) => row.camera_id), ...(camera ? [camera] : [])])).sort(), [recordings, camera]);
   const coverageGaps = useMemo(() => measuredCoverageGaps(recordings), [recordings]);
   const filteredRecordings = camera ? recordings.filter((row) => row.camera_id === camera) : recordings;
   const playerRef = useRef<HTMLVideoElement>(null);
@@ -493,42 +502,10 @@ function CropSearchSetting() {
 }
 
 function CameraPreview({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
-  const player = useRef<HTMLVideoElement>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const video = player.current;
-    if (!video) return;
-    let cancelled = false;
-    let destroy: (() => void) | undefined;
-    void import('hls.js').then(({ default: Hls }) => {
-      if (cancelled) return;
-      if (!Hls.isSupported()) {
-        if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          video.src = url;
-          destroy = () => { video.removeAttribute('src'); video.load(); };
-        } else {
-          setError('This browser does not support live H.264 playback.');
-        }
-        return;
-      }
-      const stream = new Hls({ enableWorker: false });
-      destroy = () => stream.destroy();
-      stream.on(Hls.Events.ERROR, (_event, details) => {
-        if (details.fatal) setError('Live video is unavailable. Close the preview and try again.');
-      });
-      stream.loadSource(url);
-      stream.attachMedia(video);
-    }).catch(() => {
-      if (!cancelled) setError('The live player could not be loaded.');
-    });
-    return () => { cancelled = true; destroy?.(); };
-  }, [url]);
   return <section className="state-panel" aria-label="Live camera preview">
     <h3>{name}</h3>
     <button className="button" onClick={onClose}>Close preview</button>
-    <video ref={player} aria-label={name + ' live video'} width="100%" controls autoPlay muted
-      onError={() => setError('Live video is unavailable. Close the preview and try again.')} />
-    {error && <p className="notice notice-error" role="alert">{error}</p>}
+    <div className="jt-live-stage"><LiveCameraVideo key={url} url={url} name={name} /></div>
   </section>;
 }
 
@@ -620,6 +597,11 @@ function App() {
   const [authMode, setAuthMode] = useState<AuthMode>('loading');
   const [user, setUser] = useState<User | null>(null);
   const [screen, setScreen] = useState<Screen>(initialScreen);
+  const [cameraRouteId, setCameraRouteId] = useState(cameraFromHash);
+  const [directoryQuery, setDirectoryQuery] = useState('');
+  const [directorySite, setDirectorySite] = useState('');
+  const [cameraOrigin, setCameraOrigin] = useState<{ id: string; rect: DOMRect } | null>(null);
+  const surveillance = useSurveillanceCatalog(Boolean(user) && (screen === 'camera' || screen === 'cameras'));
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -655,7 +637,10 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const onHash = () => setScreen(initialScreen());
+    const onHash = () => {
+      setCameraRouteId(cameraFromHash());
+      setScreen(initialScreen());
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -744,7 +729,7 @@ function App() {
     setListError(''); setListLoading(true);
     try {
       if (target === 'recordings') await refreshRecordings();
-      if (target === 'cameras') { const payload = await requestJSON<{ cameras: Camera[] }>('/api/cameras'); setCameras(payload.cameras); }
+      if (target === 'camera-settings') { const payload = await requestJSON<{ cameras: Camera[] }>('/api/cameras'); setCameras(payload.cameras); }
       if (target === 'users') { const payload = await requestJSON<{ users: User[] }>('/api/users'); setUsers(payload.users); }
       if (target === 'processing') { const payload = await requestJSON<{ jobs: Job[] }>('/api/jobs'); setJobs(payload.jobs); }
     } catch (cause) { setListError(cause instanceof Error ? cause.message : 'This information could not be loaded.'); }
@@ -757,7 +742,7 @@ function App() {
   }
 
   if (authMode === 'loading' && !user) return <main className="auth-shell"><div className="loading-brand"><Brand /><p role="status">Opening your workspace…</p></div></main>;
-  if (!user) return <LoginScreen mode={authMode === 'setup' ? 'setup' : 'login'} onSignedIn={(next) => { setUser(next); setAuthMode('loading'); navigate('search'); }} />;
+  if (!user) return <LoginScreen mode={authMode === 'setup' ? 'setup' : 'login'} onSignedIn={(next) => { setUser(next); setAuthMode('loading'); if (screen !== 'camera' && screen !== 'cameras') navigate('search'); }} />;
 
   const isAdmin = user.role === 'administrator';
   const openScreen = (target: Screen) => { navigate(target); if (managementScreens.includes(target)) void loadManagementList(target); };
@@ -768,13 +753,21 @@ function App() {
 
   return <div className="app-shell">
     <TopBar user={user} screen={screen} navigate={openScreen} signOut={() => { void signOut(); }} />
+    {screen === 'cameras' && <CameraDirectory catalog={surveillance} query={directoryQuery} setQuery={setDirectoryQuery}
+      location={directorySite} setLocation={setDirectorySite} onOpen={(id, rect) => setCameraOrigin({ id, rect })} />}
+    {screen === 'camera' && <CameraWorkspace key={cameraRouteId} id={cameraRouteId} catalog={surveillance}
+      origin={cameraOrigin?.id === cameraRouteId ? cameraOrigin.rect : undefined} onSearch={(cameraId) => {
+      requestId.current?.abort(); setSearchBusy(false);
+      setCamera(cameraId); setVideoId(''); setSelected(null); setResults([]); setPhase('idle'); setFormError('');
+      openScreen('search');
+    }} />}
     {screen === 'search' && <SearchPage recordings={recordings} recordingsLoading={listLoading} recordingsError={listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} />}
     {managementScreens.includes(screen) && isAdmin && <main className="page-wrap management-page"><div className="page-heading"><div><p className="eyebrow">ADMINISTRATION</p><h1>Manage recordings</h1></div><p className="heading-note">Keep the footage library, cameras, and access ready for investigators.</p></div><ManagementTabs screen={screen} navigate={openScreen} />
       {screen === 'recordings' && <RecordingsPage recordings={recordings} loading={listLoading} error={listError} navigate={openScreen} />}
       {screen === 'import' && <ImportPage cameras={cameras.filter((camera) => camera.enabled !== false)} onImported={(message) => { setImportMessage(message); openScreen('processing'); }} />}
       {screen === 'processing' && <ProcessingPage jobs={jobs} loading={listLoading} error={listError} onRetry={(job) => { void retryJob(job); }} />}
       {screen === 'users' && <UsersPage users={users} loading={listLoading} error={listError} onCreated={(item) => setUsers((current) => [...current, item])} />}
-      {screen === 'cameras' && <><CamerasPage cameras={cameras} loading={listLoading} error={listError} onCreated={(item) => setCameras((current) => [...current.filter((camera) => camera.camera_id !== item.camera_id), item])} />{user?.role === 'administrator' && <CropSearchSetting />}</>}
+      {screen === 'camera-settings' && <><CamerasPage cameras={cameras} loading={listLoading} error={listError} onCreated={(item) => setCameras((current) => [...current.filter((camera) => camera.camera_id !== item.camera_id), item])} />{user?.role === 'administrator' && <CropSearchSetting />}</>}
       {importMessage && screen === 'processing' && <p role="status" className="notice notice-success import-success">{importMessage}</p>}
     </main>}
     {managementScreens.includes(screen) && !isAdmin && <main className="page-wrap"><h1>Restricted access</h1><Feedback kind="restricted" title="Administrator access required" action={<a className="button button-secondary" href="#/search" onClick={(event) => { event.preventDefault(); openScreen('search'); }}>Back to search</a>}>Your account can search footage from the cameras you have access to.</Feedback></main>}

@@ -1,0 +1,149 @@
+/* Hallmark: approved grid and protected footage. */
+:root { --camera-corner-color: #9be1ff; }
+.jt-surveillance {
+  width: calc(100% - 2 * var(--gutter));
+  max-width: 1736px;
+  padding-top: 18px;
+  position: relative;
+  isolation: isolate;
+}
+.jt-surveillance::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto auto;
+  width: min(410px, 41vw);
+  height: 145px;
+  background: var(--architecture);
+  clip-path: polygon(48% 0,100% 0,53% 100%,0 100%);
+  z-index: -1;
+}
+.jt-surveillance-heading { align-items: end; gap: 12px; margin-bottom: 14px; }
+.jt-surveillance-heading h1 {
+  margin: 0 0 5px;
+  font: 400 clamp(25px,2.1vw,30px)/1.18 Manrope,sans-serif;
+  letter-spacing: -.05em;
+  overflow-wrap: anywhere;
+}
+.jt-surveillance-heading .eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 3px;
+  color: var(--accent);
+  font: 11px/1.4 var(--mono);
+  letter-spacing: .16em;
+}
+.jt-surveillance-heading .eyebrow::before { content: ''; width: 20px; border-top: 2px solid; }
+.jt-surveillance-heading p:not(.eyebrow), .jt-view-heading p { margin: 0; color: var(--muted); font-size: 14px; }
+.jt-surveillance .button { min-height: 44px; }
+.jt-directory-filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(130px, max-content); gap: 10px; }
+.jt-directory-filters label, .jt-camera-workbar label { min-width: 0; }
+.jt-directory-filters input, .jt-directory-filters select, .jt-camera-workbar select {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  padding: 6px 12px;
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+.jt-directory-filters input { padding-inline-start: 46px; }
+.jt-camera-count { margin: 10px 0 14px; color: var(--muted); font-size: 12px; text-align: end; }
+.jt-camera-site { margin-bottom: 24px; }
+.jt-camera-site > header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 9px; margin-bottom: 12px; }
+.jt-camera-site h2, .jt-view-heading h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.jt-camera-site header span { font-size: 12px; color: var(--muted); }
+.jt-camera-group > h3 { margin: 12px 0 6px; font-size: 14px; }
+.jt-camera-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.jt-camera-tile { display: block; border: 1px solid var(--line); background: var(--paper); text-decoration: none; }
+.jt-camera-tile:is(:hover,:focus-visible) { border-color: var(--accent); }
+.jt-camera-tile-media { aspect-ratio: 16 / 9; position: relative; display: grid; place-items: center; background: var(--media-dark); isolation: isolate; }
+.jt-camera-tile-media::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--camera-corner-color),var(--camera-corner-color)) top left / 15px 2px,
+    linear-gradient(var(--camera-corner-color),var(--camera-corner-color)) top left / 2px 15px,
+    linear-gradient(var(--camera-corner-color),var(--camera-corner-color)) top right / 15px 2px,
+    linear-gradient(var(--camera-corner-color),var(--camera-corner-color)) top right / 2px 15px,
+    linear-gradient(var(--camera-corner-color),var(--camera-corner-color)) bottom left / 15px 2px,
+    linear-gradient(var(--camera-corner-color),var(--camera-corner-color)) bottom left / 2px 15px,
+    linear-gradient(var(--camera-corner-color),var(--camera-corner-color)) bottom right / 15px 2px,
+    linear-gradient(var(--camera-corner-color),var(--camera-corner-color)) bottom right / 2px 15px;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transform: scale(.98);
+  transition: opacity var(--motion-control) var(--motion-ease), transform var(--motion-control) var(--motion-ease);
+}
+.jt-camera-tile:focus-visible .jt-camera-tile-media::after { opacity: 1; transform: none; }
+@media (hover:hover) {
+  .jt-camera-tile:hover .jt-camera-tile-media::after { opacity: 1; transform: none; }
+}
+.jt-camera-tile:active .jt-camera-tile-media::after { opacity: 1; transform: scale(.96); }
+.jt-camera-tile-media img, .jt-surveillance-video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.jt-camera-tile-body { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 5px 12px; padding: 10px 12px; }
+.jt-camera-tile-body h3 { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.jt-camera-tile-body p { grid-column: 1/-1; margin: 0; color: var(--muted); font-size: 12px; }
+.jt-camera-status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font: 11px var(--mono); white-space: nowrap; }
+.jt-camera-status::before { content: ''; width: 6px; height: 6px; border: 1px solid currentColor; }
+.jt-camera-status[data-status="online"] { color: var(--accent); }
+.jt-camera-status[data-status="online"]::before { background: currentColor; }
+.jt-camera-placeholder { display: grid; justify-items: center; gap: 8px; margin: 0; color: var(--paper); font-size: 12px; padding: 12px; text-align: center; }
+.jt-media-tag { position: absolute; top: 12px; left: 12px; padding: 5px 8px; color: var(--paper); background: var(--media-dark); font-size: 10px; text-transform: uppercase; pointer-events: none; }
+.jt-camera-workbar { display: flex; gap: 12px; align-items: end; margin-bottom: 20px; flex-wrap: wrap; }
+.jt-camera-workbar label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; max-width: min(370px,100%); }
+.jt-camera-modes { display: flex; flex-wrap: wrap; gap: 5px; }
+.jt-camera-modes [aria-pressed="true"] { background: var(--architecture); }
+.jt-camera-search { margin-inline-start: auto; }
+.jt-surveillance :is(h1, button, a, select, input) { scroll-margin-top: 120px; }
+.jt-view-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+.jt-view-heading p { margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; }
+.jt-recorded-frame, .jt-live-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: var(--media-dark);
+  height: clamp(195px, 50vw, min(52vh, 500px));
+}
+.jt-media-message { position: absolute; inset: auto 8px 8px; background: var(--media-dark); color: var(--paper); margin: 0; padding: 10px; }
+.jt-live-message { inset: 8px auto auto 8px; pointer-events: none; }
+.jt-media-message .button { margin-inline-start: 8px; }
+.jt-recorded-stage { background: var(--media-dark); }
+.jt-recorded-stage:fullscreen { display: grid; grid-template-rows: minmax(0,1fr) auto; }
+.jt-recorded-stage:fullscreen .jt-recorded-frame { height: 100%; min-height: 0; }
+.jt-recorded-frame video { min-height: 0; }
+.jt-transport { color: var(--paper); display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 4px 12px; }
+.jt-transport button, .jt-transport select { min-height: 44px; padding: 5px 8px; color: var(--paper); background: var(--media-dark); border: 0; cursor: pointer; }
+.jt-transport button:disabled { opacity: .55; cursor: default; }
+.jt-transport button:last-child { margin-inline-start: auto; }
+.jt-time-readout { font: 13px var(--mono); white-space: nowrap; }
+.jt-transport-message { margin: 0; padding: 8px 12px; color: var(--paper); }
+.jt-recording-timeline { padding: 10px 14px; background: var(--paper); border: 1px solid var(--line); border-top: 0; font-size: 12px; }
+.jt-recording-timeline > div { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.jt-recording-timeline p { margin: 6px 0 0; color: var(--muted); }
+.jt-recording-timeline .jt-seek-bar { position: relative; height: 28px; }
+.jt-seek-bar::before { content: ''; position: absolute; width: 100%; height: 10px; background: var(--architecture); }
+.jt-seek-bar span { position: absolute; left: var(--index-start); width: var(--index-width); height: 10px; background: var(--accent); }
+.jt-seek-bar::after { content: ''; position: absolute; left: var(--played); width: 2px; height: 17px; background: var(--accent-dark); pointer-events: none; }
+.jt-seek-bar input { position: relative; width: 100%; height: 28px; margin: 0; opacity: 0; cursor: ew-resize; }
+.jt-seek-bar:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  .jt-camera-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 650px) {
+  .jt-camera-grid { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .jt-camera-workbar { align-items: stretch; }
+  .jt-camera-workbar > label, .jt-camera-modes { width: 100%; max-width: 100%; }
+  .jt-camera-search { margin-inline-start: 0; }
+  .jt-recorded-frame, .jt-live-stage { height: clamp(195px,56.25vw,340px); }
+  .jt-transport { gap: 2px 4px; padding-inline: 7px; }
+  .jt-transport button { padding-inline: 6px; }
+  .jt-transport button:last-child { margin-inline-start: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jt-camera-tile-media::after { transition: none; }
+}

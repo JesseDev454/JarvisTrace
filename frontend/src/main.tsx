@@ -3,6 +3,7 @@ import App from './App';
 import './styles.css';
 import './foundation.css';
 import './motion.css';
+import './surveillance.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Application root element is missing');

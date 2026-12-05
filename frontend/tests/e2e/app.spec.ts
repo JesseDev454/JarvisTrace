@@ -487,6 +487,9 @@ test('moves only the navigation rail and cancels it on rapid navigation and redu
   const states = () => rail.evaluate((element) =>
     (element as HTMLElement & { transfers: Animation[] }).transfers.map((animation) => animation.playState));
   await expect.poll(states).toEqual(['idle', 'paused']);
+  const duration = await rail.evaluate((element) =>
+    (element as HTMLElement & { transfers: Animation[] }).transfers[1].effect?.getTiming().duration);
+  expect(duration).toBe(160);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(states).toEqual(['idle', 'idle']);
@@ -513,4 +516,30 @@ test('keeps keyboard navigation and the account disclosure available without ani
   await expect(page.getByRole('link', { name: 'About' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(account).toBeFocused();
+});
+
+test('lists scoped cameras, filters by site, and restores the directory on return', async ({ page }) => {
+  await page.route('**/api/cameras', route => route.fulfill({ json: { cameras: [
+    { camera_id: 'G507', name: 'Waiting room', location: 'Main building', camera_group: 'Ground floor', connection_status: 'offline' },
+    { camera_id: 'G508', name: 'Reception', location: 'Annex', connection_status: 'unknown' },
+  ] } }));
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Cameras' }).click();
+  await page.getByRole('heading', { name: 'Main building' }).waitFor();
+  await page.getByLabel('Site', { exact: true }).selectOption('Main building');
+  await expect(page.getByRole('link', { name: 'Open Reception camera' })).toHaveCount(0);
+  await page.getByLabel('Find a camera').fill('Waiting');
+  await page.getByRole('link', { name: 'Open Waiting room camera' }).click();
+  await expect(page.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Seek recording' })).toBeVisible();
+  await page.getByRole('button', { name: 'Live view' }).click();
+  await expect(page.getByText('Camera offline', { exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to cameras' }).click();
+  await expect(page.getByLabel('Find a camera')).toHaveValue('Waiting');
+  await expect(page.getByLabel('Site', { exact: true })).toHaveValue('Main building');
+});
+
+test('shows an unavailable workspace for an unlisted direct camera route', async ({ page }) => {
+  await page.evaluate(() => { location.hash = '#/camera/outside-scope'; });
+  await expect(page.getByRole('heading', { name: 'Camera unavailable', exact: true })).toBeVisible();
+  await expect(page.locator('video')).toHaveCount(0);
 });

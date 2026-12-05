@@ -1,5 +1,12 @@
 import { useLayoutEffect, useRef } from 'react';
 
+// The optimized bundle may serialize time tokens in seconds.
+function durationMs(value: string) {
+  const token = value.trim();
+  const duration = Number.parseFloat(token);
+  return Number.isFinite(duration) ? duration * (token.endsWith('ms') ? 1 : 1000) : 0;
+}
+
 export function useNavigationRail(section: string) {
   const navigation = useRef<HTMLElement>(null);
   const rail = useRef<HTMLSpanElement>(null);
@@ -31,7 +38,7 @@ export function useNavigationRail(section: string) {
       { transform: 'none', opacity: 1, offset: 0.75 },
       { transform: 'none', opacity: 0 },
     ], {
-      duration: Number.parseFloat(tokens.getPropertyValue('--motion-selection')),
+      duration: durationMs(tokens.getPropertyValue('--motion-selection')),
       easing: tokens.getPropertyValue('--motion-ease').trim(),
     });
 
@@ -46,4 +53,36 @@ export function useNavigationRail(section: string) {
   }, [section]);
 
   return { navigation, rail };
+}
+
+export function useCameraLabelArrival(origin: { left: number; top: number } | undefined, ready: boolean) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    const label = heading.current;
+    if (!label) return;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    label.focus({ preventScroll: true });
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (!origin || preference.matches || !label.animate) return;
+    const target = label.getBoundingClientRect();
+    const dx = Math.max(-12, Math.min(12, origin.left - target.left));
+    const dy = Math.max(-8, Math.min(8, origin.top - target.top));
+    const tokens = getComputedStyle(label);
+    const animation = label.animate([
+      { transform: `translate(${dx}px, ${dy}px)` },
+      { transform: 'none' },
+    ], {
+      duration: durationMs(tokens.getPropertyValue('--motion-panel')),
+      easing: tokens.getPropertyValue('--motion-ease').trim(),
+    });
+    const cancel = () => animation.cancel();
+    preference.addEventListener('change', cancel);
+    window.addEventListener('resize', cancel);
+    return () => {
+      cancel();
+      preference.removeEventListener('change', cancel);
+      window.removeEventListener('resize', cancel);
+    };
+  }, [origin, ready]);
+  return heading;
 }

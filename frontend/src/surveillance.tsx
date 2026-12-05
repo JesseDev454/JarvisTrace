@@ -1,0 +1,333 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ApiError, formatTime, recordingLabel, requestJSON } from './api';
+import { Feedback, Icon } from './foundation';
+import { useCameraLabelArrival } from './motion';
+import { LiveCameraVideo } from './live-video';
+import type { Camera, Recording } from './types';
+
+export function cameraLink(id: string) {
+  return '#/camera/' + encodeURIComponent(id);
+}
+
+export function useSurveillanceCatalog(enabled: boolean) {
+  const [cameras, setCameras] = useState<Camera[]>([]);
+  const [recordings, setRecordings] = useState<Recording[]>([]);
+  const [cameraError, setCameraError] = useState('');
+  const [recordingError, setRecordingError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [request, setRequest] = useState(0);
+  const refresh = useCallback(() => setRequest(value => value + 1), []);
+
+  useEffect(() => {
+    if (!enabled) {
+      setCameras([]);
+      setRecordings([]);
+      setCameraError('');
+      setRecordingError('');
+      setLoading(true);
+      return;
+    }
+    const controller = new AbortController();
+    let timer: number;
+    async function update() {
+      const options = { signal: controller.signal };
+      const [cameraList, recordingList] = await Promise.allSettled([
+        requestJSON<{ cameras: Camera[] }>('/api/cameras', options),
+        requestJSON<{ recordings: Recording[] }>('/api/recordings', options),
+      ]);
+      if (controller.signal.aborted) return;
+      if (cameraList.status === 'fulfilled') {
+        setCameras(cameraList.value.cameras);
+        setCameraError('');
+      } else {
+        if (cameraList.reason instanceof ApiError && [401, 403].includes(cameraList.reason.status)) setCameras([]);
+        setCameraError('Could not check camera availability.');
+      }
+      if (recordingList.status === 'fulfilled') {
+        setRecordings(recordingList.value.recordings);
+        setRecordingError('');
+      } else {
+        if (recordingList.reason instanceof ApiError && [401, 403].includes(recordingList.reason.status)) setRecordings([]);
+        setRecordingError('Could not check recording availability.');
+      }
+      setLoading(false);
+      timer = window.setTimeout(() => void update(), 6000);
+    }
+    void update();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [enabled, request]);
+
+  return { cameras, recordings, cameraError, recordingError, loading, refresh };
+}
+
+type Catalog = ReturnType<typeof useSurveillanceCatalog>;
+const unassignedSite = 'Unassigned site';
+const site = (camera: Camera) => camera.location?.trim() || unassignedSite;
+const playable = (recording: Recording) => recording.playback_status === 'available' && Boolean(recording.playback_url);
+const captureOrder = (recording: Recording) => Date.parse(recording.capture_start ?? '') || 0;
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+function timestamp(value: string | null | undefined) {
+  const parsed = Date.parse(value ?? '');
+  return Number.isFinite(parsed) ? dateFormat.format(parsed) : null;
+}
+
+function CameraStatus({ camera, verified }: { camera: Camera; verified: boolean }) {
+  const key = verified ? camera.connection_status : 'unknown';
+  const text: Record<string, string> = { online: 'Online', offline: 'Offline', disabled: 'Disabled', 'upload only': 'Upload only', unknown: 'Status unknown' };
+  return <span className="jt-camera-status" data-status={key}>{text[key] ?? text.unknown}</span>;
+}
+
+function CameraTile({ camera, recordings, cameraVerified, recordingsVerified, onOpen }: {
+  camera: Camera; recordings: Recording[]; cameraVerified: boolean; recordingsVerified: boolean; onOpen: (id: string, origin: DOMRect) => void;
+}) {
+  const candidates = recordings.filter(row => row.indexed && row.media_id && playable(row));
+  const poster = candidates[0]?.media_id;
+  const [failedPoster, setFailedPoster] = useState<string>();
+  const hasPoster = poster && failedPoster !== poster;
+  return <a href={cameraLink(camera.camera_id)} className="jt-camera-tile" aria-label={`Open ${camera.name} camera`}
+    onClick={event => {
+      const title = event.currentTarget.querySelector('h3');
+      if (title && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) onOpen(camera.camera_id, title.getBoundingClientRect());
+    }}>
+    <div className="jt-camera-tile-media">
+      {hasPoster ? <>
+        <img src={`/media/${encodeURIComponent(poster)}/poster`} alt="" loading="lazy"
+          onError={() => setFailedPoster(poster)} />
+        <span className="jt-media-tag">Recorded preview</span>
+      </> : <span className="jt-camera-placeholder"><Icon name="camera" />No preview available</span>}
+    </div>
+    <div className="jt-camera-tile-body">
+      <h3>{camera.name}</h3><CameraStatus camera={camera} verified={cameraVerified} />
+      <p>{!recordingsVerified ? 'Recording status unknown' : recordings.some(playable) ? 'Recorded footage available'
+        : recordings.length ? 'Recording unavailable' : 'No recorded footage'}</p>
+    </div>
+  </a>;
+}
+
+export function CameraDirectory({ catalog, query, setQuery, location, setLocation, onOpen }: {
+  catalog: Catalog; query: string; setQuery: (value: string) => void; location: string; setLocation: (value: string) => void; onOpen: (id: string, origin: DOMRect) => void;
+}) {
+  const { cameras, recordings, loading, cameraError, recordingError, refresh } = catalog;
+  const sites = [...new Set(cameras.map(site))].sort();
+  const selectedSite = sites.includes(location) ? location : '';
+  const term = query.trim().toLocaleLowerCase();
+  const groups = new Map<string, Map<string, Camera[]>>();
+  let visible = 0;
+  for (const camera of cameras) {
+    const name = site(camera);
+    if ((selectedSite && name !== selectedSite) ||
+      ![camera.name, camera.camera_id, name, camera.camera_group].some(value => value?.toLocaleLowerCase().includes(term))) continue;
+    if (!groups.has(name)) groups.set(name, new Map());
+    const siteGroups = groups.get(name)!;
+    const group = camera.camera_group?.trim() || '';
+    if (!siteGroups.has(group)) siteGroups.set(group, []);
+    siteGroups.get(group)!.push(camera);
+    visible++;
+  }
+  const byCamera = useMemo(() => {
+    const result = new Map<string, Recording[]>();
+    for (const row of [...recordings].sort((a, b) => captureOrder(b) - captureOrder(a))) {
+      if (!result.has(row.camera_id)) result.set(row.camera_id, []);
+      result.get(row.camera_id)!.push(row);
+    }
+    return result;
+  }, [recordings]);
+
+  return <main className="page-wrap jt-surveillance">
+    <header className="page-heading jt-surveillance-heading">
+      <div><p className="eyebrow">Camera directory</p><h1>Cameras</h1><p>Find a camera and open live or recorded footage.</p></div>
+      <button type="button" className="button button-secondary" onClick={refresh}>Refresh cameras</button>
+    </header>
+    <form role="search" aria-label="Camera directory" className="jt-directory-filters" onSubmit={event => event.preventDefault()}>
+      <label className="query-field"><span className="jt-sr-only">Find a camera</span><Icon name="search" />
+        <input type="search" name="camera-query" placeholder="Find a camera or site" value={query} onChange={event => setQuery(event.target.value)} />
+      </label>
+      <label><span className="jt-sr-only">Site</span><select name="site" aria-label="Site" value={selectedSite} onChange={event => setLocation(event.target.value)}>
+        <option value="">All sites</option>{sites.map(name => <option key={name}>{name}</option>)}
+      </select></label>
+    </form>
+    {cameraError && <Feedback kind="error">{cameraError}</Feedback>}
+    {recordingError && <Feedback kind="error">{recordingError}</Feedback>}
+    {loading ? <Feedback kind="loading">Checking cameras…</Feedback> : <>
+      <p className="jt-camera-count" role="status">{visible} {visible === 1 ? 'camera' : 'cameras'}</p>
+      {!visible && !cameraError && <Feedback kind="empty" title={cameras.length ? 'No cameras match this filter' : 'No cameras available'}
+        action={cameras.length > 0 && <button className="button button-secondary" onClick={() => { setQuery(''); setLocation(''); }}>Clear filters</button>}>
+        {cameras.length ? 'Try another camera name or choose all sites.' : 'Ask an administrator to add a camera or grant access.'}
+      </Feedback>}
+      {[...groups].map(([name, siteGroups]) => <section key={name} className="jt-camera-site">
+        <header><h2>{name}</h2><span>{[...siteGroups.values()].reduce((count, list) => count + list.length, 0)}</span></header>
+        {[...siteGroups].map(([group, members]) => <div key={group} className="jt-camera-group">
+          {group && <h3>{group}</h3>}
+          <div className="jt-camera-grid">{members.map(camera => <CameraTile key={camera.camera_id}
+            camera={camera} recordings={byCamera.get(camera.camera_id) ?? []}
+            cameraVerified={!cameraError} recordingsVerified={!recordingError} onOpen={onOpen} />)}</div>
+        </div>)}
+      </section>)}
+    </>}
+  </main>;
+}
+
+function RecordingPlayer({ recording }: { recording: Recording }) {
+  const player = useRef<HTMLVideoElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const [time, setTime] = useState(0);
+  const [seekPosition, setSeekPosition] = useState<number>();
+  const [duration, setDuration] = useState(recording.duration_seconds);
+  const [playing, setPlaying] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === stage.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
+  useEffect(() => {
+    const video = player.current;
+    if (!video || typeof video.requestVideoFrameCallback !== 'function') return;
+    const present: VideoFrameRequestCallback = (_now, frame) => {
+      if (!video.seeking) {
+        setTime(frame.mediaTime);
+        setSeekPosition(undefined);
+      }
+      callback = video.requestVideoFrameCallback(present);
+    };
+    let callback = video.requestVideoFrameCallback(present);
+    return () => video.cancelVideoFrameCallback(callback);
+  }, [attempt]);
+
+  function syncFallback(video: HTMLVideoElement) {
+    if (typeof video.requestVideoFrameCallback !== 'function' && !video.seeking) {
+      setTime(video.currentTime);
+      setSeekPosition(undefined);
+    }
+  }
+
+  function seek(next: number) {
+    const video = player.current;
+    if (!video || video.readyState === 0 || !(duration > 0)) return;
+    video.currentTime = Math.min(duration, Math.max(0, next));
+    setSeekPosition(video.currentTime);
+  }
+  async function togglePlayback() {
+    const video = player.current;
+    if (!video) return;
+    if (!video.paused) { video.pause(); return; }
+    try { await video.play(); setMessage(''); }
+    catch { if (player.current === video) setMessage('Playback could not start. Try Play again.'); }
+  }
+  async function toggleFullscreen() {
+    const video = player.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    try {
+      if (document.fullscreenElement === stage.current) await document.exitFullscreen();
+      else if (document.fullscreenEnabled && stage.current?.requestFullscreen) await stage.current.requestFullscreen();
+      else if (video?.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      else setMessage('Fullscreen is unavailable in this browser.');
+    } catch { setMessage('Fullscreen could not open.'); }
+  }
+  const start = timestamp(recording.capture_start);
+  const end = timestamp(recording.capture_end);
+  const durationLabel = formatTime(Math.round(duration));
+  const indexed = recording.coverage;
+  const left = indexed && duration > 0 ? Math.max(0, Math.min(100, indexed.start_seconds / duration * 100)) : 0;
+  const right = indexed && duration > 0 ? Math.max(left, Math.min(100, indexed.end_seconds / duration * 100)) : left;
+
+  return <>
+    <div className="jt-recorded-stage" ref={stage}>
+      <div className="jt-recorded-frame">
+        <video key={attempt} ref={player} src={recording.playback_url ?? undefined} preload="metadata" playsInline
+          className="jt-surveillance-video" aria-label="Recorded footage"
+          onLoadedMetadata={event => { const video = event.currentTarget; if (Number.isFinite(video.duration)) setDuration(video.duration); video.playbackRate = rate; }}
+          onTimeUpdate={event => syncFallback(event.currentTarget)} onSeeked={event => syncFallback(event.currentTarget)}
+          onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+          onError={() => { setFailed(true); setPlaying(false); }} />
+        <span className="jt-media-tag">Recorded footage</span>
+        {failed && <div className="jt-media-message" role="alert">This recording could not be played.
+          <button className="button button-secondary" onClick={() => { setFailed(false); setTime(0); setSeekPosition(undefined); setAttempt(value => value + 1); }}>Retry recording</button>
+        </div>}
+      </div>
+      <div className="jt-transport">
+        <button type="button" onClick={() => seek(time - 10)} disabled={failed || time <= 0} aria-label="Back 10 seconds">−10</button>
+        <button type="button" onClick={() => void togglePlayback()} disabled={failed}>{playing ? 'Pause' : 'Play'}</button>
+        <button type="button" onClick={() => seek(time + 10)} disabled={failed || time >= duration} aria-label="Forward 10 seconds">+10</button>
+        <span className="jt-time-readout">{formatTime(time)} <small>/ {durationLabel}</small></span>
+        <label><span className="jt-sr-only">Playback speed</span><select name="playback-speed" aria-label="Playback speed" value={rate} onChange={event => {
+          const next = Number(event.target.value);
+          if (player.current) player.current.playbackRate = next;
+          setRate(next);
+        }}><option value="0.5">0.5×</option><option value="1">1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+        <button type="button" onClick={() => void toggleFullscreen()}>{fullscreen ? 'Exit fullscreen' : 'Fullscreen'}</button>
+      </div>
+      {message && <p role="status" className="jt-transport-message">{message}</p>}
+    </div>
+    <section className="jt-recording-timeline" aria-label="Recording timeline">
+      <div><strong>Recording coverage</strong><span>{indexed ? 'Blue: indexed portion' : 'Index coverage unavailable'}</span></div>
+      <div className="jt-seek-bar" style={{ '--played': duration > 0 ? (seekPosition ?? time) / duration * 100 + '%' : '0%', '--index-start': left + '%', '--index-width': (right - left) + '%' } as CSSProperties}>
+        <span aria-hidden="true" /><input aria-label="Seek recording" type="range" min={0} max={Math.max(0, duration)} step="any"
+          value={Math.min(seekPosition ?? time, duration)} aria-valuetext={formatTime(seekPosition ?? time)} disabled={failed || duration <= 0}
+          onChange={event => seek(Number(event.target.value))} />
+      </div>
+      <div className="jt-time-readout"><span>00:00</span><span>{durationLabel}</span></div>
+      <p>{start && end ? `${start} – ${end} (local time)` : 'Capture time unavailable'} · Playback times are relative to this recording.</p>
+    </section>
+  </>;
+}
+
+export function CameraWorkspace({ id, catalog, onSearch, origin }: {
+  id: string; catalog: Catalog; onSearch: (cameraId: string) => void; origin?: DOMRect;
+}) {
+  const { cameras, recordings, loading, cameraError, recordingError, refresh } = catalog;
+  const camera = cameras.find(row => row.camera_id === id);
+  const heading = useCameraLabelArrival(origin, Boolean(camera));
+  const [mode, setMode] = useState<'live' | 'recorded'>('recorded');
+  const [selected, setSelected] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const options = recordings.filter(row => row.camera_id === id).sort((a, b) => captureOrder(b) - captureOrder(a));
+  const recording = options.find(row => row.video_id === selected) ?? options.find(playable) ?? options[0];
+  const recordingId = recording?.video_id;
+  useEffect(() => { if (!selected && recordingId) setSelected(recordingId); }, [selected, recordingId]);
+
+  if (!camera) return <main className="page-wrap jt-surveillance">
+    <h1>Camera workspace</h1>
+    {loading ? <Feedback kind="loading">Opening camera…</Feedback> : <Feedback kind="restricted" title={cameraError ? 'Camera list unavailable' : 'Camera unavailable'}
+      action={cameraError ? <button className="button button-secondary" onClick={refresh}>Retry</button> : <a href="#/cameras" className="button button-secondary">Back to cameras</a>}>
+      {cameraError || 'This camera is unavailable to your account.'}
+    </Feedback>}
+  </main>;
+
+  return <main className="page-wrap jt-surveillance">
+    <header className="page-heading jt-surveillance-heading">
+      <div><p className="eyebrow">Camera workspace</p><h1 ref={heading} tabIndex={-1}>{camera.name}</h1><p>{[site(camera), camera.camera_group].filter(Boolean).join(' · ')} · <CameraStatus camera={camera} verified={!cameraError} /></p></div>
+      <a className="button button-secondary" href="#/cameras">Back to cameras</a>
+    </header>
+    <div className="jt-camera-workbar">
+      <label>Camera<select name="camera" aria-label="Camera" value={id} onChange={event => { window.location.hash = cameraLink(event.target.value); }}>
+        {cameras.map(row => <option key={row.camera_id} value={row.camera_id}>{row.name}</option>)}</select></label>
+      <div className="jt-camera-modes" role="group" aria-label="Camera view">
+        <button type="button" className="button button-secondary" aria-pressed={mode === 'live'} onClick={() => setMode('live')}>Live view</button>
+        <button type="button" className="button button-secondary" aria-pressed={mode === 'recorded'} onClick={() => setMode('recorded')}>Recorded footage</button>
+      </div>
+      {mode === 'recorded' && options.length > 0 && <label>Recording<select name="recording" aria-label="Recording" value={recording?.video_id ?? ''} onChange={event => setSelected(event.target.value)}>
+        {options.map(row => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}{timestamp(row.capture_start) ? ' · ' + timestamp(row.capture_start) : ''}{playable(row) ? '' : ' · unavailable'}</option>)}
+      </select></label>}
+      <button type="button" className="button button-secondary jt-camera-search" onClick={() => onSearch(id)}><Icon name="search" />Search this camera</button>
+    </div>
+    {mode === 'live' ? <section aria-label="Live view">
+      <div className="jt-view-heading"><h2>Live view</h2><button type="button" className="button button-secondary" onClick={() => { refresh(); setAttempt(value => value + 1); }}>Retry live</button></div>
+      <div className="jt-live-stage">
+        {camera.live_url && !cameraError ? <LiveCameraVideo key={camera.live_url + attempt} url={camera.live_url} name={camera.name} />
+          : <p className="jt-camera-placeholder"><Icon name="camera" />{camera.connection_status === 'offline' && !cameraError ? 'Camera offline' : 'Live footage unavailable'}</p>}
+      </div>
+    </section> : <section aria-label="Historical footage">
+      <div className="jt-view-heading"><div><h2>Recorded footage</h2>{recording && <p>{recordingLabel(recording)}</p>}</div></div>
+      {recordingError && <Feedback kind="error">{recordingError}</Feedback>}
+      {recording && playable(recording) ? <RecordingPlayer key={recording.video_id + recording.playback_url} recording={recording} />
+        : !recordingError && <Feedback kind="empty" title={recording ? 'Recording unavailable' : 'No recorded footage'}>
+          {recording ? 'The selected recording cannot be opened.' : 'This camera has no recordings available to view.'}
+        </Feedback>}
+    </section>}
+  </main>;
+}

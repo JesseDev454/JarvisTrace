@@ -15,3 +15,5 @@ Phase 4 conditionally passed bounded offline indexing and scoped search. See [Ph
 Phase 4.1 held-out comparison retained the workspace search default. Context crops improved positive ranking on seven reviewed G507 clips, and both verified absent queries still returned candidates in every profile.
 
 Phase 4.2 keeps the workspace search default. Offline Phase 5 development can proceed once authorized, with experimental relevance floors and the reported validation limits.
+
+Phase 5 adds recording-local appearance history and opt-in movement diagnostics. Movement did not detect either reviewed relocation. The authenticated API also supports stills from verified indexed frame evidence. See [the Phase 5 report](PHASE_REPORTS/PHASE_05.md).

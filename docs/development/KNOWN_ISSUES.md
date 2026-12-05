@@ -17,3 +17,5 @@ Phase 4 still needs adjudicated positive and absent-object benchmark queries, sh
 All Phase 4.1 profiles surfaced both verified negative descriptions without acceptance thresholds. Any new profile cutoff requires a separate calibration set and fresh validation.
 
 Phase 4.2 needs paired attribute distractors and independent labeled sources. Physical cleanup of shared crops and detached tracking artifacts remains open. Sustained deployment validation is deferred to Phase 8.
+
+Phase 5 missed relocations where object IDs fragmented or observations began after the event. Movement estimates require a verified fixed view. Posters require an available source recording and matching indexed full-frame evidence.

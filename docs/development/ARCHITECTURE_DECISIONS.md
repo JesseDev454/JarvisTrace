@@ -40,3 +40,8 @@ Managed expiry is an explicit operator task. It selects aged, Ready segments fro
 ## Phase 3 offline job boundary
 
 A single process decodes selected CFR frames and applies YOLO once per sampled frame. Both trackers consume that same detector output for comparison. The investigation UI can inspect the persisted attachment files without requiring the demo stack or changing the production search database. Each source/rate pair has an independent report, and a segment boundary always starts a new tracker context. The report stores the model checksum, exact installed tracker settings and recording-relative timestamps.
+
+## Recording-local investigation evidence
+
+- `GET /api/recording-history/{media_id}` accepts optional `movement` and `category` filters and returns source-bound observations. Set `JARVISTRACE_MOVEMENT_REPORT_ROOT` to the local report directory. The API verifies authentication, camera scope, the recording hash and the artifact binding. It excludes experimental person-object events.
+- `GET /media/{media_id}/poster` returns an authenticated JPEG up to 480 × 270 pixels. The lookup uses the recording ID, camera and original source hash. The frame artifact must be available within an evidence root and pass checksum verification. A missing source or frame returns 404. The endpoint serves a still from recorded footage.

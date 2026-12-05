@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 from datetime import datetime, timedelta, timezone
 import hmac
+from io import BytesIO
 import math
 import mimetypes
 import os
@@ -825,6 +827,50 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             absent_item_queries_returning_candidates='3 of 3',
             warning='Small single-camera sample; labels were human-confirmed after AI assistance. Candidate returns do not prove presence or absence.')
 
+    @app.get('/api/recording-history/{media_id}')
+    def recording_history(media_id:str,request:Request,
+            movement:Literal['moving','stationary','temporarily_unobserved']|None=None,
+            category:Literal['backpack','handbag','suitcase','bottle','laptop','cell phone']|None=None):
+        user=current_user(request)
+        refresh_catalog()
+        item=catalog.items.get(media_id)
+        if not item or not catalog.file_present(item):
+            raise HTTPException(404,'Source recording is unavailable')
+        media_scope(user,item)
+        location=app_setting('JARVISTRACE_MOVEMENT_REPORT_ROOT','')
+        if not location:
+            raise HTTPException(404,'Movement history is not configured')
+        root=configured_path(location)
+        path=(root/(media_id+'.json')).resolve()
+        try:
+            if not path.is_relative_to(root) or path.stat().st_size>16*1024*1024:
+                raise ValueError('Invalid report path or size')
+            report=json.loads(path.read_text(encoding='utf-8'))
+            if (report.get('algorithm')!='movement-v1' or
+                    (report.get('recording_id'),report.get('camera_id'),report.get('source_sha256'))!=source_key(item) or
+                    file_hash(item['path'])!=item['source_sha256'] or
+                    not isinstance(report.get('histories'),dict) or
+                    not isinstance(report.get('events'),list) or
+                    any(not isinstance(history,dict) or not isinstance(history.get('category'),str)
+                        for history in report['histories'].values()) or
+                    any(not isinstance(event,dict) or not isinstance(event.get('object_track'),str)
+                        or not isinstance(event.get('type'),str) for event in report['events'])):
+                raise ValueError('Report does not match recording')
+        except (OSError,ValueError,TypeError,AttributeError):
+            raise HTTPException(404,'Matching movement history is unavailable') from None
+        if category:
+            report['histories']={key:value for key,value in report['histories'].items()
+                                 if value['category']==category}
+        public_types={'moving','stationary','temporarily_unobserved','unknown'}
+        report['events']=[event for event in report['events']
+                          if event['type'] in public_types and not event.get('person_track')
+                          and event['object_track'] in report['histories']
+                          and (movement is None or event['type']==movement)]
+        if movement:
+            identities={event['object_track'] for event in report['events']}
+            report['histories']={key:value for key,value in report['histories'].items() if key in identities}
+        return public_evidence(report)
+
     @app.api_route('/media/{media_id}',methods=['GET','HEAD'])
     def media(media_id:str,request:Request):
         user=current_user(request); refresh_catalog()
@@ -860,6 +906,34 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                                      background=BackgroundTask(snapshot.close))
         except BaseException:
             snapshot.close(); raise
+
+    @app.get('/media/{media_id}/poster')
+    def recording_poster(media_id:str,request:Request):
+        from PIL import Image
+
+        user=current_user(request)
+        refresh_catalog()
+        source=catalog.items.get(media_id)
+        if source is None:
+            raise HTTPException(404,'Recording unavailable')
+        media_scope(user,source)
+        if not catalog.file_present(source):
+            raise HTTPException(404,'Recording unavailable')
+        try:
+            frame=store.recording_poster(*source_key(source))
+        except Exception:
+            raise HTTPException(503,'Recording poster unavailable') from None
+        if frame is None:
+            raise HTTPException(404,'No indexed frame for this recording')
+        try:
+            with verified_snapshot(dict(path=Path(frame['image_path']),source_sha256=frame['image_sha256']),
+                                   evidence_catalog.roots) as snapshot, Image.open(snapshot) as image:
+                image.thumbnail((480,270))
+                with BytesIO() as encoded:
+                    image.convert('RGB').save(encoded,format='JPEG',quality=78)
+                    return Response(encoded.getvalue(),media_type='image/jpeg')
+        except (OSError,ValueError,Image.DecompressionBombError):
+            raise HTTPException(404,'Indexed frame unavailable') from None
 
     @app.get('/evidence/{asset_id}')
     def evidence(asset_id:str,request:Request):

@@ -82,3 +82,11 @@ Phase 4 passed 260 PostgreSQL-enabled tests and 93 subtests, 26 browser tests wi
 Phase 4.1 compared six profiles on seven reviewed G507 clips and ran 32 API search/range pairs during bounded indexing. Chrome also rendered a requested frame within 0.017 seconds of target while the isolated indexing task was still active. Nineteen focused regression tests passed.
 
 Phase 4.2 passed 263 PostgreSQL/MediaMTX-enabled backend tests and 93 subtests with zero skips, 15 focused tests, the production build and 26 Playwright tests with two expected Firefox skips. Disposable expiry removed all four profile vectors, preserved them under a hold and blocked stale thumbnail links after source loss.
+
+## Recording history and indexed poster release
+
+- `python -m pytest --import-mode=importlib -q -rs` passed 247 tests and 81 subtests in the isolated checkout with 23 expected skips for external services and legacy fixture data.
+- With `GROUP8_TEST_POSTGRES=1` and `GROUP8_TEST_MEDIAMTX` set, the full rerun passed 266 tests and 93 subtests, skipped three legacy fixture cases, and encountered a Windows file lock during one existing Chroma test's cleanup. The affected test passed on a targeted rerun with the PostgreSQL, MediaMTX, Stage 12 and Phase 5 tests. That run passed 53 tests and 39 subtests.
+- The PostgreSQL poster lookup selected the earliest full-frame row for the matching camera and source hash and returned no row for mismatches. These checks used a disposable pgvector database restored from the demo schema without its data.
+- `npm run build` passed TypeScript and Vite. `npm test` passed 26 Chromium and Firefox tests, with two expected Firefox skips.
+- The Phase 5 command processed the existing authorized review fixture into five recording-local histories and three events. The diagnostic page script passed `node --check`.

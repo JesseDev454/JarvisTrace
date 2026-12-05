@@ -122,6 +122,32 @@ class PlaybackTests(unittest.TestCase):
             self.assertEqual(client.get(url).status_code,404)
             self.assertTrue(image.is_file())
 
+    def test_recording_poster_is_scoped_and_bound_to_verified_evidence(self):
+        from PIL import Image
+
+        image=self.root/'frame.png'
+        Image.new('RGB',(640,360),(0,85,80)).save(image)
+        evidence=dict(image_path=str(image),image_sha256=hashlib.sha256(image.read_bytes()).hexdigest())
+        media_id=next(iter(self.catalog.items))
+        url=f'/media/{media_id}/poster'
+        app=create_app(catalog=self.catalog,store=self.store,roots=[self.root])
+        with TestClient(app,base_url='http://127.0.0.1',client=('127.0.0.1',1234)) as client, \
+                patch.object(self.store,'recording_poster',return_value=evidence,create=True) as lookup:
+            self.assertEqual(client.get(url).status_code,401)
+            client.cookies.set('jarvistrace_session','test-session')
+            self.store.user.update(role='investigator',cameras=['OTHER'])
+            self.assertEqual(client.get(url).status_code,403)
+            lookup.assert_not_called()
+            self.store.user['cameras']=['CAM']
+            poster=client.get(url)
+            self.assertEqual(poster.status_code,200)
+            self.assertEqual(poster.headers['content-type'],'image/jpeg')
+            lookup.assert_called_once_with('a','CAM',self.sha)
+            image.write_bytes(b'changed')
+            self.assertEqual(client.get(url).status_code,404)
+            self.video.unlink()
+            self.assertEqual(client.get(url).status_code,404)
+
     def test_versioned_cosine_floors_are_opt_in(self):
         from unittest.mock import patch
         body=dict(query='bag',semantic_sources=['context'],semantic_thresholds={'context':.3})
@@ -131,6 +157,35 @@ class PlaybackTests(unittest.TestCase):
         self.assertEqual(response.status_code,200)
         self.assertEqual(response.json()['result_status'],'no_strong_match')
         self.assertEqual(search.call_args.kwargs['channel_minimums'],{'context':.3})
+
+    def test_movement_history_disables_experimental_events_and_obeys_retention(self):
+        import json
+        from unittest.mock import patch
+
+        media_id=next(iter(self.catalog.items))
+        with patch.dict('os.environ',{'JARVISTRACE_MOVEMENT_REPORT_ROOT':str(self.root)}):
+            metadata=dict(recording_id='a',camera_id='CAM',source_sha256=self.sha,
+                algorithm='movement-v1',histories={'bag':dict(category='backpack')},
+                events=[dict(type='moving',object_track='bag'),
+                        dict(type='possible_co_movement',object_track='bag',person_track='p'),
+                        dict(type='possible_co_movement',object_track='bag')])
+            path=self.root/(media_id+'.json')
+            path.write_text(json.dumps(metadata),encoding='utf-8')
+            url='/api/recording-history/'+media_id
+            response=self.client.get(url,params={'movement':'moving','category':'backpack'})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual([event['type'] for event in response.json()['events']],['moving'])
+            unfiltered=self.client.get(url)
+            self.assertEqual([event['type'] for event in unfiltered.json()['events']],['moving'])
+            self.store.user.update(role='investigator',cameras=['OTHER'])
+            self.assertEqual(self.client.get(url).status_code,403)
+            self.store.user['cameras']=['CAM']
+            metadata['histories']['bag']={}
+            path.write_text(json.dumps(metadata),encoding='utf-8')
+            self.assertEqual(self.client.get(url,params={'category':'backpack'}).status_code,404)
+            self.video.unlink()
+            self.assertEqual(self.client.get(url).status_code,404)
+            self.assertTrue(path.is_file())
 
     def test_ranges_head_invalid_ranges_and_unknown_ids(self):
         item=self.client.get('/api/recordings').json()['recordings'][0]

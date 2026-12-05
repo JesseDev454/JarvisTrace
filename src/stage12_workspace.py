@@ -275,6 +275,13 @@ class PostgresWorkspaceStore:
             return conn.execute("""SELECT e.video_id,j.job_id,j.status FROM mediamtx_segment_events e
                 JOIN indexing_jobs j USING(video_id) WHERE e.event_id=%s""",(event_id,)).fetchone()
 
+    def recording_poster(self, video_id, camera_id, source_sha256):
+        with self.connect(readonly=True) as conn:
+            return conn.execute("""SELECT image_path,image_sha256 FROM visual_embeddings
+                WHERE video_id=%s AND source_camera_id=%s AND source_sha256=%s AND variant='frame'
+                ORDER BY timestamp_seconds,id LIMIT 1""",
+                (video_id,camera_id,source_sha256)).fetchone()
+
     def list_recording_metadata(self, user):
         camera_ids = self.allowed_cameras(user)
         with self.connect(readonly=True) as conn:

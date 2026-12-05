@@ -11,16 +11,18 @@ img{max-width:240px}
 <h1>Tracking diagnostics</h1>
 <label>Source video <input id="source" type="file" accept="video/*"></label>
 <label>Analysis report <input id="analysis" type="file" accept=".json"></label>
+<label>Movement report <input id="movement" type="file" accept=".json"></label>
 <label>Representative crops <input id="crops" type="file" accept="image/jpeg" multiple></label>
 <label>Tracker <select id="tracker"><option value="bytetrack">ByteTrack</option><option value="botsort">BoT-SORT</option></select></label>
 <label>Track <select id="track"><option value="">All detections</option></select></label>
 <p id="status" role="status"></p>
 <figure><video id="video" controls></video><canvas id="overlay"></canvas></figure>
 <img id="crop" hidden alt="Representative crop of selected track">
+<section aria-label="Observed track history"><p id="history"></p><ul id="events"></ul></section>
 <script>
 const get=id=>document.getElementById(id);
 const video=get('video'), canvas=get('overlay'), context=canvas.getContext('2d');
-let report, videoUrl, cropUrl;
+let report, movement, videoUrl, cropUrl;
 get('source').onchange=()=>{
   if(videoUrl) URL.revokeObjectURL(videoUrl);
   if(get('source').files[0]) video.src=videoUrl=URL.createObjectURL(get('source').files[0]);
@@ -32,6 +34,32 @@ get('analysis').onchange=async()=>{
     refreshTracks();
   } catch(err) { report=null; get('status').textContent=err.message; }
 };
+get('movement').onchange=async()=>{
+  try {
+    movement=JSON.parse(await get('movement').files[0].text());
+    if(movement.algorithm!=='movement-v1'||!Array.isArray(movement.events)) throw Error('Unsupported movement report');
+    showHistory();
+  }catch(err){movement=null;get('history').textContent=err.message;get('events').replaceChildren();}
+};
+function showHistory(){
+  const id=get('track').value;
+  const entries=get('events');
+  entries.replaceChildren();
+  const bound=movement&&report&&['recording_id','camera_id','source_sha256'].every(key=>movement[key]===report[key]);
+  const history=bound&&get('tracker').value==='bytetrack'&&movement.histories[id];
+  get('history').textContent=history?
+    `Observed ${history.observation_count} times from ${history.first_observed.seconds.toFixed(2)} to ${history.last_observed.seconds.toFixed(2)} s.`:
+    movement&&!bound?'Movement report must match the selected analysis.':'';
+  if(!history)return;
+  for(const event of movement.events.filter(row=>row.object_track===id)){
+    const item=document.createElement('li');
+    const button=document.createElement('button');
+    button.textContent=`${event.type.replaceAll('_',' ')} · ${event.start.toFixed(2)}–${event.end.toFixed(2)} s${event.person_track?' · '+event.person_track:''}`;
+    button.onclick=()=>{if(video.readyState)video.currentTime=event.start;};
+    item.appendChild(button);
+    entries.appendChild(item);
+  }
+}
 function refreshTracks(){
   const select=get('track');
   select.replaceChildren(new Option('All detections',''));
@@ -40,6 +68,7 @@ function refreshTracks(){
   showCrop();
 }
 function showCrop(){
+  showHistory();
   const crop=get('crop');
   if(cropUrl) URL.revokeObjectURL(cropUrl);
   const filename=report?.tracks[get('tracker').value]?.[get('track').value]?.crop;

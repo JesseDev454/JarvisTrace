@@ -18,3 +18,5 @@ Phase 4 adds four explicitly selectable evidence profiles and recording-local ra
 Phase 4.1 measured source-profile ranking and concurrent isolated indexing/search/media access. Reliable rejection of verified absent queries remains an open retrieval requirement.
 
 Phase 4.2 adds explicit versioned floor requests, unavailable-footage handling, and managed expiry of searchable derivative vectors. Reliable rejection remains unverified for default rollout.
+
+Phase 5 adds recording-scoped appearance history and local diagnostic event overlays. An authenticated recording can return a poster when a matching indexed frame is available.

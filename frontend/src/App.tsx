@@ -1,3 +1,4 @@
+import { useNavigationRail } from './motion';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError, formatTime, parseTime, recordingLabel, requestJSON } from './api';
 import { AccountMenu, Brand, Feedback, Icon } from './foundation';
@@ -137,6 +138,7 @@ function LoginScreen({ mode, onSignedIn }: { mode: Exclude<AuthMode, 'loading'>;
 
 function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Screen; navigate: (target: Screen) => void; signOut: () => void }) {
   const admin = user.role === 'administrator';
+  const { navigation, rail } = useNavigationRail(screen);
   const link = (target: Screen, label: string, active: boolean, icon?: 'search' | 'camera' | 'clock', accessibleName?: string) =>
     <a href={`#/${target}`} aria-label={accessibleName} aria-current={active ? 'page' : undefined} onClick={(event) => { event.preventDefault(); navigate(target); }}>
       {icon && <Icon name={icon} />}{label}
@@ -144,7 +146,8 @@ function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Scree
   return (
     <header className="topbar">
       <Brand />
-      <nav className="main-nav" aria-label="Main navigation">
+      <nav ref={navigation} className="main-nav" aria-label="Main navigation">
+        <span ref={rail} className="jt-nav-rail" aria-hidden="true" />
         {admin && link('cameras', 'Cameras', screen === 'cameras', 'camera')}
         {link('search', 'Search footage', screen === 'search', 'search')}
         {admin && link('recordings', 'Recordings', screen !== 'cameras' && managementScreens.includes(screen), 'clock', 'Manage recordings')}

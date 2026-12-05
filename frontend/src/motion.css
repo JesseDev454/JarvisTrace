@@ -1,0 +1,60 @@
+:root {
+  --motion-control: 135ms;
+  --motion-selection: 160ms;
+  --motion-panel: 220ms;
+  --motion-ease: cubic-bezier(.18, .68, .22, 1);
+}
+
+.main-nav { position: relative; }
+.jt-nav-rail {
+  position: absolute;
+  pointer-events: none;
+  height: 3px;
+  background: var(--accent);
+  opacity: 0;
+  transform-origin: left;
+}
+
+.main-nav a::before,
+.button-secondary::before,
+.query-field::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 1px;
+  height: 2px;
+  background: currentColor;
+  pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--motion-control) var(--motion-ease);
+}
+
+.button-secondary { position: relative; }
+.button-secondary:active:not(:disabled)::before { transform: scaleX(.55); }
+.button-primary:active:not(:disabled) { --button-cut: calc(var(--cut) + 5px); }
+
+@media (hover: hover) {
+  .main-nav a:not([aria-current]):hover::before,
+  .button-secondary:hover:not(:active, :disabled)::before { transform: scaleX(1); }
+}
+
+.query-field::after { color: var(--accent); }
+.query-field:focus-within::after { transform: scaleX(1); }
+.main-nav a:not([aria-current]):focus-visible::before,
+.button-secondary:focus-visible:not(:active)::before { transform: scaleX(1); }
+:where(.main-nav a, .button-secondary):focus-visible::before { transition: none; }
+
+.jt-account[open] > .jt-account-sheet {
+  animation: jt-disclosure-enter var(--motion-panel) var(--motion-ease);
+}
+@keyframes jt-disclosure-enter {
+  from { clip-path: inset(0 0 48%); opacity: .65; }
+  to { clip-path: inset(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main-nav a::before, .button-secondary::before, .query-field::after { transition: none; }
+  .jt-account[open] > .jt-account-sheet { animation: none; }
+}
+
+.jt-account[open] > .jt-account-sheet:focus-within { animation: none; }

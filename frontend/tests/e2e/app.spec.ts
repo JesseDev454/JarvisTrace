@@ -463,3 +463,54 @@ test('captures and checks accessibility for the approved screen states', async (
   await expect(page.getByRole('heading', { name: 'Research evaluation' })).toBeVisible();
   await capture('13-research-evaluation');
 });
+
+test('moves only the navigation rail and cancels it on rapid navigation and reduced motion', async ({ page }) => {
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  const rail = nav.locator('.jt-nav-rail');
+  await expect(nav.getByRole('link', { name: 'Search footage' })).toHaveAttribute('aria-current', 'page');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await rail.evaluate((element) => {
+    const rail = element as HTMLElement & { transfers?: Animation[] };
+    rail.transfers = [];
+    const start = rail.animate.bind(rail);
+    rail.animate = (frames, options) => {
+      const animation = start(frames, options);
+      animation.pause();
+      rail.transfers?.push(animation);
+      return animation;
+    };
+  });
+  await nav.getByRole('link', { name: 'Cameras' }).click();
+  await expect(nav.getByRole('link', { name: 'Cameras' })).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('link', { name: 'Manage recordings' }).click();
+  await expect(nav.getByRole('link', { name: 'Manage recordings' })).toHaveAttribute('aria-current', 'page');
+  const states = () => rail.evaluate((element) =>
+    (element as HTMLElement & { transfers: Animation[] }).transfers.map((animation) => animation.playState));
+  await expect.poll(states).toEqual(['idle', 'paused']);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(states).toEqual(['idle', 'idle']);
+  await nav.getByRole('link', { name: 'Search footage' }).click();
+  await expect(page.getByRole('heading', { name: 'Find a missing object.' })).toBeVisible();
+  await expect.poll(states).toEqual(['idle', 'idle']);
+});
+
+test('keeps keyboard navigation and the account disclosure available without animation APIs', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'startViewTransition', { value: undefined });
+    Object.defineProperty(Element.prototype, 'animate', { value: undefined });
+  });
+  await page.reload();
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  const cameras = nav.getByRole('link', { name: 'Cameras' });
+  await cameras.focus();
+  await page.keyboard.press('Enter');
+  await expect(cameras).toHaveAttribute('aria-current', 'page');
+  const account = page.locator('summary[aria-label=Account]');
+  await account.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'About' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(account).toBeFocused();
+});

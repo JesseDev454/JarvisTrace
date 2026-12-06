@@ -1,0 +1,76 @@
+/* Recording-local optical analysis and appearance history */
+.jt-investigation, .jt-investigation-media { min-width: 0; }
+.jt-investigation-with-history { display: grid; grid-template-columns: clamp(220px, 20vw, 284px) minmax(0, 1fr); gap: 24px; }
+.jt-appearance-history { grid-column: 1; grid-row: 1; min-width: 0; border-top: 2px solid var(--accent); }
+.jt-investigation-with-history .jt-investigation-media { grid-column: 2; grid-row: 1; }
+.jt-optical-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 9px; justify-content: end; background: var(--paper); }
+.jt-optical-toolbar .button { min-height: 36px; padding-inline: 14px; }
+.jt-optical-active:not(:fullscreen) .jt-recorded-frame { height: clamp(240px, 44vh, 540px); }
+.jt-recorded-stage:fullscreen { grid-template-rows: auto minmax(0,1fr) auto; }
+.jt-recorded-frame { position: relative; overflow: hidden; }
+.jt-optical-layer { --evidence-color: #ffd08a; position: absolute; left: 50%; top: 50%; translate: -50% -50%; pointer-events: none; }
+.jt-recorded-frame:not([data-frame-verified]) .jt-optical-layer { visibility: hidden; }
+.jt-optical-target { position: absolute; }
+.jt-optical-brackets {
+  position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0;
+  pointer-events: auto; cursor: pointer; border: 0; background: transparent; color: var(--evidence-color);
+}
+.jt-optical-brackets::before {
+  content: ''; position: absolute; inset: 0; border: 2px solid currentColor; pointer-events: none;
+  clip-path: polygon(0 0, 25% 0, 25% 12%, 75% 12%, 75% 0, 100% 0, 100% 25%, 86% 25%, 86% 75%, 100% 75%, 100% 100%, 75% 100%, 75% 88%, 25% 88%, 25% 100%, 0 100%, 0 75%, 14% 75%, 14% 25%, 0 25%);
+  filter: drop-shadow(0 0 2px #0d1d27);
+}
+.jt-optical-brackets:hover, .jt-optical-brackets:focus-visible, .jt-optical-brackets[aria-pressed=true] { color: #fff3d6; }
+.jt-optical-brackets:focus-visible { outline-color: #fff3d6; }
+.jt-optical-evidence { position: absolute; inset: 0; }
+.jt-optical-connector { position: absolute; width: 100%; height: 100%; fill: none; stroke: var(--evidence-color); stroke-width: 1.6; }
+.jt-optical-connector polyline { vector-effect: non-scaling-stroke; }
+.jt-optical-readout {
+  position: absolute; top: 10%; max-width: min(57%, 232px); display: grid; gap: 3px;
+  color: white; background: rgb(13 29 39 / 94%); border-inline-start: 2px solid var(--evidence-color); padding: 9px 12px;
+  font-size: 12px; line-height: 1.35;
+}
+.jt-optical-readout > span { color: var(--evidence-color); font: 10px var(--mono); text-transform: uppercase; }
+.jt-optical-readout > time { font: 12px var(--mono); }
+.jt-optical-readout .button { min-height: 32px; pointer-events: auto; margin-top: 3px; font-size: 11px; padding: 3px 5px; white-space: normal; }
+.jt-optical-brackets.jt-optical-reveal::before { animation: jt-bracket-in var(--motion-trace,105ms) var(--motion-ease); }
+.jt-optical-reveal polyline { animation: jt-trace-in var(--motion-trace,105ms) var(--motion-ease); }
+.jt-optical-reveal .jt-optical-readout { animation: jt-optical-readout var(--motion-evidence,235ms) var(--motion-ease); }
+@keyframes jt-bracket-in { from { opacity: .42; } to { opacity: 1; } }
+@keyframes jt-trace-in { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@keyframes jt-optical-readout { from { clip-path: inset(0 75% 0 0); opacity: .5; } to { clip-path: inset(0); opacity: 1; } }
+.jt-optical-status { margin-top: 10px; color: var(--muted); font-size: 13px; }
+.jt-observation-jumps > div { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 6px; }
+.jt-observation-jumps button { min-height: 33px; }
+.jt-appearance-history { display: grid; align-content: start; gap: 12px; }
+.jt-appearance-history header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 8px; padding-top: 10px; }
+.jt-appearance-history h2, .jt-appearance-history h3, .jt-appearance-history p { margin: 0; }
+.jt-appearance-history h3, .jt-appearance-history h2 { font-size: 15px; }
+.jt-appearance-history p, .jt-appearance-history dt, .jt-appearance-history ul { color: var(--muted); font-size: 12px; }
+.jt-appearance-history ul { margin: 5px 0; }
+.jt-appearance-history dl { display: grid; gap: 6px; margin: 0; font-size: 13px; }
+.jt-appearance-history dl div { display: flex; justify-content: space-between; gap: 7px; }
+.jt-appearance-history dd { margin: 0; font-family: var(--mono); }
+.jt-appearance-poster { display: block; max-width: 100%; max-height: 160px; object-fit: contain; object-position: left; }
+.jt-appearance-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(89px, 1fr)); gap: 5px; max-height: 156px; overflow: auto; margin-top: 5px; }
+.jt-appearance-samples .button { min-width: 0; min-height: 34px; font: 12px var(--mono); padding-inline: 4px; }
+.jt-appearance-samples .button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-light); }
+.jt-appearance-trajectory { background: var(--media-dark); fill: #ffd08a; display: block; width: 100%; max-height: 160px; margin-top: 6px; }
+@media (max-width: 760px) {
+  .jt-investigation-with-history { display: flex; flex-direction: column; gap: 14px; }
+  .jt-investigation-media, .jt-appearance-history { width: 100%; }
+  .jt-optical-active:not(:fullscreen) .jt-recorded-frame { height: clamp(195px, 56.25vw, 340px); }
+  .jt-optical-readout { top: 5%; padding: 5px 7px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jt-optical-brackets.jt-optical-reveal::before, .jt-optical-reveal polyline, .jt-optical-reveal .jt-optical-readout { animation: none; }
+}
+
+
+.jt-preview-transport { background: var(--media-dark); flex-wrap: wrap; }
+.jt-preview-transport input { flex: 1; min-width: 75px; accent-color: #c0e4f2; }
+.jt-search-preview:fullscreen { display: grid; grid-template-rows: minmax(0,1fr) auto; background: var(--media-dark); }
+.jt-search-preview:fullscreen .recording-player { height: 100%; min-height: 0; }
+@media (min-width: 1001px) {
+  .search-page .player-column { position: sticky; top: 78px; }
+}

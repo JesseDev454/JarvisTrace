@@ -213,6 +213,11 @@ function SearchPage({
     }
   }, [saved, selected]);
   const playerRef = useRef<HTMLVideoElement>(null);
+  const previewSurface = useRef<HTMLDivElement>(null);
+  const [previewTime, setPreviewTime] = useState(0);
+  const [previewDuration, setPreviewDuration] = useState(0);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const [previewNotice, setPreviewNotice] = useState('');
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const openedResult = useRef<Candidate | null>(null);
   useEffect(() => {
@@ -231,7 +236,12 @@ function SearchPage({
     const video = playerRef.current;
     if (!selected || !video || !selected.playback_url || playerError) return;
     bounded.current = true;
+    setPreviewTime(selected.start_seconds);
+    setPreviewDuration(0);
+    setPreviewPlaying(false);
+    setPreviewNotice('');
     const seekAndPlay = () => {
+      setPreviewDuration(Number.isFinite(video.duration) ? video.duration : 0);
       const resume = saved?.candidate === selected;
       video.currentTime = Math.min(video.duration, resume ? saved.position : selected.start_seconds);
       if (!resume) void video.play().catch(() => undefined);
@@ -305,9 +315,11 @@ function SearchPage({
       {phase === 'loading' && <Feedback kind="loading">Searching indexed recordings…</Feedback>}
       {phase === 'idle' && recordingsLoading && <Feedback kind="loading">Checking available recordings…</Feedback>}
       {phase === 'idle' && !recordingsLoading && recordingsError && <Feedback kind="error">{recordingsError}</Feedback>}
-      {phase === 'idle' && !recordingsLoading && !recordingsError && (recordings.some((recording) => recording.indexed)
-        ? <Feedback kind="empty" title="Start with what you remember">Try “a person carrying a blue case”. Add a camera or time range if you know it.</Feedback>
-        : <Feedback kind="empty" title="No indexed recordings available">Search looks for matches in indexed footage your account can access.</Feedback>)}
+      {phase === 'idle' && !recordingsLoading && !recordingsError && (recordings.length === 0
+        ? <Feedback kind="empty" title="No recordings available">There are no recordings in the catalogue your account can access.</Feedback>
+        : recordings.some((recording) => recording.indexed)
+          ? <Feedback kind="empty" title="Start with what you remember">Try “a person carrying a blue case”. Add a camera or time range if you know it.</Feedback>
+          : <Feedback kind="empty" title="No indexed recordings available">Search looks for matches in indexed footage your account can access.</Feedback>)}
       {phase === 'empty' && <Feedback kind="empty" title={emptySearchCopy[emptyResultStatus][0]} action={<button type="button" className="button button-secondary" onClick={onClear}>Clear filters</button>}>{emptySearchCopy[emptyResultStatus][1]}</Feedback>}
       {phase === 'results' && <section className="results-layout" aria-label="Search results and playback">
         <div className="results-column">
@@ -335,24 +347,61 @@ function SearchPage({
         <section className="player-column" aria-label="Selected footage" role="region">
           {selected ? <>
             <div className="player-heading"><div><h2 ref={previewHeading} tabIndex={-1}>{cameraName(selected.camera_id)}</h2>{recordingById.get(selected.video_id) && <p className="search-filter-note">{recordingLabel(recordingById.get(selected.video_id)!)}</p>}</div><span className="clip-range">{formatTime(selected.start_seconds)} <span>to</span> {formatTime(selected.end_seconds)} <span>in recording</span></span></div>
-            {selected.playback_url && !playerError ? <video
+            {selected.playback_url && !playerError ? <div className="jt-search-preview" ref={previewSurface}><video
               key={selected.playback_url + ':' + selected.start_seconds + ':' + selected.end_seconds}
               ref={playerRef}
               className="recording-player"
               src={selected.playback_url}
-              controls
               playsInline
               preload="metadata"
               aria-label={`Recording from camera ${selected.camera_id}`}
               onError={onPlaybackError}
+              onPlay={() => setPreviewPlaying(true)} onPause={() => setPreviewPlaying(false)}
+              onEnded={() => setPreviewPlaying(false)}
+              onSeeked={event => setPreviewTime(event.currentTarget.currentTime)}
               onTimeUpdate={(event) => {
                 const video = event.currentTarget;
+                setPreviewTime(video.currentTime);
                 if (bounded.current && video.currentTime >= selected.end_seconds && !video.paused) {
                   video.pause();
                   video.currentTime = selected.end_seconds;
                 }
               }}
-            /> : <div className="player-unavailable" role="status"><span aria-hidden="true">▣</span><strong>Playback unavailable</strong><p>The candidate is still selected. Check that this recording is available, then try again.</p><button className="button button-secondary" onClick={replay}>Try again</button></div>}
+            />
+              <div className="jt-transport jt-preview-transport">
+                <button type="button" aria-label="Previous result boundary" disabled={!previewDuration}
+                  onClick={() => { if (playerRef.current) playerRef.current.currentTime = selected.start_seconds; }}>‹</button>
+                <button type="button" onClick={() => {
+                  const video = playerRef.current;
+                  if (!video) return;
+                  if (video.paused) {
+                    if (bounded.current && video.currentTime >= selected.end_seconds) video.currentTime = selected.start_seconds;
+                    void video.play().then(() => setPreviewNotice(''), () => setPreviewNotice('Playback could not start.'));
+                  } else video.pause();
+                }}>{previewPlaying ? 'Pause' : 'Play'}</button>
+                <button type="button" aria-label="Next result boundary" disabled={!previewDuration}
+                  onClick={() => { if (playerRef.current) playerRef.current.currentTime = Math.min(previewDuration, selected.end_seconds); }}>›</button>
+                <span className="jt-time-readout">{formatTime(previewTime)} <small>/ {formatTime(previewDuration)}</small></span>
+                <input type="range" aria-label="Seek preview" aria-valuetext={formatTime(previewTime)} min={0}
+                  max={previewDuration} step="any" disabled={!previewDuration} value={Math.min(previewTime, previewDuration)}
+                  onChange={event => {
+                    const video = playerRef.current;
+                    if (video) {
+                      bounded.current = false;
+                      video.currentTime = Number(event.target.value);
+                      setPreviewTime(video.currentTime);
+                    }
+                  }} />
+                <button type="button" onClick={async () => {
+                  try {
+                    if (document.fullscreenElement === previewSurface.current) await document.exitFullscreen();
+                    else if (previewSurface.current?.requestFullscreen) await previewSurface.current.requestFullscreen();
+                    else setPreviewNotice('Fullscreen is unavailable in this browser.');
+                  } catch { setPreviewNotice('Fullscreen could not open.'); }
+                }}>Fullscreen preview</button>
+              </div>
+              {previewNotice && <p className="jt-transport-message" role="status">{previewNotice}</p>}
+            </div> : <div className="player-unavailable" role="status"><span aria-hidden="true">▣</span><strong>Playback unavailable</strong><p>The candidate is still selected. Check that this recording is available, then try again.</p><button className="button button-secondary" onClick={replay}>Try again</button></div>}
             <div className="player-actions"><button className="button button-secondary" onClick={replay} disabled={!selected.playback_url}><span aria-hidden="true">↻</span> Replay this clip</button><button className="text-button" onClick={() => { const video = playerRef.current; if (video) { bounded.current = false; void video.play().catch(() => undefined); } }}>Play surrounding footage</button>
               <button className="button button-secondary" disabled={!selected.playback_url} onClick={() => {
                 const video = playerRef.current;
@@ -367,7 +416,7 @@ function SearchPage({
             <details className="evidence-details"><summary>Recording and match details</summary>{recordingById.get(selected.video_id)?.filename && <p>{recordingById.get(selected.video_id)?.filename}</p>}<ul>{selectedEvidence.map((item, index) => <li key={`${item.frame_index ?? item.timestamp_seconds}-${index}`}><strong>{item.variant === 'crop' ? 'Detector crop' : item.description ? 'Reviewed description' : 'Full-frame sample'}</strong><span>{item.timestamp_seconds !== undefined ? ` · ${formatTime(item.timestamp_seconds)}` : ''}</span>{item.description && <p>{item.description}</p>}</li>)}</ul></details>
           </> : <div className="player-empty"><div className="player-placeholder-mark" aria-hidden="true">▶</div><p>Select a possible match to review its original recording.</p></div>}
         </section>
-        <p className="ranking-note">Results are ranked candidates. Review the recording to confirm what it shows.</p>
+        <p className="ranking-note">Possible matches are ranked suggestions. A search result does not establish a recorded detection.</p>
       </section>}
       <p className="page-footnote">A result helps you review a recording. It does not identify a person or establish what happened.</p>
     </main>
@@ -675,6 +724,7 @@ function App() {
   const [savedSearch, setSavedSearch] = useState<SearchReturn | null>(null);
   const cameraPosition = useRef<number | null>(null);
   const onCameraPosition = useCallback((seconds: number) => { cameraPosition.current = seconds; }, []);
+  const getCameraPosition = useCallback(() => cameraPosition.current, []);
   const [phase, setPhase] = useState<SearchPhase>('idle'); const [results, setResults] = useState<Candidate[]>([]); const [selected, setSelected] = useState<Candidate | null>(null);
   const [emptyResultStatus, setEmptyResultStatus] = useState<EmptySearchStatus>('no_candidates');
   const [formError, setFormError] = useState(''); const [searchBusy, setSearchBusy] = useState(false);
@@ -774,7 +824,7 @@ function App() {
       if (controller.signal.aborted || requestId.current !== controller) return;
       setResults(payload.results);
       const scope = recordings.filter(row => (!camera || row.camera_id === camera) && (!videoId || row.video_id === videoId));
-      const hasNoIndex = !profile && !listError && !listLoading && scope.every(row => row.indexed === false);
+      const hasNoIndex = !profile && !listError && !listLoading && scope.length > 0 && scope.every(row => row.indexed === false);
       const status = payload.result_status === 'matches' ? 'no_candidates' : payload.result_status;
       setEmptyResultStatus(status === 'no_candidates' && hasNoIndex ? 'unindexed' : status);
       setPhase(payload.results.length ? 'results' : 'empty');
@@ -834,10 +884,10 @@ function App() {
       location={directorySite} setLocation={setDirectorySite} onOpen={(id, rect) => setCameraOrigin({ id, rect })} />}
     {screen === 'camera' && <CameraWorkspace key={cameraRouteId} id={cameraRouteId} catalog={surveillance}
       match={savedSearch?.candidate.camera_id === cameraRouteId ? { videoId: savedSearch.candidate.video_id, seconds: savedSearch.position } : undefined}
-      onReturn={savedSearch?.candidate.camera_id === cameraRouteId ? () => {
+      onReturn={savedSearch ? () => {
         setSavedSearch(current => current ? { ...current, position: cameraPosition.current ?? current.position } : null);
         openScreen('search');
-      } : undefined} onPosition={onCameraPosition}
+      } : undefined} onPosition={onCameraPosition} getPosition={getCameraPosition}
       origin={cameraOrigin?.id === cameraRouteId ? cameraOrigin.rect : undefined} onSearch={(cameraId) => {
       requestId.current?.abort(); setSearchBusy(false);
       setSavedSearch(null); setFromDay(''); setToDay(''); setCamera(cameraId); setVideoId(''); setSelected(null); setResults([]); setPhase('idle'); setFormError('');

@@ -30,3 +30,6 @@ Stage 6.5.1 covers the shared shell and search controls. The full camera-to-appe
 - Cross-recording capture-date search requires a broader server-side scope contract. The current interface filters the recording picker by date and submits one recording.
 - The camera directory and detailed camera route poll the full authorized catalogue every six seconds. Search itself performs no catalogue polling. Large catalogues and simultaneous investigator sessions require load testing.
 - Stage 6.5.2 observed 3.8–12.9 seconds for loopback live startup and MediaMTX recorder clock-drift resets. Both remain Phase 8 measurement and reliability requirements.
+
+## Stage 6.5.4
+Overlay alignment requires both a browser-presented frame and stored detection evidence. Sparse samples and unsupported callbacks leave footage playable without targets. On-demand representative crops verify the source before decoding. Dense history workloads and physical phone performance remain unmeasured.

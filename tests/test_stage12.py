@@ -179,7 +179,9 @@ class PlaybackTests(unittest.TestCase):
             self.assertEqual([event['type'] for event in unfiltered.json()['events']],['moving'])
             self.store.user.update(role='investigator',cameras=['OTHER'])
             self.assertEqual(self.client.get(url).status_code,403)
+            self.assertEqual(self.client.get(url+'/thumbnail/bag').status_code,403)
             self.store.user['cameras']=['CAM']
+            self.assertEqual(self.client.get(url+'/thumbnail/bag').status_code,404)
             metadata['histories']['bag']={}
             path.write_text(json.dumps(metadata),encoding='utf-8')
             self.assertEqual(self.client.get(url,params={'category':'backpack'}).status_code,404)

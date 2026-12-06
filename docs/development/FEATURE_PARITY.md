@@ -29,3 +29,6 @@ Phase 5 adds recording-scoped appearance history and local diagnostic event over
 | Date and time selection | Local capture dates narrow the recording selector. Clip-relative time bounds are passed to the existing search route. |
 | Search-to-camera navigation | Opens the associated camera and recording at the preview offset. Return restores the selected result and playback offset. |
 | Result quality | A controlled absent query still returned three windows. Formal retrieval accuracy remains Phase 9 work. |
+
+## Stage 6.5.4
+Recorded optical overlays use a presented-frame callback and a matching stored detection. Appearance history is recording scoped, with protected representative crops and sampled trajectory markers. Cross-recording continuity and claimed actions remain outside the implementation.

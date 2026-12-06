@@ -51,3 +51,6 @@ A single process decodes selected CFR frames and applies YOLO once per sampled f
 The existing search route accepts a camera, one recording, and recording-relative time bounds. Local capture dates narrow the authorized recording selector. Searches with capture dates require one selected recording so ranking runs over the requested scope in the existing API. A recording with unknown capture time is available without a date filter.
 
 The camera handoff uses the selected result's camera and recording identifiers and carries its playback position in workspace state. The camera route resolves the recording against the authorized catalogue. The return action restores the selected result, filter values, scroll position, and latest settled camera playback offset.
+
+## Stage 6.5.4
+Use the existing recording-history endpoint and exact presented-frame time for optical alignment. Keep resume offsets separate from frame proof. Derive a representative crop only from hash-verified source bytes and after checking recording access.

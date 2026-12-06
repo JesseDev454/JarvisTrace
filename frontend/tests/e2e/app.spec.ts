@@ -146,7 +146,7 @@ test('searches footage, opens a candidate, and shows its evidence and player', a
   await expect(page.getByRole('region', { name: 'Selected footage' })).toBeVisible();
   await expect(page.locator('video')).toHaveAttribute('src', '/media/opaque-demo-01');
   await expect(page.getByRole('img', { name: 'Object preview from the selected clip' })).toHaveAttribute('src', '/evidence/opaque-crop-01');
-  await expect(page.getByText(/results are ranked candidates/i)).toBeVisible();
+  await expect(page.getByText(/possible matches are ranked suggestions/i)).toBeVisible();
 });
 
 test('shows a measured gap between indexed camera segments without claiming continuous capture', async ({ page }, testInfo) => {
@@ -577,6 +577,8 @@ test('scopes capture dates through a real recording filter and returns to the se
   await page.getByRole('button', { name: 'Open camera workspace' }).click();
   await expect(page).toHaveURL(/#\/camera\/G507$/);
   await expect(page.getByRole('combobox', { name: 'Recording', exact: true })).toHaveValue('demo01');
+  await page.getByRole('combobox', { name: 'Camera', exact: true }).selectOption('G508');
+  await expect(page.getByRole('combobox', { name: 'Recording', exact: true })).toHaveValue('demo02');
   await page.getByRole('button', { name: 'Back to results' }).click();
   await expect(page.getByLabel('Describe what you are looking for')).toHaveValue('Black backpack');
   await expect(page.getByLabel('Capture date from')).toHaveValue('2026-12-04');
@@ -592,7 +594,40 @@ test('distinguishes no indexed footage from a forbidden camera scope', async ({ 
   const search = page.getByRole('button', { name: 'Search footage' });
   await search.click();
   await expect(page.getByRole('heading', { name: 'Insufficient indexed footage' })).toBeVisible();
+
+  await page.route('**/api/recordings', route => route.fulfill({ json: { recordings: [] } }));
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'No recordings available' })).toBeVisible();
+  await page.getByRole('button', { name: 'Water bottle', exact: true }).click();
+  await search.click();
+  await expect(page.getByRole('heading', { name: 'No indexed candidates for this search' })).toBeVisible();
+
   await page.route('**/api/search', route => route.fulfill({ status: 403, json: { detail: 'Forbidden' } }));
   await search.click();
   await expect(page.getByRole('heading', { name: 'Search access restricted' })).toBeVisible();
+});
+
+
+test('analysis failure keeps recorded playback available', async ({ page }) => {
+  await page.route('**/api/recording-history/**', route => route.fulfill({ status: 404, json: { detail: 'Matching history is unavailable' } }));
+  await page.evaluate(() => { location.hash = '#/camera/G507'; });
+  await page.getByRole('button', { name: 'Analyze footage', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('No recorded analysis is available');
+  await expect(page.getByLabel('Recorded footage', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+});
+
+test('suppresses optical targets when presented-frame callbacks are unavailable', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', { value: undefined }));
+  const sample = { frame: 0, seconds: 0, box: [1, 1, 2, 2] };
+  await page.route('**/api/recording-history/**', route => route.fulfill({ json: {
+    recording_id: 'demo01', camera_id: 'G507', histories: { bag: {
+      category: 'backpack', trajectory: [sample], first_observed: sample, last_observed: sample, representative: sample, intervals: [],
+    } },
+  } }));
+  await page.reload();
+  await page.evaluate(() => { location.hash = '#/camera/G507'; });
+  await page.getByRole('button', { name: 'Analyze footage', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('This browser cannot verify the displayed frame');
+  await expect(page.getByRole('button', { name: /Select observed/i })).toHaveCount(0);
 });

@@ -2,6 +2,8 @@
   --motion-control: 135ms;
   --motion-selection: 160ms;
   --motion-panel: 220ms;
+  --motion-trace: 105ms;
+  --motion-evidence: 235ms;
   --motion-ease: cubic-bezier(.18, .68, .22, 1);
 }
 

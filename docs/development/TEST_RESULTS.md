@@ -103,3 +103,6 @@ Stage 6.5.1 passed the production build, 26 browser tests and 267 PostgreSQL-ena
 - PostgreSQL and MediaMTX-enabled pytest passed 267 tests and 93 subtests with 3 legacy fixture-dependent skips.
 - The locally served production bundle verified scoped search, protected evidence, decoded playback, a search-to-camera handoff at 4.000 s, and a return to the original result at 6.000 s with matching filters.
 - Search quality remains limited. See the [Stage 6.5.3 report](PHASE_REPORTS/PHASE_06_5_3.md).
+
+## Stage 6.5.4
+Production build passed. Browser regressions passed 42 with two expected Firefox skips. The PostgreSQL and MediaMTX-enabled Python suite passed 277 tests and 93 subtests with three legacy artifact-dependent skips. Real Chrome verification exercised scoped history, protected thumbnails, frame proof, seek and search return. See the [Stage 6.5.4 report](PHASE_REPORTS/PHASE_06_5_4.md).

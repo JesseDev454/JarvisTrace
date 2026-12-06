@@ -827,10 +827,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             absent_item_queries_returning_candidates='3 of 3',
             warning='Small single-camera sample; labels were human-confirmed after AI assistance. Candidate returns do not prove presence or absence.')
 
-    @app.get('/api/recording-history/{media_id}')
-    def recording_history(media_id:str,request:Request,
-            movement:Literal['moving','stationary','temporarily_unobserved']|None=None,
-            category:Literal['backpack','handbag','suitcase','bottle','laptop','cell phone']|None=None):
+    def load_recording_history(media_id:str,request:Request):
         user=current_user(request)
         refresh_catalog()
         item=catalog.items.get(media_id)
@@ -858,6 +855,13 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 raise ValueError('Report does not match recording')
         except (OSError,ValueError,TypeError,AttributeError):
             raise HTTPException(404,'Matching movement history is unavailable') from None
+        return item,report
+
+    @app.get('/api/recording-history/{media_id}')
+    def recording_history(media_id:str,request:Request,
+            movement:Literal['moving','stationary','temporarily_unobserved']|None=None,
+            category:Literal['backpack','handbag','suitcase','bottle','laptop','cell phone']|None=None):
+        _,report=load_recording_history(media_id,request)
         if category:
             report['histories']={key:value for key,value in report['histories'].items()
                                  if value['category']==category}
@@ -870,6 +874,21 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             identities={event['object_track'] for event in report['events']}
             report['histories']={key:value for key,value in report['histories'].items() if key in identities}
         return public_evidence(report)
+
+    @app.get('/api/recording-history/{media_id}/thumbnail/{track_id}')
+    def appearance_thumbnail(media_id:str,track_id:str,request:Request):
+        from src.appearance_thumbnail import representative_jpeg
+
+        item,report=load_recording_history(media_id,request)
+        history=report['histories'].get(track_id)
+        try:
+            if not history:
+                raise ValueError('Track unavailable')
+            with verified_snapshot(item,catalog.roots) as snapshot:
+                thumbnail=representative_jpeg(snapshot,history.get('representative'))
+        except (OSError,ValueError,TypeError,RuntimeError):
+            raise HTTPException(404,'Representative observation image unavailable') from None
+        return Response(thumbnail,media_type='image/jpeg')
 
     @app.api_route('/media/{media_id}',methods=['GET','HEAD'])
     def media(media_id:str,request:Request):

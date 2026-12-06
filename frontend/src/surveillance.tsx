@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { AppearanceHistory, observationTime, OpticalOverlay, useRecordingHistory, type PresentedFrame } from './appearance';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, formatTime, recordingLabel, requestJSON } from './api';
 import { Feedback, Icon } from './foundation';
 import { useCameraLabelArrival } from './motion';
@@ -167,9 +168,50 @@ export function CameraDirectory({ catalog, query, setQuery, location, setLocatio
   </main>;
 }
 
-function RecordingPlayer({ recording, initialTime = 0, onPosition }: { recording: Recording; initialTime?: number; onPosition?: (seconds: number) => void }) {
+function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition }: { recording: Recording; initialTime?: number; onPosition?: (seconds: number) => void; getPosition?: () => number | null }) {
   const player = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const framePane = useRef<HTMLDivElement>(null);
+  const [analysis, setAnalysis] = useState(false);
+  const [frame, setFrame] = useState<PresentedFrame>();
+  const [region, setRegion] = useState({ width: 0, height: 0 });
+  const [dimensions, setDimensions] = useState<{ width: number; height: number }>();
+  const [trackId, setTrackId] = useState('');
+  const [revealedAt, setRevealedAt] = useState<number>();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [frameSupported, setFrameSupported] = useState(false);
+  const pendingFrame = useRef<PresentedFrame | undefined>(undefined);
+  const pendingSeek = useRef<number | undefined>(undefined);
+  const seekOnMetadata = useRef<number | undefined>(undefined);
+  const displayedFrame = useRef<number | undefined>(undefined);
+  const history = useRecordingHistory(analysis ? recording.media_id : null, recording.video_id, recording.camera_id);
+
+  function hideFrame() {
+    framePane.current?.removeAttribute('data-frame-verified');
+    setFrame(undefined);
+    setRevealedAt(undefined);
+  }
+
+  function invalidateFrame() {
+    pendingFrame.current = undefined;
+    pendingSeek.current = undefined;
+    hideFrame();
+  }
+
+  function beginSeek(seconds: number) {
+    invalidateFrame();
+    pendingSeek.current = seconds;
+  }
+
+  useEffect(() => {
+    if (!analysis || !framePane.current) return;
+    const observer = new ResizeObserver(([entry]) => setRegion({
+      width: entry.contentRect.width, height: entry.contentRect.height,
+    }));
+    observer.observe(framePane.current);
+    return () => observer.disconnect();
+  }, [analysis]);
+
   const [time, setTime] = useState(0);
   const [seekPosition, setSeekPosition] = useState<number>();
   const [duration, setDuration] = useState(recording.duration_seconds);
@@ -185,19 +227,44 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition }: { recording
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
 
+  useLayoutEffect(() => {
+    displayedFrame.current = frame?.seconds;
+    if (frame) framePane.current?.setAttribute('data-frame-verified', 'true');
+    else framePane.current?.removeAttribute('data-frame-verified');
+  }, [frame]);
+
+  function acceptFrame(presented: PresentedFrame) {
+    if (displayedFrame.current !== presented.seconds) framePane.current?.removeAttribute('data-frame-verified');
+    setFrame(presented);
+  }
+
   useEffect(() => {
     const video = player.current;
-    if (!video || typeof video.requestVideoFrameCallback !== 'function') return;
-    const present: VideoFrameRequestCallback = (_now, frame) => {
+    const supported = Boolean(video && typeof video.requestVideoFrameCallback === 'function');
+    setFrameSupported(supported);
+    if (!video || !supported) return;
+    const present: VideoFrameRequestCallback = (_now, metadata) => {
+      const dimensionsMatch = metadata.width === video.videoWidth && metadata.height === video.videoHeight;
+      const presented = { seconds: metadata.mediaTime, width: metadata.width, height: metadata.height };
+      if (analysis && dimensionsMatch && Number.isFinite(presented.seconds)) {
+        const target = pendingSeek.current;
+        if (target !== undefined && Math.abs(presented.seconds - target) <= .05) pendingFrame.current = presented;
+        if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) acceptFrame(presented);
+      }
       if (!video.seeking) {
-        setTime(frame.mediaTime);
+        setTime(metadata.mediaTime);
         setSeekPosition(undefined);
       }
       callback = video.requestVideoFrameCallback(present);
     };
     let callback = video.requestVideoFrameCallback(present);
+    if (analysis && video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !video.seeking) {
+      // Request a fresh presented frame at the same position.
+      beginSeek(video.currentTime);
+      video.currentTime = video.currentTime;
+    }
     return () => video.cancelVideoFrameCallback(callback);
-  }, [attempt]);
+  }, [attempt, analysis]);
 
   function syncFallback(video: HTMLVideoElement) {
     if (typeof video.requestVideoFrameCallback !== 'function' && !video.seeking) {
@@ -208,8 +275,16 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition }: { recording
 
   function seek(next: number) {
     const video = player.current;
-    if (!video || video.readyState === 0 || !(duration > 0)) return;
-    video.currentTime = Math.min(duration, Math.max(0, next));
+    if (!video || !(duration > 0)) return;
+    const target = Math.min(duration, Math.max(0, next));
+    if (video.readyState === 0) {
+      seekOnMetadata.current = target;
+      setSeekPosition(target);
+      return;
+    }
+    if (Math.abs(target - video.currentTime) <= .0001) return;
+    beginSeek(target);
+    video.currentTime = target;
     setSeekPosition(video.currentTime);
   }
   async function togglePlayback() {
@@ -235,15 +310,37 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition }: { recording
   const left = indexed && duration > 0 ? Math.max(0, Math.min(100, indexed.start_seconds / duration * 100)) : 0;
   const right = indexed && duration > 0 ? Math.max(left, Math.min(100, indexed.end_seconds / duration * 100)) : left;
 
+  const detections = frame ? history.frames.get(Math.round(frame.seconds * 1000)) ?? [] : [];
+  const track = history.report && trackId ? history.report.histories[trackId] : undefined;
+  function seekObservation(seconds: number) {
+    player.current?.pause();
+    seek(seconds);
+  }
+
   return <>
-    <div className="jt-recorded-stage" ref={stage}>
-      <div className="jt-recorded-frame">
+    <div className={historyOpen && track ? 'jt-investigation jt-investigation-with-history' : 'jt-investigation'}>
+    <div className="jt-investigation-media">
+    <div className={analysis ? 'jt-recorded-stage jt-optical-active' : 'jt-recorded-stage'} ref={stage}>
+      <div className="jt-optical-toolbar">
+        <button type="button" className="button button-secondary" aria-pressed={analysis} disabled={failed}
+          onClick={() => { invalidateFrame(); setAnalysis(!analysis); setTrackId(''); setHistoryOpen(false); }}>
+          {analysis ? 'Close analysis' : 'Analyze footage'}
+        </button>
+        {analysis && track && !historyOpen && <button type="button" className="button button-secondary"
+          onClick={() => setHistoryOpen(true)}>View selected appearances</button>}
+      </div>
+      <div className="jt-recorded-frame" ref={framePane}>
         <video key={attempt} ref={player} src={recording.playback_url ?? undefined} preload="metadata" playsInline
           className="jt-surveillance-video" aria-label="Recorded footage"
           onLoadedMetadata={event => { const video = event.currentTarget; if (Number.isFinite(video.duration)) {
             setDuration(video.duration);
-            if (initialTime > 0) {
-              video.currentTime = Math.min(initialTime, video.duration);
+            setDimensions({ width: video.videoWidth, height: video.videoHeight });
+            const resumeTime = seekOnMetadata.current ?? getPosition?.() ?? initialTime;
+            seekOnMetadata.current = undefined;
+            if (resumeTime > 0) {
+              const target = Math.min(resumeTime, video.duration);
+              beginSeek(target);
+              video.currentTime = target;
               setSeekPosition(video.currentTime);
             }
           }
@@ -255,10 +352,30 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition }: { recording
           }} onSeeked={event => {
             const video = event.currentTarget;
             syncFallback(video);
+            const pending = pendingFrame.current;
+            pendingFrame.current = undefined;
+            pendingSeek.current = undefined;
+            if (analysis && pending && !video.seeking && Math.abs(pending.seconds - video.currentTime) <= .05) {
+              acceptFrame(pending);
+              setTime(pending.seconds);
+              setSeekPosition(undefined);
+            }
             onPosition?.(video.currentTime);
-          }}
+          }} onSeeking={event => {
+            const target = event.currentTarget.currentTime;
+            if (pendingSeek.current === undefined || Math.abs(target - pendingSeek.current) > .001) beginSeek(target);
+            else hideFrame();
+          }} onWaiting={event => {
+            if (event.currentTarget.seeking || pendingSeek.current !== undefined) hideFrame();
+            else invalidateFrame();
+          }} onEmptied={invalidateFrame}
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
-          onError={() => { setFailed(true); setPlaying(false); }} />
+          onError={() => { invalidateFrame(); setFailed(true); setPlaying(false); }} />
+        {analysis && frame && <OpticalOverlay frame={frame} region={region} detections={detections}
+          selected={trackId} revealedAt={revealedAt} onSelect={id => {
+            setTrackId(id);
+            setRevealedAt(frame.seconds);
+          }} onHistory={() => setHistoryOpen(true)} />}
         <span className="jt-media-tag">Recorded footage</span>
         {failed && <div className="jt-media-message" role="alert">This recording could not be played.
           <button className="button button-secondary" onClick={() => { setFailed(false); setTime(0); setSeekPosition(undefined); setAttempt(value => value + 1); }}>Retry recording</button>
@@ -268,7 +385,7 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition }: { recording
         <button type="button" onClick={() => seek(time - 10)} disabled={failed || time <= 0} aria-label="Back 10 seconds">−10</button>
         <button type="button" onClick={() => void togglePlayback()} disabled={failed}>{playing ? 'Pause' : 'Play'}</button>
         <button type="button" onClick={() => seek(time + 10)} disabled={failed || time >= duration} aria-label="Forward 10 seconds">+10</button>
-        <span className="jt-time-readout">{formatTime(time)} <small>/ {durationLabel}</small></span>
+        <span className="jt-time-readout">{analysis && frame ? observationTime(frame.seconds) : formatTime(time)} <small>/ {durationLabel}</small></span>
         <label><span className="jt-sr-only">Playback speed</span><select name="playback-speed" aria-label="Playback speed" value={rate} onChange={event => {
           const next = Number(event.target.value);
           if (player.current) player.current.playbackRate = next;
@@ -288,12 +405,32 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition }: { recording
       <div className="jt-time-readout"><span>00:00</span><span>{durationLabel}</span></div>
       <p>{start && end ? `${start} – ${end} (local time)` : 'Capture time unavailable'} · Playback times are relative to this recording.</p>
     </section>
+    {analysis && <div className="jt-optical-status" role="status">
+      {history.error || (!history.report ? 'Loading recorded observations…'
+        : !history.frames.size ? 'No tracked object observations are stored for this recording.'
+        : !frameSupported ? 'This browser cannot verify the displayed frame. Footage playback remains available.'
+        : detections.length ? 'Select a marked observation in the footage.' : 'No stored observation for the displayed frame.')}
+    </div>}
+    {analysis && history.report && history.frames.size > 0 && <details className="evidence-details jt-observation-jumps">
+      <summary>Jump to a recorded observation</summary>
+      <div>{Object.entries(history.report.histories).filter(([, item]) =>
+        Number.isFinite(item?.first_observed?.seconds)).map(([id, item]) => <button className="button button-secondary"
+        key={id} type="button" onClick={() => {
+          setTrackId(id);
+          seekObservation(item.first_observed.seconds);
+        }}>{item.category} · {formatTime(item.first_observed.seconds)}</button>)}</div>
+      <p>Only observations matching the displayed frame show boxes.</p>
+    </details>}
+    </div>
+    {historyOpen && track && recording.media_id && <AppearanceHistory mediaId={recording.media_id} id={trackId}
+      track={track} frame={frame} sampleFps={history.report?.sample_fps} dimensions={dimensions} seek={seekObservation} close={() => setHistoryOpen(false)} />}
+    </div>
   </>;
 }
 
-export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn, onPosition }: {
+export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn, onPosition, getPosition }: {
   id: string; catalog: Catalog; onSearch: (cameraId: string) => void; origin?: DOMRect;
-  match?: { videoId: string; seconds: number }; onReturn?: () => void; onPosition?: (seconds: number) => void;
+  match?: { videoId: string; seconds: number }; onReturn?: () => void; onPosition?: (seconds: number) => void; getPosition?: () => number | null;
 }) {
   const { cameras, recordings, loading, cameraError, recordingError, refresh } = catalog;
   const camera = cameras.find(row => row.camera_id === id);
@@ -309,7 +446,8 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
   if (!camera) return <main className="page-wrap jt-surveillance">
     <h1>Camera workspace</h1>
     {loading ? <Feedback kind="loading">Opening camera…</Feedback> : <Feedback kind="restricted" title={cameraError ? 'Camera list unavailable' : 'Camera unavailable'}
-      action={cameraError ? <button className="button button-secondary" onClick={refresh}>Retry</button> : <a href="#/cameras" className="button button-secondary">Back to cameras</a>}>
+      action={cameraError ? <button className="button button-secondary" onClick={refresh}>Retry</button> : onReturn ? <button className="button button-secondary" onClick={onReturn}>Back to results</button>
+        : <a href="#/cameras" className="button button-secondary">Back to cameras</a>}>
       {cameraError || 'This camera is unavailable to your account.'}
     </Feedback>}
   </main>;
@@ -343,7 +481,8 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
       {recordingError && <Feedback kind="error">{recordingError}</Feedback>}
       {recording?.filename && <details className="evidence-details"><summary>Recording details</summary><p>{recording.filename}</p></details>}
       {recording && playable(recording) ? <RecordingPlayer key={recording.video_id + recording.playback_url} recording={recording} initialTime={match?.videoId === recording.video_id ? match.seconds : 0}
-          onPosition={match?.videoId === recording.video_id ? onPosition : undefined} />
+          onPosition={match?.videoId === recording.video_id ? onPosition : undefined}
+          getPosition={match?.videoId === recording.video_id ? getPosition : undefined} />
         : !recordingError && <Feedback kind="empty" title={recording || match ? 'Recording unavailable' : 'No recorded footage'}>
           {recording || match ? 'The selected recording cannot be opened.' : 'This camera has no recordings available to view.'}
         </Feedback>}

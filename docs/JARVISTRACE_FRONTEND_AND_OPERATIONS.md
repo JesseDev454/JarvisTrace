@@ -414,3 +414,8 @@ Capture timestamps come from ingest metadata. Live and replay publishers are rec
 Opening a search result loads its supporting footage. Use **Open camera workspace** to continue from that position and **Back to results** to return to the same search.
 
 Stage 6.5.2 measured variable live startup latency (3.8–12.9 seconds in the two-feed loopback check) and observed MediaMTX recorder clock-drift resets. Phase 8 must measure startup and investigate timestamp continuity under sustained load.
+
+## Recorded optical analysis
+For an authorized recording, generate its offline movement-format history and place the source-bound report under the configured JARVISTRACE_MOVEMENT_REPORT_ROOT using the recording media ID as the JSON filename. The existing Phase 5 tooling produces the report. The camera workspace shows **Analyze footage**, with available detections aligned only to verified displayed frames. Select an observed object and use **View appearances** for its recording-local samples and crop. A search candidate may have no matching detection. The recording can still be opened and played.
+
+The history endpoint and its thumbnail route check camera access before returning data. Thumbnail creation verifies the source and decodes the stored representative frame. Missing history, expired recordings and unsupported presented-frame callbacks remain visible as unavailable analysis states.

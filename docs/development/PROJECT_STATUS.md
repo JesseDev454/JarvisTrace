@@ -23,3 +23,6 @@ Phase 5 adds recording-local appearance history and opt-in movement diagnostics.
 ## Stage 6.5.1
 
 Stage 6.5.1 integrates the approved shell and shared controls on an isolated branch. The production Search footage review is ready for user review. Stage 6.5.2 and Phase 7 remain gated. See the [Stage 6.5.1 report](PHASE_REPORTS/PHASE_06_5_1.md).
+
+## Stage 6.5.4
+Production search, recorded optical analysis and recording-local appearance history were tested together on isolated services. Visual approval is pending. See the [Stage 6.5.4 report](PHASE_REPORTS/PHASE_06_5_4.md).

@@ -26,3 +26,6 @@ Stage 6.5.1 integrates the approved shell and shared controls on an isolated bra
 
 ## Stage 6.5.4
 Production search, recorded optical analysis and recording-local appearance history were tested together on isolated services. Visual approval is pending. See the [Stage 6.5.4 report](PHASE_REPORTS/PHASE_06_5_4.md).
+
+## Stage 6.5.4.1
+Focused appearance history has been implemented and verified on the production bundle. At 1440 × 900, footage starts at y=217 against the earlier y=390 and reference y≈223. Visual approval is pending. Stage 6.5.5 and Phase 7 remain paused. See the [refinement report](PHASE_REPORTS/PHASE_06_5_4_1.md).

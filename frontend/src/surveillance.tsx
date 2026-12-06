@@ -1,4 +1,4 @@
-import { AppearanceHistory, observationTime, OpticalOverlay, useRecordingHistory, type PresentedFrame } from './appearance';
+import { AppearanceHistory, ObservationCoverage, observationSummary, observationTime, OpticalOverlay, useRecordingHistory, type PresentedFrame } from './appearance';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, formatTime, recordingLabel, requestJSON } from './api';
 import { Feedback, Icon } from './foundation';
@@ -168,7 +168,10 @@ export function CameraDirectory({ catalog, query, setQuery, location, setLocatio
   </main>;
 }
 
-function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition }: { recording: Recording; initialTime?: number; onPosition?: (seconds: number) => void; getPosition?: () => number | null }) {
+function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, onInvestigation }: {
+  recording: Recording; initialTime?: number; onPosition?: (seconds: number) => void;
+  getPosition?: () => number | null; onInvestigation: (category: string | null, origin?: DOMRect) => void;
+}) {
   const player = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const framePane = useRef<HTMLDivElement>(null);
@@ -179,6 +182,8 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition }
   const [trackId, setTrackId] = useState('');
   const [revealedAt, setRevealedAt] = useState<number>();
   const [historyOpen, setHistoryOpen] = useState(false);
+  const historyTrigger = useRef<HTMLButtonElement>(null);
+  const seekBar = useRef<HTMLInputElement>(null);
   const [frameSupported, setFrameSupported] = useState(false);
   const pendingFrame = useRef<PresentedFrame | undefined>(undefined);
   const pendingSeek = useRef<number | undefined>(undefined);
@@ -312,9 +317,29 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition }
 
   const detections = frame ? history.frames.get(Math.round(frame.seconds * 1000)) ?? [] : [];
   const track = history.report && trackId ? history.report.histories[trackId] : undefined;
+  const summary = useMemo(() => historyOpen && track ? observationSummary(track, history.report?.sample_fps) : undefined,
+    [historyOpen, track, history.report?.sample_fps]);
+
+  function openHistory(origin?: DOMRect) {
+    if (!track) return;
+    setHistoryOpen(true);
+    onInvestigation(track.category, origin);
+  }
+
+  function closeHistory() {
+    setHistoryOpen(false);
+    onInvestigation(null);
+    // The trigger returns with the ordinary layout.
+    requestAnimationFrame(() => historyTrigger.current?.focus());
+  }
+
   function seekObservation(seconds: number) {
     player.current?.pause();
     seek(seconds);
+    if (historyOpen && window.matchMedia('(max-width: 760px)').matches) {
+      seekBar.current?.focus({ preventScroll: true });
+      framePane.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
   }
 
   return <>
@@ -323,11 +348,11 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition }
     <div className={analysis ? 'jt-recorded-stage jt-optical-active' : 'jt-recorded-stage'} ref={stage}>
       <div className="jt-optical-toolbar">
         <button type="button" className="button button-secondary" aria-pressed={analysis} disabled={failed}
-          onClick={() => { invalidateFrame(); setAnalysis(!analysis); setTrackId(''); setHistoryOpen(false); }}>
+          onClick={() => { invalidateFrame(); setAnalysis(!analysis); setTrackId(''); setHistoryOpen(false); onInvestigation(null); }}>
           {analysis ? 'Close analysis' : 'Analyze footage'}
         </button>
         {analysis && track && !historyOpen && <button type="button" className="button button-secondary"
-          onClick={() => setHistoryOpen(true)}>View selected appearances</button>}
+          ref={historyTrigger} onClick={event => openHistory(event.currentTarget.getBoundingClientRect())}>View selected appearances</button>}
       </div>
       <div className="jt-recorded-frame" ref={framePane}>
         <video key={attempt} ref={player} src={recording.playback_url ?? undefined} preload="metadata" playsInline
@@ -375,7 +400,8 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition }
           selected={trackId} revealedAt={revealedAt} onSelect={id => {
             setTrackId(id);
             setRevealedAt(frame.seconds);
-          }} onHistory={() => setHistoryOpen(true)} />}
+            if (historyOpen) onInvestigation(detections.find(row => row.id === id)?.category ?? null);
+          }} onHistory={historyOpen ? undefined : () => openHistory(framePane.current?.querySelector('.jt-optical-readout strong')?.getBoundingClientRect())} />}
         <span className="jt-media-tag">Recorded footage</span>
         {failed && <div className="jt-media-message" role="alert">This recording could not be played.
           <button className="button button-secondary" onClick={() => { setFailed(false); setTime(0); setSeekPosition(undefined); setAttempt(value => value + 1); }}>Retry recording</button>
@@ -398,11 +424,12 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition }
     <section className="jt-recording-timeline" aria-label="Recording timeline">
       <div><strong>Recording coverage</strong><span>{indexed ? 'Blue: indexed portion' : 'Index coverage unavailable'}</span></div>
       <div className="jt-seek-bar" style={{ '--played': duration > 0 ? (seekPosition ?? time) / duration * 100 + '%' : '0%', '--index-start': left + '%', '--index-width': (right - left) + '%' } as CSSProperties}>
-        <span aria-hidden="true" /><input aria-label="Seek recording" type="range" min={0} max={Math.max(0, duration)} step="any"
+        <span aria-hidden="true" /><input ref={seekBar} aria-label="Seek recording" type="range" min={0} max={Math.max(0, duration)} step="any"
           value={Math.min(seekPosition ?? time, duration)} aria-valuetext={formatTime(seekPosition ?? time)} disabled={failed || duration <= 0}
           onChange={event => seek(Number(event.target.value))} />
       </div>
       <div className="jt-time-readout"><span>00:00</span><span>{durationLabel}</span></div>
+      {summary && <ObservationCoverage summary={summary} duration={duration} time={frame?.seconds ?? time} />}
       <p>{start && end ? `${start} – ${end} (local time)` : 'Capture time unavailable'} · Playback times are relative to this recording.</p>
     </section>
     {analysis && <div className="jt-optical-status" role="status">
@@ -417,13 +444,14 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition }
         Number.isFinite(item?.first_observed?.seconds)).map(([id, item]) => <button className="button button-secondary"
         key={id} type="button" onClick={() => {
           setTrackId(id);
+          if (historyOpen) onInvestigation(item.category);
           seekObservation(item.first_observed.seconds);
         }}>{item.category} · {formatTime(item.first_observed.seconds)}</button>)}</div>
       <p>Only observations matching the displayed frame show boxes.</p>
     </details>}
     </div>
-    {historyOpen && track && recording.media_id && <AppearanceHistory mediaId={recording.media_id} id={trackId}
-      track={track} frame={frame} sampleFps={history.report?.sample_fps} dimensions={dimensions} seek={seekObservation} close={() => setHistoryOpen(false)} />}
+    {summary && track && recording.media_id && <AppearanceHistory key={trackId} mediaId={recording.media_id} id={trackId}
+      track={track} frame={frame} summary={summary} dimensions={dimensions} seek={seekObservation} close={closeHistory} />}
     </div>
   </>;
 }
@@ -437,10 +465,19 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
   const heading = useCameraLabelArrival(origin, Boolean(camera));
   const [mode, setMode] = useState<'live' | 'recorded'>('recorded');
   const [selected, setSelected] = useState(match?.videoId ?? '');
+  const [investigation, setInvestigation] = useState<{ recordingKey: string; category: string; origin?: DOMRect } | null>(null);
+  const [controlsExpanded, setControlsExpanded] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const options = recordings.filter(row => row.camera_id === id).sort((a, b) => captureOrder(b) - captureOrder(a));
   const recording = selected ? options.find(row => row.video_id === selected) : options.find(playable) ?? options[0];
   const recordingId = recording?.video_id;
+  const recordingKey = recording ? recording.video_id + recording.playback_url : '';
+  const focused = mode === 'recorded' && recording && playable(recording) && investigation?.recordingKey === recordingKey ? investigation : null;
+  const objectHeading = useCameraLabelArrival(focused?.origin, Boolean(focused), false);
+  function changeInvestigation(category: string | null, position?: DOMRect) {
+    setInvestigation(category ? { recordingKey, category, origin: position } : null);
+    setControlsExpanded(false);
+  }
   useEffect(() => { if (!selected && recordingId) setSelected(recordingId); }, [selected, recordingId]);
 
   if (!camera) return <main className="page-wrap jt-surveillance">
@@ -452,19 +489,25 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
     </Feedback>}
   </main>;
 
-  return <main className="page-wrap jt-surveillance">
+  return <main className={'page-wrap jt-surveillance' + (focused ? ' jt-focused-workspace' : '')}>
     <header className="page-heading jt-surveillance-heading">
-      <div><p className="eyebrow">Camera workspace</p><h1 ref={heading} tabIndex={-1}>{camera.name}</h1><p>{[site(camera), camera.camera_group].filter(Boolean).join(' · ')} · <CameraStatus camera={camera} verified={!cameraError} /></p></div>
-      {onReturn ? <button className="button button-secondary" onClick={onReturn}>Back to results</button> : <a className="button button-secondary" href="#/cameras">Back to cameras</a>}
+      {focused && recording ? <div><p className="eyebrow">Object investigation</p><h1 ref={objectHeading}>{focused.category.slice(0, 1).toUpperCase() + focused.category.slice(1)} appearances</h1>
+        <p>{camera.name} · {recordingLabel(recording)}</p></div>
+        : <div><p className="eyebrow">Camera workspace</p><h1 ref={heading} tabIndex={-1}>{camera.name}</h1><p>{[site(camera), camera.camera_group].filter(Boolean).join(' · ')} · <CameraStatus camera={camera} verified={!cameraError} /></p></div>}
+      <div className="jt-workspace-actions">
+        {focused && <button type="button" className="button button-secondary" aria-expanded={controlsExpanded}
+          aria-controls="camera-workspace-controls" onClick={() => setControlsExpanded(open => !open)}>Camera and recording controls</button>}
+        {onReturn ? <button className="button button-secondary" onClick={onReturn}>Back to results</button> : <a className="button button-secondary" href="#/cameras">Back to cameras</a>}
+      </div>
     </header>
-    <div className="jt-camera-workbar">
+    <div id="camera-workspace-controls" className="jt-camera-workbar" hidden={Boolean(focused) && !controlsExpanded}>
       <label>Camera<select name="camera" aria-label="Camera" value={id} onChange={event => { window.location.hash = cameraLink(event.target.value); }}>
         {cameras.map(row => <option key={row.camera_id} value={row.camera_id}>{row.name}</option>)}</select></label>
       <div className="jt-camera-modes" role="group" aria-label="Camera view">
-        <button type="button" className="button button-secondary" aria-pressed={mode === 'live'} onClick={() => setMode('live')}>Live view</button>
+        <button type="button" className="button button-secondary" aria-pressed={mode === 'live'} onClick={() => { changeInvestigation(null); setMode('live'); }}>Live view</button>
         <button type="button" className="button button-secondary" aria-pressed={mode === 'recorded'} onClick={() => setMode('recorded')}>Recorded footage</button>
       </div>
-      {mode === 'recorded' && options.length > 0 && <label>Recording<select name="recording" aria-label="Recording" value={recording?.video_id ?? ''} onChange={event => setSelected(event.target.value)}>
+      {mode === 'recorded' && options.length > 0 && <label>Recording<select name="recording" aria-label="Recording" value={recording?.video_id ?? ''} onChange={event => { changeInvestigation(null); setSelected(event.target.value); }}>
         {!recording && <option value="">Selected recording unavailable</option>}
         {options.map(row => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}{playable(row) ? '' : ' · unavailable'}</option>)}
       </select></label>}
@@ -477,10 +520,10 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
           : <p className="jt-camera-placeholder"><Icon name="camera" />{camera.connection_status === 'offline' && !cameraError ? 'Camera offline' : 'Live footage unavailable'}</p>}
       </div>
     </section> : <section aria-label="Historical footage">
-      <div className="jt-view-heading"><div><h2>Recorded footage</h2>{recording && <p>{recordingLabel(recording)} · local time when known</p>}</div></div>
+      {!focused && <div className="jt-view-heading"><div><h2>Recorded footage</h2>{recording && <p>{recordingLabel(recording)} · local time when known</p>}</div></div>}
       {recordingError && <Feedback kind="error">{recordingError}</Feedback>}
-      {recording?.filename && <details className="evidence-details"><summary>Recording details</summary><p>{recording.filename}</p></details>}
-      {recording && playable(recording) ? <RecordingPlayer key={recording.video_id + recording.playback_url} recording={recording} initialTime={match?.videoId === recording.video_id ? match.seconds : 0}
+      {recording?.filename && !focused && <details className="evidence-details"><summary>Recording details</summary><p>{recording.filename}</p></details>}
+      {recording && playable(recording) ? <RecordingPlayer key={recordingKey} recording={recording} onInvestigation={changeInvestigation} initialTime={match?.videoId === recording.video_id ? match.seconds : 0}
           onPosition={match?.videoId === recording.video_id ? onPosition : undefined}
           getPosition={match?.videoId === recording.video_id ? getPosition : undefined} />
         : !recordingError && <Feedback kind="empty" title={recording || match ? 'Recording unavailable' : 'No recorded footage'}>

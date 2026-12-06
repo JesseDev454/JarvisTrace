@@ -55,13 +55,15 @@ export function useNavigationRail(section: string) {
   return { navigation, rail };
 }
 
-export function useCameraLabelArrival(origin: { left: number; top: number } | undefined, ready: boolean) {
+export function useCameraLabelArrival(origin: { left: number; top: number } | undefined, ready: boolean, focus = true) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const label = heading.current;
     if (!label) return;
-    window.scrollTo({ top: 0, behavior: 'instant' });
-    label.focus({ preventScroll: true });
+    if (focus) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      label.focus({ preventScroll: true });
+    }
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
     if (!origin || preference.matches || !label.animate) return;
     const target = label.getBoundingClientRect();
@@ -83,6 +85,6 @@ export function useCameraLabelArrival(origin: { left: number; top: number } | un
       preference.removeEventListener('change', cancel);
       window.removeEventListener('resize', cancel);
     };
-  }, [origin, ready]);
+  }, [origin, ready, focus]);
   return heading;
 }

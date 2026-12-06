@@ -54,3 +54,6 @@ The camera handoff uses the selected result's camera and recording identifiers a
 
 ## Stage 6.5.4
 Use the existing recording-history endpoint and exact presented-frame time for optical alignment. Keep resume offsets separate from frame proof. Derive a representative crop only from hash-verified source bytes and after checking recording access.
+
+## Stage 6.5.4.1
+The camera workspace owns the focused layout and disclosure. The existing player retains the selected track and frame lifecycle. History pages bound the displayed sample controls while preserving the current server response and protected representative crop contract.

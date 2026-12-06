@@ -33,3 +33,6 @@ Stage 6.5.1 covers the shared shell and search controls. The full camera-to-appe
 
 ## Stage 6.5.4
 Overlay alignment requires both a browser-presented frame and stored detection evidence. Sparse samples and unsupported callbacks leave footage playable without targets. On-demand representative crops verify the source before decoding. Dense history workloads and physical phone performance remain unmeasured.
+
+## Stage 6.5.4.1
+Phase 7 should address exact representative crop verification for variable-frame-rate recordings. Phase 8 should measure source hashing, temporary recording copies, repeat crop generation and large history responses under sustained load. The current 12-sample pages bound visible controls; the full recording-local response still loads into memory. Physical mobile verification remains outstanding.

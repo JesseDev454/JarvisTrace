@@ -631,3 +631,50 @@ test('suppresses optical targets when presented-frame callbacks are unavailable'
   await expect(page.getByRole('status')).toContainText('This browser cannot verify the displayed frame');
   await expect(page.getByRole('button', { name: /Select observed/i })).toHaveCount(0);
 });
+
+test('focuses appearance history without replacing the recording player', async ({ page }) => {
+  const trajectory = Array.from({ length: 29 }, (_, frame) => ({
+    frame, seconds: frame * .2 + (frame >= 15 ? 1 : 0), box: [1, 1, 2, 2],
+  }));
+  await page.route('**/api/recording-history/opaque-demo-01', route => route.fulfill({ json: {
+    recording_id: 'demo01', camera_id: 'G507', sample_fps: 5, histories: { bag: {
+      category: 'backpack', trajectory, first_observed: trajectory[0], last_observed: trajectory.at(-1),
+      representative: trajectory[10], intervals: [{ type: 'temporarily_unobserved', start: 2.8, end: 4 }],
+    } },
+  } }));
+  await page.route('**/thumbnail/bag', route => route.fulfill({ status: 404 }));
+  await page.evaluate(() => { location.hash = '#/camera/G507'; });
+  await page.getByRole('button', { name: 'Analyze footage', exact: true }).click();
+  await page.getByText('Jump to a recorded observation', { exact: true }).click();
+  await page.getByRole('button', { name: 'backpack · 00:00', exact: true }).click();
+  const player = page.getByLabel('Recorded footage', { exact: true });
+  await player.evaluate(node => { node.dataset.samePlayer = 'true'; });
+  await page.getByRole('button', { name: 'View selected appearances' }).press('Enter');
+
+  const history = page.getByRole('complementary', { name: 'Appearance history' });
+  await expect(page.getByRole('heading', { name: 'Backpack appearances' })).toBeVisible();
+  await expect(history.getByRole('heading', { name: 'Appearance history' })).toBeFocused();
+  await expect(history.getByText('Representative image unavailable')).toBeVisible();
+  await expect(history.getByRole('button', { name: /Representative sample.*00:02.000/ })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Recording', exact: true })).toBeHidden();
+  const controls = page.getByText('Camera and recording controls', { exact: true });
+  await controls.press('Enter');
+  await expect(page.getByRole('combobox', { name: 'Recording', exact: true })).toBeVisible();
+  await controls.press('Enter');
+  await expect(page.getByRole('combobox', { name: 'Recording', exact: true })).toBeHidden();
+
+  const all = history.getByText('All recorded samples (29)', { exact: true });
+  await expect(history.getByRole('button', { name: '00:00.200', exact: true })).toBeHidden();
+  await all.press('Enter');
+  await expect(history.getByRole('status')).toHaveText('1 of 3');
+  await history.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(history.getByRole('status')).toHaveText('2 of 3');
+  await expect(history.getByRole('button', { name: '00:00.200', exact: true })).toHaveCount(0);
+  await history.getByText('Observation intervals and gaps', { exact: true }).press('Enter');
+  await expect(history.getByText('00:02.800–00:04.000', { exact: true })).toBeVisible();
+
+  await history.getByRole('button', { name: 'Close appearances' }).click();
+  await expect(page.getByRole('button', { name: 'View selected appearances' })).toBeFocused();
+  await expect(page.getByRole('combobox', { name: 'Recording', exact: true })).toBeVisible();
+  await expect(player).toHaveAttribute('data-same-player', 'true');
+});

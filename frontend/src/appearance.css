@@ -52,15 +52,37 @@
 .jt-appearance-history dl div { display: flex; justify-content: space-between; gap: 7px; }
 .jt-appearance-history dd { margin: 0; font-family: var(--mono); }
 .jt-appearance-poster { display: block; max-width: 100%; max-height: 160px; object-fit: contain; object-position: left; }
-.jt-appearance-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(89px, 1fr)); gap: 5px; max-height: 156px; overflow: auto; margin-top: 5px; }
+.jt-appearance-samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 5px; margin-block: 6px; }
 .jt-appearance-samples .button { min-width: 0; min-height: 34px; font: 12px var(--mono); padding-inline: 4px; }
-.jt-appearance-samples .button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-light); }
+.jt-appearance-history .button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-light); }
+.jt-camera-workbar[hidden] { display: none; }
+.jt-workspace-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: end; }
+.jt-focused-workspace .jt-surveillance-heading { margin-bottom: 13px; }
+.jt-focused-workspace .jt-optical-toolbar { background: var(--canvas); padding: 0 0 10px; }
+.jt-key-observations { display: grid; gap: 5px; margin-top: 6px; }
+.jt-key-observations .button { justify-content: space-between; gap: 8px; min-height: 34px; font-size: 12px; padding-inline: 8px; }
+.jt-key-observations time { font: 12px var(--mono); }
+.jt-sample-pagination { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; }
+.jt-sample-pagination .button { min-height: 32px; padding-inline: 8px; }
+.jt-sample-pagination .button[aria-disabled=true] { color: var(--muted); }
+.jt-observed-coverage { display: grid; gap: 5px; margin-top: 12px; }
+.jt-observed-coverage > div:first-child { display: flex; justify-content: space-between; gap: 10px; }
+.jt-observed-coverage > div:first-child span { font-family: var(--mono); }
+.jt-observed-lane { position: relative; height: 11px; background: var(--accent-light); }
+.jt-observed-lane > span { position: absolute; display: block; }
+.jt-observed-span { top: 3px; height: 5px; min-width: 1px; background: var(--amber); }
+.jt-observed-gap { top: 5px; border-top: 2px dashed var(--muted); }
+.jt-observed-cursor { top: -2px; height: 15px; width: 2px; background: var(--ink); transform: translateX(-50%); }
 .jt-appearance-trajectory { background: var(--media-dark); fill: #ffd08a; display: block; width: 100%; max-height: 160px; margin-top: 6px; }
 @media (max-width: 760px) {
+  .jt-focused-workspace .jt-surveillance-heading { align-items: start; }
+  .jt-workspace-actions { justify-content: start; }
   .jt-investigation-with-history { display: flex; flex-direction: column; gap: 14px; }
   .jt-investigation-media, .jt-appearance-history { width: 100%; }
   .jt-optical-active:not(:fullscreen) .jt-recorded-frame { height: clamp(195px, 56.25vw, 340px); }
   .jt-optical-readout { top: 5%; padding: 5px 7px; }
+  .jt-focused-workspace .jt-recorded-frame, .jt-appearance-history h2 { scroll-margin-top: 125px; }
+  .jt-key-observations .button, .jt-appearance-samples .button, .jt-sample-pagination .button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .jt-optical-brackets.jt-optical-reveal::before, .jt-optical-reveal polyline, .jt-optical-reveal .jt-optical-readout { animation: none; }

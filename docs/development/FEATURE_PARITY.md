@@ -32,3 +32,6 @@ Phase 5 adds recording-scoped appearance history and local diagnostic event over
 
 ## Stage 6.5.4
 Recorded optical overlays use a presented-frame callback and a matching stored detection. Appearance history is recording scoped, with protected representative crops and sampled trajectory markers. Cross-recording continuity and claimed actions remain outside the implementation.
+
+## Stage 6.5.4.1
+The investigation view preserves the playback element and reveals an object-focused history, recording-local coverage, protected representative image, and paginated sample navigation. Coverage marks recorded evidence and gaps without inferring continuous visibility. Approval of the visual integration is pending.

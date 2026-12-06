@@ -69,7 +69,7 @@ function inside(box: Box, width: number, height: number) {
 
 export function OpticalOverlay({ frame, region, detections, selected, revealedAt, onSelect, onHistory }: {
   frame: PresentedFrame; region: { width: number; height: number }; detections: Positioned[];
-  selected: string; revealedAt: number | undefined; onSelect: (id: string) => void; onHistory: () => void;
+  selected: string; revealedAt: number | undefined; onSelect: (id: string) => void; onHistory?: () => void;
 }) {
   if (!region.width || !region.height || !frame.width || !frame.height) return null;
   const scale = Math.min(region.width / frame.width, region.height / frame.height);
@@ -102,7 +102,7 @@ export function OpticalOverlay({ frame, region, detections, selected, revealedAt
           <span>Recorded detection</span>
           <strong>{upper(row.category)}</strong>
           <time>{observationTime(row.observation.seconds)}</time>
-          <button type="button" className="button button-secondary" onClick={onHistory}>View appearances</button>
+          {onHistory && <button type="button" className="button button-secondary" onClick={onHistory}>View appearances</button>}
         </div>
       </div>;
     })}
@@ -116,31 +116,75 @@ function Representative({ mediaId, id, observation }: { mediaId: string; id: str
     alt={'Representative crop at ' + observationTime(observation.seconds)} onError={() => setFailed(true)} />;
 }
 
-export function AppearanceHistory({ mediaId, id, track, frame, sampleFps, dimensions, seek, close }: {
-  mediaId: string; id: string; track: Track; frame?: PresentedFrame;
-  sampleFps?: number; dimensions?: { width: number; height: number }; seek: (seconds: number) => void; close: () => void;
-}) {
-  const samples = useMemo(() => Array.isArray(track.trajectory) ? track.trajectory.filter(valid) : [], [track]);
-  const intervals = useMemo(() => {
-    const runs: Array<{ start: number; end: number }> = [];
-    for (const sample of samples) {
-      const previous = runs.at(-1);
-      // Match the stored analysis gap convention without assigning a motion state.
-      if (previous && sampleFps && sampleFps > 0 && sample.seconds > previous.end
-        && sample.seconds - previous.end <= 1.6 / sampleFps) previous.end = sample.seconds;
-      else runs.push({ start: sample.seconds, end: sample.seconds });
-    }
-    return runs;
-  }, [samples, sampleFps]);
+type Interval = { start: number; end: number };
+
+export function observationSummary(track: Track, sampleFps?: number) {
+  const samples = Array.isArray(track.trajectory) ? track.trajectory.filter(valid) : [];
+  const intervals: Interval[] = [];
+  for (const sample of samples) {
+    const previous = intervals.at(-1);
+    // Follow the analysis sampling cadence, without inferring visibility between samples.
+    if (previous && sampleFps && sampleFps > 0 && sample.seconds > previous.end
+      && sample.seconds - previous.end <= 1.6 / sampleFps) previous.end = sample.seconds;
+    else intervals.push({ start: sample.seconds, end: sample.seconds });
+  }
   const gaps = Array.isArray(track.intervals) ? track.intervals.filter(row => row.type === 'temporarily_unobserved'
-    && Number.isFinite(row.start) && Number.isFinite(row.end) && row.start >= 0 && row.end >= row.start) : [];
+    && Number.isFinite(row.start) && Number.isFinite(row.end) && row.start >= 0 && row.end > row.start) : [];
+  const first = samples.at(0);
+  const last = samples.at(-1);
+  const representative = samples.find(sample => sample.frame === track.representative?.frame);
+  const keySamples = [
+    { label: 'First observed', sample: first },
+    { label: 'Representative sample', sample: representative },
+    { label: 'Last observed', sample: last },
+  ].filter((row, index, rows) => row.sample && rows.findIndex(other => other.sample?.frame === row.sample?.frame) === index);
+  return { samples, intervals, gaps, keySamples };
+}
+
+export function ObservationCoverage({ summary, duration, time }: {
+  summary: ReturnType<typeof observationSummary>; duration: number; time: number;
+}) {
+  if (duration <= 0) return null;
+  const percent = (seconds: number) => Math.max(0, Math.min(100, seconds / duration * 100));
+  const mark = (row: Interval, className: string, key: number) =>
+    <span key={key} className={className} style={{ left: percent(row.start) + '%', width: (percent(row.end) - percent(row.start)) + '%' }} />;
+  return <section className="jt-observed-coverage" aria-label="Object observation coverage">
+    <div><strong>Object observations</strong><span>{observationTime(time)}</span></div>
+    <div className="jt-observed-lane" aria-hidden="true">
+      {summary.intervals.map((row, index) => mark(row, 'jt-observed-span', index))}
+      {summary.gaps.map((row, index) => mark(row, 'jt-observed-gap', index))}
+      <span className="jt-observed-cursor" style={{ left: percent(time) + '%' }} />
+    </div>
+    <p>Amber: recorded sample spans. Dashed: stored gaps. Blank: outside recorded sample spans. Samples do not establish continuous visibility.</p>
+  </section>;
+}
+
+const SAMPLES_PER_PAGE = 12;
+
+export function AppearanceHistory({ mediaId, id, track, frame, summary, dimensions, seek, close }: {
+  mediaId: string; id: string; track: Track; frame?: PresentedFrame;
+  summary: ReturnType<typeof observationSummary>;
+  dimensions?: { width: number; height: number }; seek: (seconds: number) => void; close: () => void;
+}) {
+  const { samples, intervals, gaps, keySamples } = summary;
+  const [page, setPage] = useState(0);
+  const [positionsOpen, setPositionsOpen] = useState(false);
+  const pages = Math.ceil(samples.length / SAMPLES_PER_PAGE);
+  const start = page * SAMPLES_PER_PAGE;
+  const pressed = (sample: Observation) => Boolean(frame && Math.abs(frame.seconds - sample.seconds) <= .001);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-    if (window.matchMedia('(max-width: 760px)').matches) heading.current?.scrollIntoView({ block: 'center' });
+    const focus = () => {
+      heading.current?.focus({ preventScroll: true });
+      if (window.matchMedia('(max-width: 760px)').matches) {
+        heading.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      }
+    };
+    const arrival = requestAnimationFrame(focus);
+    return () => cancelAnimationFrame(arrival);
   }, [id]);
   return <aside className="jt-appearance-history" aria-label="Appearance history">
-    <header><div><h2 ref={heading} tabIndex={-1}>{upper(track.category)} appearances</h2><p>Recorded observations in this recording</p></div>
+    <header><div><h2 ref={heading} tabIndex={-1}>Appearance history</h2><p>Recorded samples from this recording</p></div>
       <button type="button" className="button button-secondary" onClick={close}>Close appearances</button></header>
     {valid(track.representative) && <Representative key={id} id={id} mediaId={mediaId} observation={track.representative} />}
     <dl>
@@ -148,25 +192,45 @@ export function AppearanceHistory({ mediaId, id, track, frame, sampleFps, dimens
       <div><dt>Last observed</dt><dd>{valid(track.last_observed) ? observationTime(track.last_observed.seconds) : 'Unavailable'}</dd></div>
       <div><dt>Recorded samples</dt><dd>{samples.length}</dd></div>
     </dl>
-    {intervals.length > 0 && <section>
-      <h3>Observation intervals</h3><ul>{intervals.map((row,index) =>
-        <li key={index}>{observationTime(row.start)}–{observationTime(row.end)}</li>)}</ul>
-    </section>}
-    <section><h3>Gaps in observations</h3><p>{gaps.length ? 'No samples from this track during these intervals.' : 'No internal gap was recorded for this track.'} No observation is established before the first sample or after the last. Gaps do not establish absence.</p>
-      {gaps.length > 0 && <ul>{gaps.map((row,index)=><li key={index}>{observationTime(row.start)}–{observationTime(row.end)}</li>)}</ul>}
-    </section>
-    <section><h3>Recorded appearances</h3><div className="jt-appearance-samples">
-      {samples.map(sample => <button type="button" className="button button-secondary" key={sample.frame}
-        aria-pressed={frame ? Math.abs(frame.seconds-sample.seconds) <= .001 : false}
-        onClick={() => seek(sample.seconds)}>{observationTime(sample.seconds)}</button>)}
+    <section><h3>Key observations</h3><div className="jt-key-observations">
+      {keySamples.map(({ label, sample }) => sample && <button type="button" className="button button-secondary"
+        key={sample.frame} aria-pressed={pressed(sample)} onClick={() => seek(sample.seconds)}>
+        <span>{label}</span><time>{observationTime(sample.seconds)}</time>
+      </button>)}
     </div></section>
-    {dimensions?.width && dimensions.height && <details className="evidence-details">
+    {samples.length > 0 && <details className="evidence-details">
+      <summary>All recorded samples ({samples.length})</summary>
+      <div className="jt-appearance-samples">
+        {samples.slice(start, start + SAMPLES_PER_PAGE).map(sample => <button type="button"
+          className="button button-secondary" key={sample.frame} aria-pressed={pressed(sample)}
+          onClick={() => seek(sample.seconds)}>{observationTime(sample.seconds)}</button>)}
+      </div>
+      {pages > 1 && <nav className="jt-sample-pagination" aria-label="Recorded sample pages">
+        <button className="button button-secondary" type="button" aria-disabled={page === 0}
+          onClick={() => setPage(current => Math.max(0, current - 1))}>Previous</button>
+        <span role="status">{page + 1} of {pages}</span>
+        <button className="button button-secondary" type="button" aria-disabled={page + 1 === pages}
+          onClick={() => setPage(current => Math.min(pages - 1, current + 1))}>Next</button>
+      </nav>}
+    </details>}
+    <details className="evidence-details">
+      <summary>Observation intervals and gaps</summary>
+      <h3>Recorded sample spans</h3>
+      <ul>{intervals.map((row, index) =>
+        <li key={index}>{observationTime(row.start)}{row.end > row.start && '–' + observationTime(row.end)}</li>)}</ul>
+      <h3>Gaps in observations</h3>
+      {gaps.length > 0 ? <ul>{gaps.map((row, index) =>
+        <li key={index}>{observationTime(row.start)}–{observationTime(row.end)}</li>)}</ul>
+        : <p>No internal gap was recorded for this track.</p>}
+      <p>A gap means this track had no recorded samples in that period. It cannot establish object absence.</p>
+    </details>
+    {dimensions?.width && dimensions.height ? <details className="evidence-details" onToggle={event => setPositionsOpen(event.currentTarget.open)}>
       <summary>Sampled positions in the image</summary>
-      <svg className="jt-appearance-trajectory" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height}
+      {positionsOpen && <svg className="jt-appearance-trajectory" viewBox={'0 0 ' + dimensions.width + ' ' + dimensions.height}
         role="img" aria-label="Sampled object centers in the recording image">
         {samples.filter(r => inside(r.box, dimensions.width, dimensions.height)).map(r =>
           <circle key={r.frame} cx={(r.box[0]+r.box[2])/2} cy={(r.box[1]+r.box[3])/2} r={Math.max(2,dimensions.width*.006)} />)}
-      </svg>
-    </details>}
+      </svg>}
+    </details> : null}
   </aside>;
 }

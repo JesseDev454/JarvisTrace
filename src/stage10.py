@@ -173,7 +173,7 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
         last_sample_seconds=((observed_frames-1)*stride)/fps,max_frames=max_frames,
         decoded_sample_sha256=hashlib.sha256(json.dumps(samples,sort_keys=True).encode()).hexdigest(),
         decode_seconds=decode_seconds,encoder_load_seconds=load_seconds,inserted_embeddings=0,
-        completed_samples=0,status='indexing',report_path=str(report_path.resolve()))
+        completed_samples=0,embedding_seconds=0.0,index_write_seconds=0.0,status='indexing',report_path=str(report_path.resolve()))
     inference_started=time.perf_counter()
     try:
         for start in range(0,len(samples),batch_size):
@@ -182,12 +182,16 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
             for sample in batch:
                 with Image.open(sample['image_path']) as image:
                     images.append(image.convert('RGB'))
+            encode_started=time.perf_counter()
             vectors=encoder.encode_images(images)
+            report['embedding_seconds']+=time.perf_counter()-encode_started
             if len(vectors)!=len(batch):
                 raise ValueError('Encoder returned an incorrect batch length')
             rows=[dict(sample,embedding=vector) for sample,vector in zip(batch,vectors)]
+            write_started=time.perf_counter()
             report['inserted_embeddings']+=index.store_samples(rows,encoder_key=key,
                             embedding_model=encoder.model_id,preprocess_version=encoder.preprocess_description)
+            report['index_write_seconds']+=time.perf_counter()-write_started
             report['completed_samples']+=len(batch)
             report_path.write_text(json.dumps(report,indent=2,allow_nan=False),encoding='utf-8')
         report['status']='complete'

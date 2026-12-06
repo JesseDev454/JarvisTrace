@@ -14,6 +14,19 @@ $payload = @{
     segment_path = $env:MTX_SEGMENT_PATH
 } | ConvertTo-Json -Compress
 
+# Only the recorder completion hook writes a replayable notification. The
+# worker never enumerates active recording files to guess whether they closed.
+$pending = $null
+if ($env:JARVISTRACE_SEGMENT_SPOOL) {
+    $spool = [System.IO.Path]::GetFullPath($env:JARVISTRACE_SEGMENT_SPOOL)
+    New-Item -ItemType Directory -Force -Path $spool | Out-Null
+    $name = [guid]::NewGuid().ToString('N')
+    $temporary = Join-Path $spool ($name + '.tmp')
+    $pending = Join-Path $spool ($name + '.pending.json')
+    [System.IO.File]::WriteAllText($temporary, $payload)
+    [System.IO.File]::Move($temporary, $pending)
+}
+
 $port = 8770
 if ($env:JARVISTRACE_MEDIAMTX_HOOK_PORT) {
     if (-not [int]::TryParse($env:JARVISTRACE_MEDIAMTX_HOOK_PORT, [ref]$port) -or $port -lt 1024 -or $port -gt 65535) {
@@ -30,6 +43,7 @@ for ($attempt = 0; $attempt -lt 4; $attempt++) {
             -ContentType 'application/json' `
             -TimeoutSec 120 `
             -Body $payload | Out-Null
+        if ($pending) { Remove-Item -LiteralPath $pending -ErrorAction SilentlyContinue }
         return
     } catch {
         $status = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }

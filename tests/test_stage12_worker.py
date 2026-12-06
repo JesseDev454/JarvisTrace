@@ -78,6 +78,8 @@ class WorkerTests(unittest.TestCase):
         result=process_next(store,indexer=lambda *_args,**kw:{'status':'complete','sampling_complete':False,
             'last_sample_seconds':299,'actual_interval_seconds':1},worker_id='worker')
         self.assertEqual(result['coverage_end_seconds'],300)
+        self.assertEqual(result['status'],'partial')
+        self.assertEqual(store.finished[0][0],('job-1','partial'))
 
     def test_index_failure_is_a_sanitized_failed_job(self):
         store=FakeStore()

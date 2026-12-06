@@ -14,7 +14,7 @@ def take_sample(index, source_fps, sample_fps):
     return index == 0 or int(index * sample_fps / source_fps) > int((index - 1) * sample_fps / source_fps)
 
 
-def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=640):
+def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=640, *, require_complete=False, max_pixels=None, write_crops=True):
     import cv2
     import numpy as np
     import psutil
@@ -43,6 +43,13 @@ def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=
     if not capture.isOpened() or not np.isfinite(fps) or fps <= 0:
         capture.release()
         raise ValueError('Cannot read video or frame rate')
+    source_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
+    width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    if (max_pixels is not None and (min(width, height) <= 0 or width * height > max_pixels)
+            or require_complete and (source_count <= 0 or abs(source_count / fps - seconds) > max(.01, 1 / fps))):
+        capture.release()
+        raise ValueError('Recording dimensions or frame count exceed the verified segment bounds')
     sums = dict.fromkeys(trackers, 0.)
     tracks = {name: {} for name in trackers}
     frames = []
@@ -55,8 +62,10 @@ def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=
         torch.cuda.init()
         torch.cuda.reset_peak_memory_stats(int(device))
     try:
-        for index in range(int(seconds * fps)):
+        for index in range(source_count if require_complete else int(seconds * fps)):
             if not capture.grab():
+                if require_complete:
+                    raise ValueError('Recording ended before its declared final frame')
                 break
             if not take_sample(index, fps, rate):
                 continue
@@ -86,7 +95,7 @@ def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=
                         meta['gaps'] += 1
                     meta['trajectory'].append([len(frames), timestamp, float(x1+x2)/2, float(y1+y2)/2])
                     meta['end'] = timestamp
-                    if row['confidence'] > meta['confidence']:
+                    if write_crops and row['confidence'] > meta['confidence']:
                         left, top, right, bottom = map(int, row['box'])
                         crop = frame[max(0,top):bottom, max(0,left):right]
                         if crop.size and cv2.imwrite(str(output / (track_id + '.jpg')), crop):
@@ -118,6 +127,7 @@ def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=
     print(json.dumps(dict(frames=len(frames), tracks={k:len(v) for k,v in tracks.items()},
                           tracker_seconds=sums, elapsed=elapsed, ram=peak_ram,
                           gpu=report['gpu_allocated_peak'])))
+    return report
 
 
 def main():

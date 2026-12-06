@@ -1,6 +1,6 @@
 # Stage 7.3 · Connected Historical Investigation
 
-Stage 7.2 received a bounded functional pass at `d7ba79e`. Stage 7.1 remains recorded at `b9c7968`. Stage 7.3 is submitted for review. Phase 8 remains gated. Continuous processing was disabled throughout this stage.
+Stage 7.2 received a bounded functional pass at `d7ba79e`. Stage 7.1 remains recorded at `b9c7968`. The user approved Stage 7.3 as a bounded functional pass at checkpoint `24a8b49`. Phase 7 is closed. Continuous processing was disabled throughout Phase 7. See the [Phase 8 plan](PHASE_08_PLAN.md).
 
 ## Results
 

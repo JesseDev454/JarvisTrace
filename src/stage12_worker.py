@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import argparse
 import logging
-from datetime import datetime, timezone
 import os
 from pathlib import Path
 import socket
 import threading
 import time
+import traceback
 
 from src.stage12_workspace import PostgresWorkspaceStore
 
@@ -19,12 +19,13 @@ def _default_indexer(video_id, *, max_frames=300, expected_source_sha256=None):
                            output_root=Path('outputs/stage10'),expected_source_sha256=expected_source_sha256)
 
 
-def process_next(store=None, *, indexer=None, worker_id=None, semantic_frames=False):
+def process_next(store=None, *, indexer=None, worker_id=None, semantic_frames=False, segment_processor=None):
     """Claim and process one durable job; dependency injection keeps queue logic testable."""
     store=store or PostgresWorkspaceStore()
     indexer=indexer or _default_indexer
-    worker_id=worker_id or f"{socket.gethostname()}-{os.getpid()}"
-    job=store.claim_job(worker_id)
+    worker_id=worker_id or f"{socket.gethostname()}-{os.getpid()}-{time.monotonic_ns()}"
+    job=(store.claim_job(worker_id,finalized_only=True) if segment_processor is not None
+         else store.claim_job(worker_id))
     if not job:
         return None
     stop=threading.Event()
@@ -41,6 +42,14 @@ def process_next(store=None, *, indexer=None, worker_id=None, semantic_frames=Fa
     heartbeat=threading.Thread(target=keep_lease,name='indexing-job-heartbeat',daemon=True)
     heartbeat.start()
     try:
+        if segment_processor is not None:
+            from src.continuous_segments import LeaseLost, emit
+            identity=dict(job_id=job['job_id'],video_id=job['video_id'])
+            emit('segment_processing_started',queue_wait_seconds=job.get('queue_wait_seconds'),**identity)
+            try:
+                return dict(identity,**segment_processor.process(store,job,worker_id))
+            except LeaseLost:
+                return dict(identity,status='lease_lost')
         report=indexer(job['video_id'],max_frames=300,expected_source_sha256=job['source_sha256'])
         if report.get('status')!='complete':
             raise RuntimeError('Indexer did not complete')
@@ -62,11 +71,17 @@ def process_next(store=None, *, indexer=None, worker_id=None, semantic_frames=Fa
                     crop_metadata['crop_revision']=REVISION
             except Exception:
                 logging.exception('Crop evidence unavailable for job %s',job['job_id'])
-        if not store.finish_job(job['job_id'],'ready',worker_id=worker_id,coverage_end_seconds=coverage_end,**crop_metadata):
+        result_status='ready' if report.get('sampling_complete') else 'partial'
+        if not store.finish_job(job['job_id'],result_status,worker_id=worker_id,coverage_end_seconds=coverage_end,**crop_metadata):
             return dict(job_id=job['job_id'],video_id=job['video_id'],status='lease_lost')
-        return dict(job_id=job['job_id'],video_id=job['video_id'],status='ready',coverage_end_seconds=coverage_end)
+        return dict(job_id=job['job_id'],video_id=job['video_id'],status=result_status,coverage_end_seconds=coverage_end)
     except Exception as exc:
-        reason=f"Indexing failed ({type(exc).__name__}). Review the worker log and retry after correcting the issue."
+        if segment_processor is not None:
+            from src.continuous_segments import emit
+            trace=traceback.extract_tb(exc.__traceback__,limit=-4)
+            emit('segment_processing_error',job_id=job['job_id'],error_type=type(exc).__name__,
+                 locations=[f'{Path(frame.filename).name}:{frame.lineno}' for frame in trace])
+        reason=f"Processing failed ({type(exc).__name__}). Review the worker log and retry after correcting the issue."
         if not store.finish_job(job['job_id'],'failed',worker_id=worker_id,failure_reason=reason):
             return dict(job_id=job['job_id'],video_id=job['video_id'],status='lease_lost')
         return dict(job_id=job['job_id'],video_id=job['video_id'],status='failed',failure_reason=reason)
@@ -97,15 +112,31 @@ def main():
     parser.add_argument('--max-jobs',type=int)
     parser.add_argument('--semantic-frames',action='store_true',
                         help='Also build the offline full-frame profile for a single queued job')
+    parser.add_argument('--continuous-segments',action='store_true',
+                        help='Opt in to finalized-segment tracking and atomic index publication')
+    parser.add_argument('--weights',type=Path)
+    parser.add_argument('--output-root',type=Path,default=Path('outputs/stage10'))
+    parser.add_argument('--device',choices=('0','cpu'),default='0')
     args=parser.parse_args()
+    if args.continuous_segments and (args.once or args.semantic_frames or args.weights is None):
+        parser.error('--continuous-segments requires --weights and runs as a separate worker loop')
+    if not .2 <= args.poll_seconds <= 60 or args.max_jobs is not None and args.max_jobs < 1:
+        parser.error('Poll interval must be 0.2 to 60 seconds and job limit must be positive')
     if args.semantic_frames and not args.once:
         parser.error('--semantic-frames requires --once')
+    from src.continuous_segments import workstation_slot
     try:
-        if args.once:
-            result=process_next(semantic_frames=args.semantic_frames)
+        if args.continuous_segments:
+            from src.continuous_segments import SegmentProcessor, run_segments
+            run_segments(PostgresWorkspaceStore(),SegmentProcessor(args.weights,args.output_root,args.device),
+                         poll_seconds=args.poll_seconds,max_jobs=args.max_jobs)
+        elif args.once:
+            with workstation_slot():
+                result=process_next(semantic_frames=args.semantic_frames)
             print('idle' if result is None else f"{result['status']}: {result['job_id']} ({result['video_id']})")
         else:
-            run_worker(poll_seconds=args.poll_seconds,max_jobs=args.max_jobs)
+            with workstation_slot():
+                run_worker(poll_seconds=args.poll_seconds,max_jobs=args.max_jobs)
     except Exception as exc:
         parser.exit(1,f"ERROR: {type(exc).__name__}; check the local database and worker configuration.\n")
 

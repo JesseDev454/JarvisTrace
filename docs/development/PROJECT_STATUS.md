@@ -1,5 +1,7 @@
 # JarvisTrace project status
 
+[Stage 8.1](PHASE_REPORTS/PHASE_08_1.md) verifies opt-in continuous processing in a bounded local lab. Phase 7 closed at `24a8b49`. The normal startup default remains off and Stage 8.2 awaits user review.
+
 [Stage 7.3](PHASE_REPORTS/PHASE_07_3.md) connects search, the camera clock and recording-local appearance history across authorized recording boundaries. The candidate is in review. Stage 7.2 received a bounded functional pass. Continuous processing and Phase 8 remain gated.
 
 [Stage 7.1](PHASE_REPORTS/PHASE_07_1.md) is approved and closed at `b9c7968`. [Stage 7.2](PHASE_REPORTS/PHASE_07_2.md) adds the absolute camera timeline and protected previews in the existing workspace. User approval is pending. Stage 7.3 and Phase 8 remain gated.

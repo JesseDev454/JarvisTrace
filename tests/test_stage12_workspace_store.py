@@ -85,7 +85,7 @@ class WorkspaceStoreTests(unittest.TestCase):
         self.assertEqual(store.list_cameras(user)[0]["camera_id"], "CAM-A")
         self.assertEqual(connection.calls[0][1], ("investigator-7",))
         self.assertEqual(connection.calls[1][1], ("investigator", "investigator-7"))
-        self.assertIn("CASE WHEN r.status='ready'", connection.calls[1][0])
+        self.assertIn("CASE WHEN r.status IN ('ready','partial')", connection.calls[1][0])
 
     def test_session_user_uses_the_same_public_id_shape_for_camera_access(self):
         connection = RecordingConnection()

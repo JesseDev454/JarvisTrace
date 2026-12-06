@@ -7,7 +7,7 @@ import type { Camera, Job, Recording, Role, User } from './types';
 export type AdminScreen = 'recordings' | 'import' | 'processing' | 'users' | 'camera-settings' | 'settings' | 'account';
 type ListState = { loading: boolean; error: string; reload: () => void };
 const sourceName: Record<string, string> = { upload: 'Uploaded footage', mediamtx: 'Simulated stream', simulation: 'Simulated stream', rtsp: 'RTSP via MediaMTX', camera: 'Camera recording', indexed: 'Saved footage' };
-const jobName: Record<string, string> = { queued: 'Waiting', processing: 'Processing', ready: 'Completed', failed: 'Failed' };
+const jobName: Record<string, string> = { queued: 'Waiting', processing: 'Processing', ready: 'Completed', partial: 'Partially indexed', failed: 'Failed' };
 const cameraName = (cameras: Camera[], id: string) => cameras.find(row => row.camera_id === id)?.name ?? id;
 const roleName = (role: Role) => role === 'administrator' ? 'Administrator' : 'Investigator';
 const errorMessage = (cause: unknown, fallback: string) => cause instanceof ApiError ? cause.message : fallback;
@@ -75,7 +75,7 @@ export function RecordingsPage({ state, recordings, cameras, admin, onPlay }: {
           cameraName(cameras, row.camera_id),
           <>{ready(row) && row.duration_seconds > 0 ? <><span>00:00–{formatTime(row.duration_seconds)}</span><small>Recording-relative clip extent</small></> : <><span>{formatTime(row.duration_seconds)}</span><small>Duration on record</small></>}
             {row.capture_end && <small>Capture ends {displayTimestamp(row.capture_end)}</small>}</>,
-          <><State tone={row.indexed ? 'ready' : row.status || 'unavailable'}>{row.status === 'queued' || row.status === 'processing' || row.status === 'failed'
+          <><State tone={row.indexed ? 'ready' : row.status || 'unavailable'}>{row.status === 'queued' || row.status === 'processing' || row.status === 'failed' || row.status === 'partial'
             ? jobName[row.status] : row.indexed ? 'Indexed' : 'Not processed'}</State>
             {row.indexed && row.coverage && <small>{formatTime(row.coverage.start_seconds)}–{formatTime(row.coverage.end_seconds)} indexed</small>}</>,
           ready(row) ? <button className="button button-secondary" type="button" onClick={() => onPlay(row)}>Play recording</button> : 'Recording unavailable',

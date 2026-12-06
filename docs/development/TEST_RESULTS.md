@@ -1,5 +1,7 @@
 # Phase 2 test results
 
+Stage 8.1 passed 273 backend tests and 93 subtests, the production build, 56 Chromium/Firefox cases and bounded real MediaMTX and PostgreSQL checks. See [results and measurements](PHASE_REPORTS/PHASE_08_1.md).
+
 Stage 7.3 reconciles the backend inventory and records regression, independent camera-frame comparisons and bounded cross-recording seek timings. See [Stage 7.3](PHASE_REPORTS/PHASE_07_3.md).
 
 Stage 7.2 build, PostgreSQL and MediaMTX regression results, browser checks and independently decoded preview evidence are recorded in the [Phase 7.2 report](PHASE_REPORTS/PHASE_07_2.md).

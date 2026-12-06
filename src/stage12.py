@@ -571,7 +571,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 coverage=(dict(start_seconds=float(row.get('coverage_start_seconds') or 0),
                     end_seconds=float(duration if row.get('coverage_end_seconds') is None
                                       else row['coverage_end_seconds']))
-                    if status=='ready' and row.get('indexed',True) else None)))
+                    if status in {'ready','partial'} and row.get('indexed',True) else None)))
         return dict(recordings=output,unavailable_sources=catalog.unavailable)
 
     @app.get('/api/admin/search-settings')
@@ -849,15 +849,21 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         if not item or not catalog.file_present(item):
             raise HTTPException(404,'Source recording is unavailable')
         media_scope(user,item)
-        location=app_setting('JARVISTRACE_MOVEMENT_REPORT_ROOT','')
-        if not location:
-            raise HTTPException(404,'Movement history is not configured')
-        root=configured_path(location)
-        path=(root/(media_id+'.json')).resolve()
+        lookup=getattr(store,'observation_report',None)
         try:
-            if not path.is_relative_to(root) or path.stat().st_size>16*1024*1024:
-                raise ValueError('Invalid report path or size')
-            report=json.loads(path.read_text(encoding='utf-8'))
+            report=lookup(*source_key(item)) if lookup is not None else None
+        except Exception:
+            raise HTTPException(503,'Recording observations could not be loaded') from None
+        try:
+            if report is None:
+                location=app_setting('JARVISTRACE_MOVEMENT_REPORT_ROOT','')
+                if not location:
+                    raise HTTPException(404,'Movement history is not configured')
+                root=configured_path(location)
+                path=(root/(media_id+'.json')).resolve()
+                if not path.is_relative_to(root) or path.stat().st_size>16*1024*1024:
+                    raise ValueError('Invalid report path or size')
+                report=json.loads(path.read_text(encoding='utf-8'))
             if (report.get('algorithm')!='movement-v1' or
                     (report.get('recording_id'),report.get('camera_id'),report.get('source_sha256'))!=source_key(item) or
                     file_hash(item['path'])!=item['source_sha256'] or

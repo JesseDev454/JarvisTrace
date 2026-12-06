@@ -1,6 +1,9 @@
 """Account, access-control, and durable-workspace support for Stage 12."""
 from __future__ import annotations
 
+from contextlib import nullcontext
+from psycopg.types.json import Jsonb
+
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -156,7 +159,7 @@ class PostgresWorkspaceStore:
     def list_cameras(self, user):
         with self.connect(readonly=True) as conn:
             rows = conn.execute("""SELECT c.camera_id,c.name,c.source_type,c.mtx_path,c.enabled,c.location,c.camera_group,
-                max(CASE WHEN r.status='ready' THEN r.coverage_end_seconds
+                max(CASE WHEN r.status IN ('ready','partial') THEN r.coverage_end_seconds
                     WHEN r.video_id IS NULL AND EXISTS (SELECT 1 FROM visual_embeddings e
                         WHERE e.video_id=v.video_id AND e.source_camera_id IS NOT NULL)
                     THEN v.duration_seconds END) AS searchable_until
@@ -237,11 +240,12 @@ class PostgresWorkspaceStore:
     def list_jobs(self):
         with self.connect(readonly=True) as conn:
             rows = conn.execute("""SELECT j.job_id,j.video_id,a.filename,v.camera_id,v.duration_seconds,
-                j.status,j.failure_reason,j.created_at,j.updated_at FROM indexing_jobs j
+                j.status,j.failure_reason,j.attempt_count,j.created_at,j.updated_at FROM indexing_jobs j
                 JOIN video_recordings v USING(video_id) JOIN app_recordings a USING(video_id)
                 ORDER BY j.created_at DESC LIMIT 200""").fetchall()
         return [dict(job_id=str(r["job_id"]),video_id=r["video_id"],filename=r["filename"],camera_id=r["camera_id"],
                      duration_seconds=float(r["duration_seconds"]),status=r["status"],failure_reason=r["failure_reason"],
+                     attempt_count=r["attempt_count"],created_at=r["created_at"].isoformat(),
                      updated_at=r["updated_at"].isoformat() if r["updated_at"] is not None else None) for r in rows]
 
     def enqueue_recording(self, *, video_id, camera_id, path, filename, fps, duration, source_sha256,
@@ -337,9 +341,18 @@ class PostgresWorkspaceStore:
             """, (revision,camera_ids,camera_ids,camera_id,camera_id,video_id,video_id,encoder_key)).fetchall()
         return bool(rows) and all(row['compatible'] is True for row in rows)
 
+    def observation_report(self, video_id, camera_id, source_sha256):
+        with self.connect(readonly=True) as conn:
+            row = conn.execute(
+                '''SELECT r.observation_report FROM app_recordings r JOIN video_recordings v USING(video_id)
+                   WHERE r.video_id=%s AND v.camera_id=%s AND r.source_sha256=%s
+                   AND r.status IN ('ready','partial')''',
+                (video_id,camera_id,source_sha256)).fetchone()
+        return row['observation_report'] if row else None
+
     def finish_job(self, job_id, status, *, worker_id, failure_reason=None, coverage_end_seconds=None,
-                   crop_revision=None):
-        with self.connect() as conn:
+                   crop_revision=None, observation_report=None, connection=None):
+        with (nullcontext(connection) if connection is not None else self.connect()) as conn:
             row = conn.execute("""UPDATE indexing_jobs SET status=%s,failure_reason=%s,lease_owner=NULL,
                 lease_until=NULL,updated_at=now() WHERE job_id=%s AND lease_owner=%s AND status='processing'
                 AND lease_until>now()
@@ -348,8 +361,9 @@ class PostgresWorkspaceStore:
                 if coverage_end_seconds is None:
                     conn.execute("UPDATE app_recordings SET status=%s WHERE video_id=%s", (status,row["video_id"]))
                 else:
-                    conn.execute("UPDATE app_recordings SET status=%s,coverage_end_seconds=%s,crop_revision=%s WHERE video_id=%s",
-                                 (status,coverage_end_seconds,crop_revision,row["video_id"]))
+                    conn.execute("UPDATE app_recordings SET status=%s,coverage_end_seconds=%s,crop_revision=%s,observation_report=%s WHERE video_id=%s",
+                                 (status,coverage_end_seconds,crop_revision,
+                                  Jsonb(observation_report) if observation_report is not None else None,row["video_id"]))
             return row is not None
 
     def retry_job(self, job_id):
@@ -363,7 +377,14 @@ class PostgresWorkspaceStore:
                 WHERE video_id=(SELECT video_id FROM indexing_jobs WHERE job_id=%s)""", (job_id,))
             return True
 
-    def claim_job(self, worker_id):
+    def segment_queue_counts(self):
+        with self.connect(readonly=True) as conn:
+            rows = conn.execute(
+                "SELECT j.status,count(*) AS total FROM indexing_jobs j "
+                "JOIN mediamtx_segment_events e USING(video_id) GROUP BY j.status").fetchall()
+        return {row["status"]:row["total"] for row in rows}
+
+    def claim_job(self, worker_id, *, finalized_only=False):
         with self.connect() as conn:
             conn.execute("""WITH expired AS (UPDATE indexing_jobs SET status='failed',
                 failure_reason='Worker stopped before completing the job',lease_owner=NULL,lease_until=NULL,updated_at=now()
@@ -371,21 +392,22 @@ class PostgresWorkspaceStore:
                 UPDATE app_recordings SET status='failed' WHERE video_id IN (SELECT video_id FROM expired)""")
             return conn.execute("""WITH candidate AS (
                 SELECT job_id FROM indexing_jobs WHERE attempt_count<3 AND
+                    (NOT %s OR EXISTS (SELECT 1 FROM mediamtx_segment_events e WHERE e.video_id=indexing_jobs.video_id)) AND
                     (status='queued' OR (status='processing' AND lease_until<now()))
                 ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
                 , claimed AS (
                 UPDATE indexing_jobs j SET status='processing',attempt_count=attempt_count+1,
                     lease_owner=%s,lease_until=now()+interval '15 minutes',failure_reason=NULL,updated_at=now()
                 FROM candidate c WHERE j.job_id=c.job_id
-                RETURNING j.job_id,j.video_id)
+                RETURNING j.job_id,j.video_id,extract(epoch FROM now()-j.created_at) AS queue_wait)
                 UPDATE app_recordings a SET status='processing'
                 FROM claimed c WHERE a.video_id=c.video_id
-                RETURNING c.job_id,c.video_id,a.source_sha256""", (worker_id,)).fetchone()
+                RETURNING c.job_id,c.video_id,a.source_sha256,c.queue_wait::double precision AS queue_wait_seconds""", (finalized_only,worker_id)).fetchone()
 
     def heartbeat_job(self, job_id, worker_id):
         with self.connect() as conn:
             return conn.execute("""UPDATE indexing_jobs SET lease_until=now()+interval '15 minutes',updated_at=now()
-                WHERE job_id=%s AND lease_owner=%s AND status='processing' RETURNING job_id""",
+                WHERE job_id=%s AND lease_owner=%s AND status='processing' AND lease_until>now() RETURNING job_id""",
                 (job_id,worker_id)).fetchone() is not None
 
 

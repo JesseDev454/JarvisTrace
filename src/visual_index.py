@@ -1,6 +1,7 @@
 """Typed pgvector image retrieval, independent of legacy text/Chroma stores."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import json
 import math
@@ -27,8 +28,9 @@ def encoder_identity(model_id, preprocessing, version, dimension):
 
 
 class VisualIndex:
-    def __init__(self, *, schema='public'):
+    def __init__(self, *, schema='public', write_connection=None):
         self.schema = schema
+        self.write_connection = write_connection
 
     def recording(self, video_id):
         with open_database(schema=self.schema,readonly=True) as c:
@@ -43,7 +45,8 @@ class VisualIndex:
         if not re.fullmatch('[a-f0-9]{64}',encoder_key) or not embedding_model or not preprocess_version:
             raise ValueError('Encoder identity and preprocessing metadata required')
         inserted = 0
-        with open_database(schema=self.schema) as c:
+        with (nullcontext(self.write_connection) if self.write_connection is not None
+              else open_database(schema=self.schema)) as c:
             for video_id in sorted({s['video_id'] for s in samples}):
                 video = c.execute('SELECT * FROM video_recordings WHERE video_id=%s FOR UPDATE',(video_id,)).fetchone()
                 if video is None:

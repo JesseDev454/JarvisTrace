@@ -1,5 +1,7 @@
 # Known Phase 2 limitations
 
+Stage 8.1 previews and normal startup settings are preserved. Cold model initialization, spool notification loss before durable publication, orphan derivative cleanup and sustained worker/recorder capacity remain open. See [the Phase 8 backlog](PHASE_REPORTS/PHASE_08_PLAN.md).
+
 Stage 7.3 playback can exit fullscreen when the browser replaces its video element. Existing preview contention and long-file/concurrent load measurements remain Phase 8 work. See [Stage 7.3](PHASE_REPORTS/PHASE_07_3.md).
 
 Stage 7.2 uses a recording-local preview cache with bounded entries and one decoder per API process. Cold recordings still need one digest-bound source copy. Native callback support is required for the presented-time cursor. Playback across clip boundaries and sustained long-GOP or multi-user verification remain open. See [Stage 7.2](PHASE_REPORTS/PHASE_07_2.md).

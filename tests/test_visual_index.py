@@ -76,8 +76,66 @@ class PostgresVisualIndexTests(unittest.TestCase):
         migrate(schema=self.schema)
         with open_database(schema=self.schema, readonly=True) as c:
             self.assertEqual(c.execute('SELECT md5(row_to_json(s)::text) AS digest FROM scenes s').fetchone()['digest'], self.original)
-            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0007_camera_configuration')
+            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0008_continuous_processing')
             self.assertEqual(c.execute("SELECT format_type(atttypid,atttypmod) AS t FROM pg_attribute WHERE attrelid='visual_embeddings'::regclass AND attname='embedding'").fetchone()['t'], 'vector(512)')
+
+    def test_finalized_job_rolls_back_index_until_atomic_publication(self):
+        from src.stage12_workspace import PostgresWorkspaceStore
+        store = PostgresWorkspaceStore(lambda **kw: open_database(schema=self.schema, **kw))
+        store.create_camera('CAM-B', 'Recorder', 'mediamtx', 'camera-b')
+        fields = dict(camera_id='CAM-B', filename='new.mp4', fps=10, duration=10, source_sha256='a'*64)
+        upload = store.enqueue_recording(video_id='upload', path='upload.mp4', source_type='upload', **fields)
+        queued = store.enqueue_recording(video_id='closed', path='closed.mp4', source_type='mediamtx',
+                                         segment_event=('e'*64,), **fields)
+        job = store.claim_job('worker-one',finalized_only=True)
+        self.assertEqual(job['job_id'],queued['job_id'])
+        self.assertNotEqual(job['job_id'],upload)
+        self.assertIsNone(store.claim_job('second-worker',finalized_only=True))
+        self.assertTrue(store.enqueue_recording(video_id='closed', path='closed.mp4', source_type='mediamtx',
+                                                segment_event=('e'*64,), **fields)['duplicate'])
+        samples = [self.sample(video='closed',frame=2,source_camera_id='CAM-B',source_video_path='closed.mp4')]
+        settings = dict(encoder_key=self.key,embedding_model='model-A',preprocess_version='resize224')
+        history = dict(algorithm='movement-v1',camera_id='CAM-B',recording_id='closed',source_sha256='a'*64)
+        with self.assertRaisesRegex(RuntimeError,'interrupt'):
+            with store.connect() as conn:
+                staging = VisualIndex(schema=self.schema,write_connection=conn)
+                self.assertEqual(staging.store_samples(samples,**settings),1)
+                self.assertEqual(self.index.stats()['total_embeddings'],0)
+                raise RuntimeError('interrupt after first batch')
+        self.assertEqual(self.index.stats()['total_embeddings'],0)
+        self.assertIsNone(store.observation_report('closed','CAM-B','a'*64))
+        self.assertTrue(store.finish_job(job['job_id'],'failed',worker_id='worker-one',failure_reason='Interrupted'))
+        self.assertTrue(store.retry_job(job['job_id']))
+        self.assertFalse(store.retry_job(job['job_id']))
+        recovered = store.claim_job('worker-two',finalized_only=True)
+        with store.connect() as conn:
+            staging = VisualIndex(schema=self.schema,write_connection=conn)
+            self.assertEqual(staging.store_samples(samples,**settings),1)
+            self.assertEqual(staging.store_samples(samples,**settings),0)
+            self.assertFalse(store.finish_job(job['job_id'],'ready',worker_id='worker-one',
+                                              coverage_end_seconds=10,connection=conn))
+            self.assertTrue(store.finish_job(recovered['job_id'],'ready',worker_id='worker-two',
+                                             coverage_end_seconds=10,observation_report=history,connection=conn))
+            self.assertIsNone(store.observation_report('closed','CAM-B','a'*64))
+        self.assertEqual(self.index.stats()['total_embeddings'],1)
+        self.assertEqual(store.observation_report('closed','CAM-B','a'*64),history)
+        self.assertIsNone(store.observation_report('closed','CAM-A','a'*64))
+
+    def test_finalized_job_stops_after_three_expired_leases(self):
+        from src.stage12_workspace import PostgresWorkspaceStore
+        store = PostgresWorkspaceStore(lambda **kw: open_database(schema=self.schema, **kw))
+        store.create_camera('CAM-A','Recorder','mediamtx','camera-a')
+        job = store.enqueue_recording(video_id='closed',path='closed.mp4',filename='closed.mp4',
+            camera_id='CAM-A',fps=10,duration=10,source_type='mediamtx',source_sha256='a'*64,segment_event=('c'*64,))
+        for owner in ('first','second','third'):
+            self.assertEqual(store.claim_job(owner,finalized_only=True)['job_id'],job['job_id'])
+            with store.connect() as conn:
+                conn.execute("UPDATE indexing_jobs SET lease_until=now()-interval '1 second' WHERE job_id=%s",(job['job_id'],))
+            self.assertFalse(store.heartbeat_job(job['job_id'],owner))
+        self.assertIsNone(store.claim_job('fourth',finalized_only=True))
+        status, = store.list_jobs()
+        self.assertEqual((status['status'],status['attempt_count']),('failed',3))
+        self.assertIn('Worker stopped',status['failure_reason'])
 
     def test_camera_configuration_and_disabled_scope(self):
         from src.stage12_workspace import PostgresWorkspaceStore

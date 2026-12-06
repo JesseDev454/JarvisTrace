@@ -23,12 +23,12 @@ export function localWindow(start: number, end: number, duration: number): TimeI
   return { start: first, end: last };
 }
 
-function absoluteTime(value?: string | null) {
+export function absoluteTime(value?: string | null) {
   // A wall-clock string without an offset cannot be placed on a camera timeline.
   return value && /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? Date.parse(value) : NaN;
 }
 
-function captureWindow(recording: Recording, kind: 'recorded' | 'indexed'): TimeInterval | undefined {
+export function captureWindow(recording: Recording, kind: 'recorded' | 'indexed'): TimeInterval | undefined {
   if (recording.playback_status !== 'available' || !recording.playback_url) return;
   const start = absoluteTime(recording.capture_start);
   const end = absoluteTime(recording.capture_end);

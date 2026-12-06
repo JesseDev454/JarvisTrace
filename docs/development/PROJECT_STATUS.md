@@ -1,5 +1,7 @@
 # JarvisTrace project status
 
+[Stage 7.1](PHASE_REPORTS/PHASE_07_1.md) is approved and closed at `b9c7968`. [Stage 7.2](PHASE_REPORTS/PHASE_07_2.md) adds the absolute camera timeline and protected previews in the existing workspace. User approval is pending. Stage 7.3 and Phase 8 remain gated.
+
 Stage 6.5.3 integrates the approved footage search workspace on the checkpoint branch. Review the [search integration report](PHASE_REPORTS/PHASE_06_5_3.md) for the acceptance evidence and relevance limits. Stage 6.5.4 and Phase 7 remain gated for review.
 
 Phase 2 extends the existing upload, MediaMTX and recording pipeline. See the [Phase 2 report](PHASE_REPORTS/PHASE_02.md) for the release gate and [operations guide](../JARVISTRACE_FRONTEND_AND_OPERATIONS.md) for startup. The [project audit](../PROJECT_AUDIT.md) describes the original baseline. Crop relevance remains tracked separately in the [evaluation notes](../evaluation/FRESH_SOURCE_CROP_ROLLOUT_2026-11-25.md).
@@ -36,4 +38,4 @@ Administration and settings integration passed bounded production verification f
 
 ## Phase 7.1
 
-The user approved Stage 6.5.5 and Phase 6 is closed at 80ebb87. Stage 7.1 verified recorded versus indexed coverage, seek correlation and source-bound optical evidence. Stage 7.2 remains paused. See the [report](PHASE_REPORTS/PHASE_07_1.md).
+The user approved Stage 6.5.5 and Phase 6 is closed at 80ebb87. Stage 7.1 verified recorded versus indexed coverage, seek correlation and source-bound optical evidence. The user approved Stage 7.1 at b9c7968. See the [report](PHASE_REPORTS/PHASE_07_1.md).

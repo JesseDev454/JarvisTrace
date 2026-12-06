@@ -1,5 +1,7 @@
 # Phase 2 test results
 
+Stage 7.2 build, PostgreSQL and MediaMTX regression results, browser checks and independently decoded preview evidence are recorded in the [Phase 7.2 report](PHASE_REPORTS/PHASE_07_2.md).
+
 ## Automated checks
 
 - `npm.cmd ci --no-audit --no-fund`, production build and typecheck passed. Vite reports that the on-demand HLS chunk exceeds 500 kB before gzip.

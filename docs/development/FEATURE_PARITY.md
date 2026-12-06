@@ -1,5 +1,7 @@
 # Surveillance workflow coverage
 
+Camera timeline coverage now includes separate recorded, indexed, selected search, verified sample and gap lanes. The same authorized workspace serves verified frame previews and retains explicit same-recording seeking. Verify measured outcomes and exclusions in [Stage 7.2](PHASE_REPORTS/PHASE_07_2.md).
+
 | Workflow | JarvisTrace Phase 2 |
 | --- | --- |
 | Camera commissioning | Stable IDs, source aliases, location and grouping are supported in the migrated workspace. Verified with local simulated cameras. Physical commissioning remains deferred. |

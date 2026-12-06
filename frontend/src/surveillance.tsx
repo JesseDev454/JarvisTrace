@@ -1,3 +1,5 @@
+import { CameraTimeline } from './camera-timeline';
+import type { TimelineWindow } from './timeline-model';
 import { AppearanceHistory, ObservationCoverage, observationSummary, observationTime, OpticalOverlay, useRecordingHistory, type PresentedFrame } from './appearance';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, displayTimestamp, formatTime, recordingLabel, requestJSON } from './api';
@@ -165,14 +167,15 @@ export function CameraDirectory({ catalog, query, setQuery, location, setLocatio
   </main>;
 }
 
-function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, onInvestigation }: {
-  recording: Recording; initialTime?: number; onPosition?: (seconds: number) => void;
+function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, onPosition, getPosition, onInvestigation }: {
+  recording: Recording; recordings: Recording[]; matchWindow?: TimelineWindow; initialTime?: number; onPosition?: (seconds: number) => void;
   getPosition?: () => number | null; onInvestigation: (category: string | null, origin?: DOMRect) => void;
 }) {
   const player = useRef<HTMLVideoElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const framePane = useRef<HTMLDivElement>(null);
   const [analysis, setAnalysis] = useState(false);
+  const [presentedTime, setPresentedTime] = useState<number>();
   const [frame, setFrame] = useState<PresentedFrame>();
   const [region, setRegion] = useState({ width: 0, height: 0 });
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>();
@@ -190,6 +193,7 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
   const history = useRecordingHistory(analysis ? recording.media_id : null, recording.video_id, recording.camera_id);
 
   function hideFrame() {
+    setPresentedTime(undefined);
     framePane.current?.removeAttribute('data-frame-verified');
     setFrame(undefined);
     setRevealedAt(undefined);
@@ -257,15 +261,17 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
         && Math.abs(presented.seconds - video.currentTime) <= .05
         && (target === undefined || Math.abs(presented.seconds - target) <= .05)
         && (exact === undefined || Math.abs(presented.seconds - exact) <= .001);
-      if (analysis && aligned && dimensionsMatch && target !== undefined && video.seeking) pendingFrame.current = presented;
+      if (aligned && dimensionsMatch && target !== undefined && video.seeking) pendingFrame.current = presented;
       if (!video.seeking && aligned && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        if (dimensionsMatch) setPresentedTime(presented.seconds);
+        else setPresentedTime(undefined);
         if (analysis && dimensionsMatch) acceptFrame(presented);
         pendingSeek.current = undefined;
         requiredPresentation.current = undefined;
         pendingFrame.current = undefined;
         setTime(presented.seconds);
         setSeekPosition(undefined);
-      } else if (!video.seeking && analysis && (!aligned || !dimensionsMatch)) {
+      } else if (!video.seeking && (!aligned || !dimensionsMatch)) {
         hideFrame();
       }
       callback = video.requestVideoFrameCallback(present);
@@ -327,6 +333,11 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
 
   const detections = frame ? history.frames.get(Math.round(frame.seconds * 1000)) ?? [] : [];
   const track = history.report && trackId ? history.report.histories[trackId] : undefined;
+  const timelineObservations = useMemo(() => track
+    ? track.trajectory.flatMap(sample => {
+      const verified = history.samples.get(sample.seconds);
+      return verified === undefined ? [] : [verified];
+    }) : [...new Set(history.samples.values())], [track, history.samples]);
   const summary = useMemo(() => historyOpen && track ? observationSummary(track, history.report?.sample_fps) : undefined,
     [historyOpen, track, history.report?.sample_fps]);
 
@@ -396,11 +407,14 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
             const target = pendingSeek.current;
             const exact = requiredPresentation.current;
             pendingFrame.current = undefined;
-            const accepted = analysis && pending && target !== undefined
+            const accepted = pending && target !== undefined
               && Math.abs(target - video.currentTime) <= .001
               && Math.abs(pending.seconds - video.currentTime) <= .05
               && (exact === undefined || Math.abs(pending.seconds - exact) <= .001);
-            if (accepted) acceptFrame(pending);
+            if (accepted) {
+              if (analysis) acceptFrame(pending);
+              setPresentedTime(pending.seconds);
+            }
             if (accepted || !video.paused) {
               pendingSeek.current = undefined;
               requiredPresentation.current = undefined;
@@ -457,6 +471,8 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
       {summary && <ObservationCoverage summary={summary} duration={duration} time={frame?.seconds ?? time} />}
       <p>{start && end ? `${start} – ${end} (display time)` : 'Capture time unavailable'} · Playback times are relative to this recording.</p>
     </section>
+    <CameraTimeline active={recording} recordings={recordings} match={matchWindow}
+      observations={timelineObservations} presented={presentedTime} seek={seconds => seek(seconds)} />
     {analysis && <div className="jt-optical-status" role="status">
       {history.error || (!history.report ? 'Loading recorded observations…'
         : !history.frames.size ? 'No tracked object observations are stored for this recording.'
@@ -484,7 +500,7 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
 export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn, onLibraryReturn, initialMode = 'recorded', onPosition, getPosition }: {
   id: string; catalog: Catalog; onSearch: (cameraId: string) => void; origin?: DOMRect;
   initialMode?: 'recorded' | 'live'; onLibraryReturn?: () => void;
-  match?: { videoId: string; seconds: number }; onReturn?: () => void; onPosition?: (seconds: number) => void; getPosition?: () => number | null;
+  match?: { videoId: string; seconds: number; start?: number; end?: number }; onReturn?: () => void; onPosition?: (seconds: number) => void; getPosition?: () => number | null;
 }) {
   const { cameras, recordings, loading, cameraError, recordingError, refresh } = catalog;
   const camera = cameras.find(row => row.camera_id === id);
@@ -549,7 +565,9 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
       {!focused && <div className="jt-view-heading"><div><h2>Recorded footage</h2>{recording && <p>{recordingLabel(recording)} · display time when known</p>}</div></div>}
       {recordingError && <Feedback kind="error">{recordingError}</Feedback>}
       {recording?.filename && !focused && <details className="evidence-details"><summary>Recording details</summary><p>{recording.filename}</p></details>}
-      {recording && playable(recording) ? <RecordingPlayer key={recordingKey} recording={recording} onInvestigation={changeInvestigation} initialTime={match?.videoId === recording.video_id ? match.seconds : 0}
+      {recording && playable(recording) ? <RecordingPlayer key={recordingKey} recording={recording} recordings={options}
+          matchWindow={match && match.start !== undefined && match.end !== undefined ? { videoId: match.videoId, start: match.start, end: match.end } : undefined}
+          onInvestigation={changeInvestigation} initialTime={match?.videoId === recording.video_id ? match.seconds : 0}
           onPosition={match?.videoId === recording.video_id ? onPosition : undefined}
           getPosition={match?.videoId === recording.video_id ? getPosition : undefined} />
         : !recordingError && <Feedback kind="empty" title={recording || match ? 'Recording unavailable' : 'No recorded footage'}>

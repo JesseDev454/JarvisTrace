@@ -1,0 +1,80 @@
+{
+  "screen": "Existing camera workspace / recorded footage",
+  "references": [
+    "Approved JarvisTrace appearance workspace",
+    "Temporal Intelligence prototype"
+  ],
+  "sizes": [
+    [
+      1920,
+      1080
+    ],
+    [
+      1440,
+      900
+    ],
+    [
+      1280,
+      720
+    ],
+    [
+      768,
+      1024
+    ],
+    [
+      390,
+      844
+    ]
+  ],
+  "structure": {
+    "parent": "RecordingPlayer",
+    "precededBy": "Original footage and recording-local seek control",
+    "timeline": {
+      "heading": [
+        "Camera timeline",
+        "UTC",
+        "Presented time"
+      ],
+      "toolbar": [
+        "Pan earlier",
+        "Pan later",
+        "Zoom in",
+        "Zoom out",
+        "Reset view"
+      ],
+      "axis": "Absolute UTC at both bounds and interpolated ticks",
+      "rows": [
+        "Playable recording intervals",
+        "Indexed intervals",
+        "Selected retrieval window",
+        "Verified presentation samples",
+        "Known gaps and unknown coverage"
+      ],
+      "cursor": [
+        "Solid verified playhead",
+        "Dashed browse cursor"
+      ],
+      "preview": "Protected recording-local JPEG captioned with decoded presentation time"
+    }
+  },
+  "geometry": {
+    "chartRowsPx": 21,
+    "chartRowGapPx": 1,
+    "chartLabelDesktopPx": 112,
+    "chartLabelMobilePx": 78,
+    "chartGapPx": 7,
+    "previewMaxWidthPx": 160,
+    "minButtonTargetPx": 44,
+    "mobileBreakpointPx": 600
+  },
+  "behavior": {
+    "keyboard": "Arrows and Shift+Arrow browse. Home and End reach visible bounds. Page Up and Page Down pan. Enter and Space seek within the open recording. Escape clears the preview.",
+    "pointer": "A short dwell requests one verified nearby frame. Click or tap selects a time without leaving the open recording.",
+    "motion": "Uses existing Balanced workspace motion. The evidence frame is never animated. Timeline positioning updates directly. Reduced-motion preferences are inherited."
+  },
+  "differences": [
+    "The shared app and appearance sidebar remain in place. The concept used a dedicated Temporal Intelligence workspace.",
+    "The preview is shown on demand below the five lanes. The concept placed preview images alongside the time surface.",
+    "The relative seek control stays available when absolute capture or presentation time is unknown."
+  ]
+}

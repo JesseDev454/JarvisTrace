@@ -1,5 +1,7 @@
 # Known Phase 2 limitations
 
+Stage 7.2 uses a recording-local preview cache with bounded entries and one decoder per API process. Cold recordings still need one digest-bound source copy. Native callback support is required for the presented-time cursor. Playback across clip boundaries and sustained long-GOP or multi-user verification remain open. See [Stage 7.2](PHASE_REPORTS/PHASE_07_2.md).
+
 - Managed originals have operator-run expiry. Automated scheduling, persisted evidence holds and expiry of index derivatives remain open.
 - Control and media listeners trust the local workstation. Hardware-camera commissioning and automatic recovery of closed files after all hook retries fail remain unverified.
 - A configuration change in the app does not stop an independently running publisher or MediaMTX upstream. Operators manage the transport separately.

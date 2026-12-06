@@ -37,6 +37,7 @@ from src.camera_infrastructure import camera_health, media_paths, open_live_asse
 from src.stage11 import search
 from src.stage12_ingest import (MAX_UPLOAD_BYTES, parse_browser_datetime, segment_ids,
     segment_start_from_record_path, sha256_file, store_upload)
+from src.timeline_preview import PREVIEW_STEP_MS, PreviewBusy, TimelinePreviewCache
 from src.stage12_workspace import (PostgresWorkspaceStore, new_session_token,
     normalize_email, session_token_hash)
 
@@ -428,7 +429,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='no-referrer'
         response.headers['Cache-Control']='no-store'
-        response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+        response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
         return response
 
     @app.exception_handler(RequestValidationError)
@@ -952,6 +953,38 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                                      background=BackgroundTask(snapshot.close))
         except BaseException:
             snapshot.close(); raise
+
+    timeline_previews = TimelinePreviewCache()
+
+    @app.get('/media/{media_id}/timeline-preview')
+    def timeline_preview(media_id:str,at_ms:int,request:Request):
+        user=current_user(request)
+        refresh_catalog()
+        item=catalog.items.get(media_id)
+        if item is None:
+            raise HTTPException(404,'Recording preview unavailable')
+        media_scope(user,item)
+        if not 0 <= at_ms < item['duration_seconds'] * 1000:
+            raise HTTPException(422,'Preview time is outside the recording')
+        if not catalog.file_present(item):
+            raise HTTPException(404,'Recording preview unavailable')
+        bucket=at_ms // PREVIEW_STEP_MS * PREVIEW_STEP_MS
+        try:
+            preview=timeline_previews.preview(item,catalog.roots,bucket)
+        except PreviewBusy:
+            raise HTTPException(503,'Preview generation is busy') from None
+        except (OSError,PresentationTimingError):
+            raise HTTPException(404,'Preview timing could not be verified') from None
+        # A request may have waited for a cold decode. Recheck permissions and
+        # source availability before sending even a cached image.
+        media_scope(current_user(request),item)
+        if catalog.items.get(media_id) is not item or not catalog.file_present(item):
+            raise HTTPException(404,'Recording preview unavailable')
+        return Response(preview.jpeg, media_type='image/jpeg', headers={
+            'Cache-Control':'private, no-store',
+            'X-Presentation-Seconds':f'{preview.presentation_seconds:.6f}',
+            'X-Preview-Cache':'hit' if preview.cached else 'miss',
+        })
 
     @app.get('/media/{media_id}/poster')
     def recording_poster(media_id:str,request:Request):

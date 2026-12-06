@@ -668,7 +668,8 @@ function App() {
     {screen === 'camera' && <CameraWorkspace key={cameraRouteId} id={cameraRouteId} catalog={surveillance}
       initialMode={cameraParams.get('view') === 'live' ? 'live' : 'recorded'}
       match={recordingFromLibrary ? { videoId: recordingFromLibrary, seconds: 0 }
-        : savedSearch?.candidate.camera_id === cameraRouteId ? { videoId: savedSearch.candidate.video_id, seconds: savedSearch.position } : undefined}
+        : savedSearch?.candidate.camera_id === cameraRouteId ? { videoId: savedSearch.candidate.video_id, seconds: savedSearch.position,
+          start: savedSearch.candidate.start_seconds, end: savedSearch.candidate.end_seconds } : undefined}
       onLibraryReturn={recordingFromLibrary ? () => openScreen('recordings') : undefined}
       onReturn={savedSearch ? () => {
         setSavedSearch(current => current ? { ...current, position: cameraPosition.current ?? current.position } : null);

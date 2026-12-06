@@ -1,4 +1,6 @@
+import base64
 import hashlib
+import shutil
 from pathlib import Path
 from unittest.mock import patch
 import tempfile
@@ -62,6 +64,42 @@ class PlaybackTests(unittest.TestCase):
                           base_url='http://127.0.0.1',client=('127.0.0.1',1234))
         client.cookies.set('jarvistrace_session','test-session')
         return client
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'Requires local FFmpeg for decoded timeline previews')
+    def test_timeline_preview_binds_timestamps_and_rechecks_warm_cache_access(self):
+        from src.timeline_preview import _render
+
+        encoded = (Path(__file__).parents[1] / 'frontend/tests/fixtures/tiny.mp4.b64').read_text()
+        source = base64.b64decode(encoded)
+        self.video.write_bytes(source)
+        row = dict(self.row, source_sha256=hashlib.sha256(source).hexdigest(), duration_seconds=1)
+        catalog = PlaybackCatalog([row], [self.root])
+        store = MemoryWorkspaceStore(catalog)
+        store.user['role'] = 'investigator'
+        media_id = next(iter(catalog.items))
+        path = f'/media/{media_id}/timeline-preview'
+        with TestClient(create_app(catalog=catalog, store=store), base_url='http://127.0.0.1',
+                        client=('127.0.0.1', 1234)) as client, patch('src.timeline_preview._render', wraps=_render) as render:
+            self.assertEqual(client.get(path, params={'at_ms': 0}).status_code, 401)
+            client.cookies.set('jarvistrace_session', 'test-session')
+            invalid = client.get(path, params={'at_ms': 1000})
+            self.assertEqual(invalid.status_code, 422)
+            first = client.get(path, params={'at_ms': 0})
+            self.assertEqual(first.status_code, 200, first.text if first.status_code != 200 else '')
+            self.assertEqual(first.headers['X-Preview-Cache'], 'miss')
+            self.assertEqual(first.headers['Content-Type'], 'image/jpeg')
+            self.assertEqual(float(first.headers['X-Presentation-Seconds']), 0)
+            self.assertIn('no-store', first.headers['Cache-Control'])
+            again = client.get(path, params={'at_ms': 499})
+            self.assertEqual(again.headers['X-Preview-Cache'], 'hit')
+            self.assertEqual(first.content, again.content)
+            self.assertEqual(render.call_count, 1)
+            store.user['cameras'] = []
+            self.assertEqual(client.get(path, params={'at_ms': 0}).status_code, 403)
+            store.user['cameras'] = ['CAM']
+            self.video.write_bytes(b'changed')
+            self.assertEqual(client.get(path, params={'at_ms': 0}).status_code, 404)
+            self.assertEqual(render.call_count, 1)
 
     def test_search_filters_mode_and_private_paths(self):
         r=self.client.post('/api/search',json={'query':' bag ','mode':'visual',

@@ -50,4 +50,4 @@ Pytest used GROUP8_TEST_POSTGRES=1, the installed binary via GROUP8_TEST_MEDIAMT
 - tests/test_playback_timing.py and frontend/tests/e2e/app.spec.ts exercise decoded CFR and VFR timing, gap and clip bounds, and browser verification regressions.
 - The Phase 7 plan, temporal model, Phase 6 approval record, report and continuity documents describe the verified state.
 
-Open work includes complex edit-list and physical device coverage, on-demand source hashing, temporary copies, and decode-prefix cost on long recordings. Measurements cover the tested local recordings. Approval of Stage 7.1 is the next decision.
+Open work includes complex edit-list and physical device coverage, on-demand source hashing, temporary copies, and decode-prefix cost on long recordings. Measurements cover the tested local recordings. The user approved Stage 7.1 at checkpoint `b9c7968` on 6 December 2026. Stage 7.1 is closed. See [Stage 7.2](PHASE_07_2.md) for the advanced timeline review.

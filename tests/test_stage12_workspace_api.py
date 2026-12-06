@@ -149,6 +149,19 @@ class WorkspaceApiTests(unittest.TestCase):
             self.assertEqual(asset.status_code,200)
             upstream.assert_called_once_with('CAM-A','video1_seg0.mp4',UUID(session))
 
+    def test_admin_validation_never_echoes_submitted_credentials(self):
+        private = 'rtsp://camera:private@example.invalid/' + 'a' * 120
+        body = dict(camera_id='A', name='Entrance', source_type='rtsp', mtx_path=private)
+        self.assertEqual(self.client.post('/api/cameras',json=body).status_code,401)
+        self.client.post('/api/setup/admin',json={'display_name':'Admin','email':'admin@example.test','password':'very secure test password'})
+        response = self.client.post('/api/cameras',json=body)
+        self.assertEqual(response.status_code,422)
+        self.assertNotIn(private,response.text)
+        response = self.client.post('/api/users',json={'display_name':'User','email':'user@example.test','password':'private'})
+        self.assertEqual(response.status_code,422)
+        self.assertNotIn('"input"',response.text)
+        self.assertNotIn('private',response.text)
+
     def test_verified_upload_is_saved_under_managed_root_and_queued(self):
         self.client.post('/api/setup/admin',json={'display_name':'Admin','email':'admin@example.test','password':'very secure test password'})
         self.client.post('/api/cameras',json={'camera_id':'CAM-UP','name':'Upload test','source_type':'upload'})

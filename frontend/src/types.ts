@@ -17,6 +17,7 @@ export interface Recording {
   playback_url: string | null;
   playback_status?: string;
   indexed?: boolean;
+  storage_bytes?: number | null;
   source_type?: 'upload' | 'simulation' | 'camera' | string;
   status?: 'ready' | 'queued' | 'processing' | 'failed' | string;
   capture_start?: string | null;
@@ -81,6 +82,7 @@ export interface Job {
   duration_seconds: number;
   status: 'queued' | 'processing' | 'ready' | 'failed' | string;
   failure_reason?: string | null;
+  updated_at?: string | null;
 }
 
 export interface EvaluationSummary {

@@ -1,3 +1,5 @@
+export const SESSION_EXPIRED = 'jt-session-expired';
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
@@ -14,6 +16,7 @@ export async function requestJSON<T>(path: string, init: RequestInit = {}): Prom
   const response = await fetch(path, { credentials: 'same-origin', ...init, headers });
   const payload = await response.json().catch(() => null) as { detail?: unknown } | null;
   if (!response.ok) {
+    if (response.status === 401 && path !== '/api/login') window.dispatchEvent(new Event(SESSION_EXPIRED));
     const detail = typeof payload?.detail === 'string' ? payload.detail : 'The request could not be completed.';
     throw new ApiError(detail, response.status);
   }
@@ -39,22 +42,71 @@ export function parseTime(value: string): number | undefined {
   return parts.length === 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
-export function captureDay(timestamp?: string | null): string {
-  if (!timestamp) return '';
-  const date = new Date(timestamp);
-  if (!Number.isFinite(date.getTime())) return '';
-  return [
-    String(date.getFullYear()).padStart(4, '0'),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('-');
+export const displayZones = [
+  ['', 'Device time'], ['Africa/Lagos', 'West Africa Time (Lagos)'], ['UTC', 'Coordinated Universal Time'],
+  ['Europe/London', 'London'], ['America/New_York', 'New York'], ['Asia/Dubai', 'Dubai'],
+];
+const zoneKey = 'jarvistrace-display-zone';
+function readZone() {
+  try {
+    const value = window.localStorage.getItem(zoneKey) ?? '';
+    return displayZones.some(([zone]) => zone === value) ? value : '';
+  } catch { return ''; }
+}
+let currentZone = readZone();
+let dayFormat: Intl.DateTimeFormat;
+let captureFormat: Intl.DateTimeFormat;
+function formatters(zone: string) {
+  const timeZone = zone || undefined;
+  dayFormat = new Intl.DateTimeFormat('en-GB', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone });
+  captureFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium', timeZone });
+}
+formatters(currentZone);
+export const displayZone = () => currentZone;
+export function setDisplayZone(value: string) {
+  currentZone = value;
+  formatters(value);
+  try { window.localStorage.setItem(zoneKey, value); return true; }
+  catch { return false; }
 }
 
-const captureFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
+export function captureDay(timestamp?: string | null): string {
+  if (!timestamp || !Number.isFinite(Date.parse(timestamp))) return '';
+  const parts = dayFormat.formatToParts(new Date(timestamp));
+  const part = (key: string) => parts.find(item => item.type === key)?.value ?? '';
+  return [part('year'), part('month'), part('day')].join('-');
+}
+
+export function displayTimestamp(timestamp?: string | null): string | undefined {
+  return timestamp && Number.isFinite(Date.parse(timestamp)) ? captureFormat.format(new Date(timestamp)) : undefined;
+}
 
 export function recordingLabel(recording: { capture_start?: string | null; duration_seconds: number }): string {
-  const capture = recording.capture_start && captureDay(recording.capture_start)
-    ? captureFormat.format(new Date(recording.capture_start))
-    : 'Capture time unknown';
-  return `${capture} · ${formatTime(recording.duration_seconds)}`;
+  return (displayTimestamp(recording.capture_start) ?? 'Capture time unknown') + ' · ' + formatTime(recording.duration_seconds);
+}
+
+export function uploadRecording(body: FormData, progress: (percent: number | null) => void, signal: AbortSignal) {
+  return new Promise<{ job_id: string; video_id: string }>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    if (signal.aborted) { reject(signal.reason); return; }
+    request.open('POST', '/api/recordings/upload');
+    request.setRequestHeader('Accept', 'application/json');
+    request.responseType = 'json';
+    request.upload.onprogress = event => progress(event.lengthComputable ? Math.floor(event.loaded / event.total * 100) : null);
+    request.upload.onload = () => progress(100);
+    request.onload = () => {
+      if (request.status === 202 && typeof request.response?.job_id === 'string') resolve(request.response);
+      else {
+        if (request.status === 401) window.dispatchEvent(new Event(SESSION_EXPIRED));
+        const detail = request.response?.detail;
+        reject(new ApiError(typeof detail === 'string' ? detail : 'The server did not accept the recording.', request.status));
+      }
+    };
+    request.onerror = () => reject(new Error('Upload connection failed'));
+    request.onabort = () => reject(signal.reason);
+    request.onloadend = () => signal.removeEventListener('abort', abort);
+    signal.addEventListener('abort', abort, { once: true });
+    request.send(body);
+  });
 }

@@ -35,3 +35,7 @@ Recorded optical overlays use a presented-frame callback and a matching stored d
 
 ## Stage 6.5.4.1
 The investigation view preserves the playback element and reveals an object-focused history, recording-local coverage, protected representative image, and paginated sample navigation. Coverage marks recorded evidence and gaps without inferring continuous visibility. Approval of the visual integration is pending.
+
+## Stage 6.5.5
+
+Production now provides camera configuration, scoped recording filters and playback, measured upload progress, processing status, account creation and device-local time zone. Stream credentials, recorder controls, account mutations and continuous processing remain outside the web interface.

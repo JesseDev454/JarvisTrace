@@ -19,7 +19,8 @@ from typing import Literal
 from urllib.error import HTTPError
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -253,9 +254,17 @@ class PlaybackCatalog:
             return False
         return (stat.st_size,stat.st_mtime_ns)==item['file_signature']
 
+    @staticmethod
+    def _available_size(path):
+        try:
+            return path.stat().st_size
+        except OSError:
+            return None
+
     def recordings(self):
         return [dict(media_id=k,video_id=v['video_id'],camera_id=v['camera_id'],
-                     duration_seconds=v['duration_seconds'],playback_url='/media/'+k)
+                     duration_seconds=v['duration_seconds'],playback_url='/media/'+k,
+                     storage_bytes=self._available_size(v['path']))
                 for k,v in sorted(self.items.items(),key=lambda item:(item[1]['camera_id'],item[1]['video_id']))
                 if self.file_present(v)]
 
@@ -421,6 +430,12 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
         return response
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request:Request, exc:RequestValidationError):
+        # Pydantic's default response includes the submitted value.
+        errors=[{key:error[key] for key in ('loc','msg','type')} for error in exc.errors()]
+        return JSONResponse({'detail':errors},status_code=422)
+
     def current_user(request):
         raw=request.cookies.get('jarvistrace_session')
         if not raw:
@@ -433,7 +448,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             raise HTTPException(401,'Your session has expired. Sign in again.')
         return user
 
-    def admin_user(request):
+    def admin_user(request:Request):
         user=current_user(request)
         if user['role']!='administrator':
             raise HTTPException(403,'Administrator access is required')
@@ -544,6 +559,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             capture_end=capture+timedelta(seconds=duration) if capture else None
             output.append(dict(media_id=item['media_id'] if item else None,video_id=video_id,
                 camera_id=row['camera_id'],filename=row.get('filename') or video_id,duration_seconds=duration,
+                storage_bytes=item.get('storage_bytes') if item else None,
                 playback_url=item['playback_url'] if item else None,playback_status='available' if item else 'unavailable',
                 source_type=row.get('source_type') or 'indexed',status=status,
                 indexed=bool(row.get('indexed',status=='ready')),
@@ -654,18 +670,16 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         paths=media_paths() if any(row.get('mtx_path') for row in rows) else None
         return dict(cameras=[camera_health(row,paths) for row in rows])
 
-    @app.post('/api/cameras',status_code=201)
-    def create_camera(body:CameraCreateRequest,request:Request):
-        admin_user(request)
+    @app.post('/api/cameras',status_code=201,dependencies=[Depends(admin_user)])
+    def create_camera(body:CameraCreateRequest):
         try: camera=store.create_camera(body.camera_id,body.name,body.source_type,body.mtx_path,
                                         **body.model_dump(include={'location','camera_group'},exclude_unset=True))
         except ValueError as exc: raise HTTPException(422,str(exc)) from None
         except Exception: raise HTTPException(409,'Camera ID already exists or could not be saved') from None
         return dict(camera=camera_health(camera,media_paths() if camera.get('mtx_path') else None))
 
-    @app.patch('/api/cameras/{camera_id}')
-    def update_camera(camera_id:str,body:CameraUpdateRequest,request:Request):
-        admin_user(request)
+    @app.patch('/api/cameras/{camera_id}',dependencies=[Depends(admin_user)])
+    def update_camera(camera_id:str,body:CameraUpdateRequest):
         changes=body.model_dump(exclude_unset=True)
         if any(key in changes and changes[key] is None for key in ('name','enabled')):
             raise HTTPException(422,'Camera name and enabled must have values')
@@ -710,9 +724,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         try: return dict(users=store.list_users())
         except Exception: raise HTTPException(503,'User list unavailable. Check the local database.') from None
 
-    @app.post('/api/users',status_code=201)
-    def create_user(body:UserCreateRequest,request:Request):
-        admin_user(request)
+    @app.post('/api/users',status_code=201,dependencies=[Depends(admin_user)])
+    def create_user(body:UserCreateRequest):
         try: user=store.create_user(body.display_name,body.email,body.password,body.role,body.cameras)
         except ValueError as exc: raise HTTPException(422,str(exc)) from None
         except Exception: raise HTTPException(409,'Email already exists or the user could not be saved') from None

@@ -1,6 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 
 const paths = {
+  upload: <><path d="M12 16V3m-4 4 4-4 4 4M4 14v6h16v-6" /></>,
   search: <><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4.5 4.5" /></>,
   camera: <><path d="M3 6h12v12H3zM15 10l6-4v12l-6-4" /></>,
   clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,

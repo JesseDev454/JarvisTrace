@@ -36,3 +36,7 @@ Overlay alignment requires both a browser-presented frame and stored detection e
 
 ## Stage 6.5.4.1
 Phase 7 should address exact representative crop verification for variable-frame-rate recordings. Phase 8 should measure source hashing, temporary recording copies, repeat crop generation and large history responses under sustained load. The current 12-sample pages bound visible controls; the full recording-local response still loads into memory. Physical mobile verification remains outstanding.
+
+## Stage 6.5.5
+
+Administration has no web API for camera removal, account editing or deleting, recording retention, playback quality or starting offline detection. Short-GOP H.264 loopback playback passed, and one stream-copy segment failed the CFR guard. Physical CCTV and sustained concurrent workloads remain unverified.

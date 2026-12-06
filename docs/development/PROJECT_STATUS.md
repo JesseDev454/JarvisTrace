@@ -29,3 +29,7 @@ Production search, recorded optical analysis and recording-local appearance hist
 
 ## Stage 6.5.4.1
 Focused appearance history has been implemented and verified on the production bundle. At 1440 × 900, footage starts at y=217 against the earlier y=390 and reference y≈223. Visual approval is pending. Stage 6.5.5 and Phase 7 remain paused. See the [refinement report](PHASE_REPORTS/PHASE_06_5_4_1.md).
+
+## Stage 6.5.5
+
+Administration and settings integration passed bounded production verification for camera administration, assigned accounts, upload, MediaMTX, offline indexing and protected investigation. Visual approval is pending. Phase 7 remains paused. See the [stage report](PHASE_REPORTS/PHASE_06_5_5.md).

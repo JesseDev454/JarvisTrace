@@ -1,12 +1,13 @@
 import { cameraLink, CameraDirectory, CameraWorkspace, useSurveillanceCatalog } from './surveillance';
-import { LiveCameraVideo } from './live-video';
 import { useNavigationRail } from './motion';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ApiError, captureDay, formatTime, parseTime, recordingLabel, requestJSON } from './api';
+import { ApiError, captureDay, displayZone, SESSION_EXPIRED, setDisplayZone, formatTime, parseTime, recordingLabel, requestJSON } from './api';
 import { AccountMenu, Brand, Feedback, Icon } from './foundation';
+import { AccountPage, AdminHeading, CamerasPage, ImportPage, ProcessingPage, RecordingsPage, SettingsPage, UsersPage, type AdminScreen } from './administration';
+import './administration.css';
 import type { Camera, Candidate, EvaluationSummary, Job, Recording, Role, SearchResponse, User } from './types';
 
-type Screen = 'search' | 'recordings' | 'import' | 'processing' | 'users' | 'cameras' | 'camera' | 'camera-settings' | 'about' | 'evaluation';
+type Screen = AdminScreen | 'search' | 'cameras' | 'camera' | 'about' | 'evaluation';
 type AuthMode = 'loading' | 'login' | 'setup';
 type SearchPhase = 'idle' | 'loading' | 'results' | 'empty' | 'error' | 'restricted';
 type EmptySearchStatus = Exclude<SearchResponse['result_status'], 'matches'> | 'unindexed';
@@ -26,14 +27,8 @@ const emptySearchCopy = {
 
 interface SessionPayload { user: User | null; setup_required?: boolean }
 
-const managementScreens: Screen[] = ['recordings', 'import', 'processing', 'users', 'camera-settings'];
-const managementLinks: Array<{ screen: Screen; label: string }> = [
-  { screen: 'recordings', label: 'Recordings' },
-  { screen: 'import', label: 'Import footage' },
-  { screen: 'processing', label: 'Processing' },
-  { screen: 'users', label: 'Users & access' },
-  { screen: 'camera-settings', label: 'Cameras' },
-];
+const adminOnly: Screen[] = ['import', 'processing', 'users', 'camera-settings'];
+const managementScreens: Screen[] = ['recordings', ...adminOnly, 'settings', 'account'];
 
 function roleLabel(role: Role): string {
   return role === 'administrator' ? 'Administrator' : 'Investigator';
@@ -48,7 +43,7 @@ function initialScreen(): Screen {
 }
 
 function cameraFromHash(): string {
-  const path = window.location.hash.replace(/^#\/?camera\//, '');
+  const path = window.location.hash.replace(/^#\/?camera\//, '').split('?')[0];
   try { return decodeURIComponent(path); }
   catch { return ''; }
 }
@@ -102,12 +97,7 @@ function formatGapDuration(milliseconds: number): string {
   return minutes ? `about ${minutes}m ${remainingSeconds}s` : `about ${seconds}s`;
 }
 
-function StatusDot({ value }: { value: string }) {
-  const state = value.toLowerCase().replaceAll(' ', '-');
-  return <span className={`status-dot status-${state}`} aria-hidden="true" />;
-}
-
-function LoginScreen({ mode, onSignedIn }: { mode: Exclude<AuthMode, 'loading'>; onSignedIn: (user: User) => void }) {
+function LoginScreen({ mode, sessionExpired, onSignedIn }: { mode: Exclude<AuthMode, 'loading'>; sessionExpired: boolean; onSignedIn: (user: User) => void }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -134,22 +124,28 @@ function LoginScreen({ mode, onSignedIn }: { mode: Exclude<AuthMode, 'loading'>;
   }
 
   return (
-    <main className="auth-shell">
-      <section className="auth-card" aria-labelledby="auth-title">
-        <Brand />
-        <p className="eyebrow">LOCAL VIDEO SEARCH</p>
-        <h1 id="auth-title">{setup ? 'Set up your administrator account' : 'Sign in to JarvisTrace'}</h1>
-        <p className="muted">Search recordings that your account is allowed to access.</p>
+    <div className="app-shell">
+      <header className="topbar"><Brand /></header>
+      <main className="page-wrap jt-surveillance jt-admin jt-auth">
+        <AdminHeading name={setup ? 'Set up your administrator account' : 'Sign in to JarvisTrace'} label="Account access" description="Access recordings available to your account." />
+        <div className="jt-admin-split">
+        <section className="jt-admin-panel">
+        {sessionExpired && <p role="status" className="notice">Your session has expired. Sign in again to continue.</p>}
         <form className="stack-form" onSubmit={submit}>
-          {setup && <label>Your name<input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required /></label>}
-          <label>Email address<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
-          <label>Password<input type="password" autoComplete={setup ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} minLength={12} required /></label>
+          {setup && <label>Your name<input name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required /></label>}
+          <label>Email address<input name="email" type="email" autoComplete="username" maxLength={320} value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+          <label>Password<input name="password" type="password" maxLength={256} autoComplete={setup ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} minLength={setup ? 12 : undefined} required /></label>
           {setup && <p className="field-hint">Use at least 12 characters. The administrator can create investigator accounts after setup.</p>}
           {error && <p role="alert" className="notice notice-error">{error}</p>}
           <button className="button button-primary button-wide" disabled={busy} type="submit">{busy ? 'Please wait…' : setup ? 'Create administrator' : 'Sign in'}</button>
         </form>
-      </section>
-    </main>
+        </section>
+        <aside className="jt-admin-side"><h2>{setup ? 'Workspace setup' : 'Need access?'}</h2>
+          <p>{setup ? 'Create the first administrator account to set up cameras and add investigators.' : 'Ask your workspace administrator for an account or help signing in.'}</p>
+        </aside>
+        </div>
+      </main>
+    </div>
   );
 }
 
@@ -167,9 +163,11 @@ function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Scree
         <span ref={rail} className="jt-nav-rail" aria-hidden="true" />
         {link('cameras', 'Cameras', screen === 'cameras' || screen === 'camera', 'camera')}
         {link('search', 'Search footage', screen === 'search', 'search')}
-        {admin && link('recordings', 'Recordings', managementScreens.includes(screen), 'clock', 'Manage recordings')}
+        {admin && link('recordings', 'Recordings', ['recordings', 'import', 'processing'].includes(screen), 'clock', 'Manage recordings')}
       </nav>
       <AccountMenu name={user.display_name} role={roleLabel(user.role)}>
+        {link('account', 'Your account', screen === 'account')}
+        {link('settings', 'Settings', screen === 'settings')}
         {link('about', 'About', screen === 'about' || screen === 'evaluation')}
         <button type="button" onClick={signOut}>Sign out</button>
       </AccountMenu>
@@ -457,127 +455,6 @@ function EvaluationPage({ data, onBack }: { data: EvaluationSummary | null; onBa
   </main>;
 }
 
-function ManagementTabs({ screen, navigate }: { screen: Screen; navigate: (target: Screen) => void }) {
-  return <nav className="management-tabs" aria-label="Recording management">
-    {managementLinks.map(({ screen: target, label }) => <a key={target} href={`#/${target}`} aria-current={screen === target ? 'page' : undefined} onClick={(e) => { e.preventDefault(); navigate(target); }}>{label}</a>)}
-  </nav>;
-}
-
-function RecordingsPage({ recordings, loading, error, navigate }: { recordings: Recording[]; loading: boolean; error: string; navigate: (target: Screen) => void }) {
-  const [playingId, setPlayingId] = useState('');
-  const [playbackError, setPlaybackError] = useState(false);
-  const playing = recordings.find((row) => row.video_id === playingId);
-  return <section className="management-content">
-    <div className="management-heading"><div><p className="eyebrow">FOOTAGE LIBRARY</p><h2>Recordings</h2><p className="muted">Open saved footage and check its indexing status.</p></div><button className="button button-primary" onClick={() => navigate('import')}><span aria-hidden="true">＋</span> Import footage</button></div>
-    {error && <p className="notice notice-error" role="alert">{error}</p>}
-    {playing?.playback_url && <section className="state-panel" aria-label="Recording playback">
-      <h3>{recordingLabel(playing)}</h3>{playing.filename && <details className="evidence-details"><summary>Recording details</summary><p>{playing.filename}</p></details>}
-      <button className="button" onClick={() => setPlayingId('')}>Close recording</button>
-      <video key={playing.video_id} controls width="100%" preload="metadata" src={playing.playback_url} onError={() => setPlaybackError(true)} />
-      {playbackError && <p role="alert" className="notice notice-error">This recording could not be played. Refresh the recording library to check availability.</p>}
-    </section>}
-    {loading ? <div role="status" className="state-panel compact-state">Loading recordings…</div> :
-      recordings.length === 0 ? <div className="state-panel compact-state">
-        <h3>No recordings yet</h3>
-        <p>Import an H.264 MP4 or configure a MediaMTX camera to save footage.</p>
-        <button className="button button-secondary" onClick={() => navigate('import')}>Import footage</button>
-      </div> : <div className="table-scroll">
-        <table className="data-table">
-          <thead><tr>
-            <th scope="col">Recording</th><th scope="col">Camera</th><th scope="col">Indexed coverage</th>
-            <th scope="col">Duration</th><th scope="col">Source</th><th scope="col">Indexing</th><th scope="col">Playback</th>
-          </tr></thead>
-          <tbody>{recordings.map((row) => <tr key={row.video_id}>
-            <td>
-              <strong>{recordingLabel(row)}</strong><small>{row.video_id}</small>{row.filename && <details className="evidence-details"><summary>Recording details</summary><p>{row.filename}</p></details>}
-              {row.capture_start && row.capture_end && <small>
-                {formatUtcTimestamp(Date.parse(row.capture_start))} – {formatUtcTimestamp(Date.parse(row.capture_end))} UTC
-              </small>}
-            </td>
-            <td>{row.camera_id}</td>
-            <td>{row.coverage ? `${formatTime(row.coverage.start_seconds)} – ${formatTime(row.coverage.end_seconds)}` : 'No indexed coverage'}</td>
-            <td>{formatTime(row.duration_seconds)}</td>
-            <td>{row.source_type || 'Indexed recording'}</td>
-            <td><span className="table-status"><StatusDot value={row.status || 'ready'} />{row.status === 'ready' && row.indexed === false ? 'Unindexed' : row.status || 'Ready'}</span></td>
-            <td>{row.playback_url ? <button className="button" onClick={() => {
-              setPlaybackError(false);
-              setPlayingId(row.video_id);
-            }}>Play recording</button> : 'Unavailable'}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>}
-  </section>;
-}
-
-function ImportPage({ cameras, onImported }: { cameras: Camera[]; onImported: (message: string) => void }) {
-  const [file, setFile] = useState<File | null>(null);
-  const [camera, setCamera] = useState('');
-  const [start, setStart] = useState('');
-  const [timezone, setTimezone] = useState('Africa/Lagos');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError(''); setSuccess('');
-    if (!file) { setError('Choose an MP4 video to continue.'); return; }
-    if (!file.name.toLowerCase().endsWith('.mp4') || file.type && file.type !== 'video/mp4') {
-      setError('This file is not an MP4. Convert it to H.264 MP4 with FFmpeg, then choose it again.'); return;
-    }
-    if (file.size > 1024 * 1024 * 1024) { setError('The file is larger than the 1 GB upload limit. Choose a shorter recording.'); return; }
-    const body = new FormData();
-    body.set('file', file); body.set('camera_id', camera); body.set('capture_start_local', start); body.set('capture_timezone', timezone);
-    setBusy(true);
-    try {
-      const result = await requestJSON<{ job_id: string; status: string }>('/api/recordings/upload', { method: 'POST', body });
-      const message = `${file.name} is ${result.status}. It will appear in search after indexing completes.`;
-      setSuccess(message); onImported(message);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Upload did not complete. Try again.');
-    } finally { setBusy(false); }
-  }
-
-  return <section className="management-content import-content">
-    <div className="management-heading"><div><p className="eyebrow">ADD SEARCHABLE FOOTAGE</p><h2>Import footage</h2><p className="muted">Choose a recording and camera. Search is available after processing finishes.</p></div></div>
-    <form className="import-form" onSubmit={submit}>
-      <label className="upload-drop"><span className="upload-icon" aria-hidden="true">↑</span><strong>Choose video file</strong><span>H.264 MP4 · up to 1 GB</span><input aria-label="Choose video file" type="file" accept="video/mp4,.mp4" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setError(''); }} required /></label>
-      {file && <p className="selected-file"><strong>{file.name}</strong><span>{(file.size / (1024 * 1024)).toFixed(1)} MB</span></p>}
-      <div className="form-grid"><label>Camera<select value={camera} onChange={(e) => setCamera(e.target.value)} required><option value="">Select a camera</option>{cameras.map((item) => <option value={item.camera_id} key={item.camera_id}>{item.camera_id} · {item.name}</option>)}</select></label><label>Verified capture start <span className="optional">(optional)</span><input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /><small>Use only when the source time is confirmed. Otherwise leave it blank.</small></label><label>Time zone<select value={timezone} onChange={(e) => setTimezone(e.target.value)}><option>Africa/Lagos</option><option>UTC</option><option>Europe/London</option><option>America/New_York</option><option>Asia/Dubai</option></select></label></div>
-      {error && <p role="alert" className="notice notice-error">{error}</p>}{success && <p role="status" className="notice notice-success">{success}</p>}
-      <div className="form-actions"><button className="button button-primary" disabled={busy || !file || !camera} type="submit">{busy ? 'Uploading…' : 'Import recording'}</button><span>Original footage is kept in local storage.</span></div>
-    </form>
-  </section>;
-}
-
-function ProcessingPage({ jobs, loading, error, onRetry }: { jobs: Job[]; loading: boolean; error: string; onRetry: (job: Job) => void }) {
-  return <section className="management-content">
-    <div className="management-heading"><div><p className="eyebrow">INDEXING QUEUE</p><h2>Processing</h2><p className="muted">A recording becomes searchable after indexing is complete.</p></div></div>
-    {error && <p role="alert" className="notice notice-error">{error}</p>}
-    {loading ? <div role="status" className="state-panel compact-state">Loading processing jobs…</div> : jobs.length === 0 ? <div className="state-panel compact-state"><h3>No recordings in the queue</h3><p>New imports will appear here while they are being prepared.</p></div> : <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Recording</th><th scope="col">Camera</th><th scope="col">Duration</th><th scope="col">Status</th><th scope="col">Failure reason</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead><tbody>{jobs.map((job) => <tr key={job.job_id}><td><strong>{job.filename}</strong></td><td>{job.camera_id}</td><td>{formatTime(job.duration_seconds)}</td><td><span className="table-status"><StatusDot value={job.status} />{job.status[0].toUpperCase() + job.status.slice(1)}</span></td><td>{job.failure_reason || '—'}</td><td>{job.status === 'failed' && <button className="button button-outline button-small" onClick={() => onRetry(job)}>Retry</button>}</td></tr>)}</tbody></table></div>}
-  </section>;
-}
-
-function UsersPage({ users, loading, error, onCreated }: { users: User[]; loading: boolean; error: string; onCreated: (user: User) => void }) {
-  const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState(''); const [email, setEmail] = useState(''); const [password, setPassword] = useState('');
-  const [role, setRole] = useState<Role>('investigator'); const [cameraIds, setCameraIds] = useState(''); const [formError, setFormError] = useState(''); const [busy, setBusy] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setFormError(''); setBusy(true);
-    try {
-      const response = await requestJSON<{ user: User }>('/api/users', { method: 'POST', body: JSON.stringify({ display_name: name, email, password, role, cameras: cameraIds.split(',').map((v) => v.trim()).filter(Boolean) }) });
-      onCreated(response.user); setName(''); setEmail(''); setPassword(''); setCameraIds(''); setShowForm(false);
-    } catch (cause) { setFormError(cause instanceof Error ? cause.message : 'User could not be added.'); }
-    finally { setBusy(false); }
-  }
-  return <section className="management-content">
-    <div className="management-heading"><div><p className="eyebrow">ACCOUNT PERMISSIONS</p><h2>Users & access</h2><p className="muted">Investigators can search and play footage assigned to them. Administrators manage recordings and cameras.</p></div><button className="button button-primary" onClick={() => setShowForm((value) => !value)}>{showForm ? 'Close form' : '＋ Add user'}</button></div>
-    {error && <p className="notice notice-error" role="alert">{error}</p>}
-    {showForm && <form className="inline-form" onSubmit={submit}><h3>Add a user</h3><div className="form-grid"><label>Name<input value={name} onChange={(e) => setName(e.target.value)} required /></label><label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label><label>Temporary password<input type="password" minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} required /><small>At least 12 characters. Share this with the account holder directly.</small></label><label>Role<select value={role} onChange={(e) => setRole(e.target.value as Role)}><option value="investigator">Investigator</option><option value="administrator">Administrator</option></select></label><label>Assigned cameras <span className="optional">(comma separated IDs)</span><input value={cameraIds} onChange={(e) => setCameraIds(e.target.value)} placeholder="G507, G508" /></label></div>{formError && <p className="notice notice-error" role="alert">{formError}</p>}<button className="button button-primary" disabled={busy}>{busy ? 'Adding…' : 'Create account'}</button></form>}
-    {loading ? <div role="status" className="state-panel compact-state">Loading users…</div> : <div className="table-scroll"><table className="data-table"><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Assigned cameras</th></tr></thead><tbody>{users.map((item) => <tr key={item.id}><td><strong>{item.display_name}</strong></td><td>{item.email || '—'}</td><td><span className={`role-pill role-${item.role}`}>{roleLabel(item.role)}</span></td><td>{item.cameras?.length ? item.cameras.join(', ') : 'No cameras assigned'}</td></tr>)}</tbody></table></div>}
-  </section>;
-}
-
 function CropSearchSetting() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
@@ -610,99 +487,9 @@ function CropSearchSetting() {
   </section>;
 }
 
-function CameraPreview({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
-  return <section className="state-panel" aria-label="Live camera preview">
-    <h3>{name}</h3>
-    <button className="button" onClick={onClose}>Close preview</button>
-    <div className="jt-live-stage"><LiveCameraVideo key={url} url={url} name={name} /></div>
-  </section>;
-}
-
-function CamerasPage({ cameras, loading, error, onCreated }: { cameras: Camera[]; loading: boolean; error: string; onCreated: (camera: Camera) => void }) {
-  const [showForm, setShowForm] = useState(false); const [cameraId, setCameraId] = useState(''); const [name, setName] = useState(''); const [busy, setBusy] = useState(false); const [formError, setFormError] = useState('');
-  const [editId, setEditId] = useState('');
-  const [location, setLocation] = useState('');
-  const [group, setGroup] = useState('');
-  const [source, setSource] = useState('mediamtx');
-  const [alias, setAlias] = useState('');
-  const [enabled, setEnabled] = useState(true);
-  const [previewId, setPreviewId] = useState('');
-  const preview = cameras.find((camera) => camera.camera_id === previewId);
-
-  function openForm(camera?: Camera) {
-    setEditId(camera?.camera_id ?? '');
-    setCameraId(camera?.camera_id ?? '');
-    setName(camera?.name ?? '');
-    setLocation(camera?.location ?? '');
-    setGroup(camera?.camera_group ?? '');
-    setSource(camera?.source_type ?? 'mediamtx');
-    setAlias(camera?.mtx_path ?? '');
-    setEnabled(camera?.enabled ?? true);
-    setFormError('');
-    setShowForm(true);
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setFormError('');
-    const metadata = { name: name.trim(), location: location.trim() || null, camera_group: group.trim() || null };
-    const body = editId ? { ...metadata, enabled } : {
-      ...metadata, camera_id: cameraId.trim(), source_type: source, mtx_path: source === 'upload' ? null : alias.trim() || null,
-    };
-    try {
-      const response = await requestJSON<{ camera: Camera }>(editId ? '/api/cameras/' + encodeURIComponent(editId) : '/api/cameras', {
-        method: editId ? 'PATCH' : 'POST', body: JSON.stringify(body),
-      });
-      onCreated(response.camera);
-      setShowForm(false);
-    }
-    catch (cause) { setFormError(cause instanceof Error ? cause.message : 'Camera could not be saved.'); }
-    finally { setBusy(false); }
-  }
-  return <section className="management-content">
-    <div className="management-heading"><div><p className="eyebrow">VIDEO SOURCES</p><h2>Cameras</h2><p className="muted">Connection status and searchable coverage are shown separately.</p></div><button className="button button-primary" onClick={() => showForm ? setShowForm(false) : openForm()}>{showForm ? 'Close form' : '＋ Add camera'}</button></div>
-    <p className="info-strip"><span className="info-mark" aria-hidden="true">i</span> Camera stream addresses and passwords are configured in MediaMTX and stay out of browser responses.</p>
-    {error && <p role="alert" className="notice notice-error">{error}</p>}
-    {preview?.live_url && <CameraPreview key={preview.live_url} url={preview.live_url} name={preview.name} onClose={() => setPreviewId('')} />}
-    {showForm && <form className="inline-form compact-form" onSubmit={submit}>
-      <h3>{editId ? 'Edit camera' : 'Add a camera record'}</h3>
-      <div className="form-grid">
-        <label>Camera ID<input value={cameraId} onChange={(e) => setCameraId(e.target.value)} required maxLength={80} disabled={!!editId} /></label>
-        <label>Display name<input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} /></label>
-        <label>Location<input value={location} onChange={(e) => setLocation(e.target.value)} maxLength={120} /></label>
-        <label>Camera group<input value={group} onChange={(e) => setGroup(e.target.value)} maxLength={120} /></label>
-        <label>Source<select value={source} onChange={(e) => setSource(e.target.value)} disabled={!!editId}><option value="mediamtx">Simulated stream</option><option value="rtsp">Authorized RTSP</option><option value="upload">Uploads only</option></select></label>
-        {source !== 'upload' && <label>MediaMTX path<input value={alias} onChange={(e) => setAlias(e.target.value)} maxLength={120} placeholder={cameraId} disabled={!!editId} /></label>}
-        {editId && <label>Availability<select value={enabled ? 'enabled' : 'disabled'} onChange={(e) => setEnabled(e.target.value === 'enabled')}><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select></label>}
-      </div>
-      {formError && <p role="alert" className="notice notice-error">{formError}</p>}
-      <button className="button button-primary" disabled={busy}>{busy ? 'Saving…' : editId ? 'Save camera' : 'Add camera'}</button>
-    </form>}
-    {loading ? <div role="status" className="state-panel compact-state">Loading cameras…</div> :
-      cameras.length === 0 ? <div className="state-panel compact-state">
-        <h3>No camera sources yet</h3><p>Add a camera record, then configure its stream in MediaMTX.</p>
-      </div> : <div className="table-scroll">
-        <table className="data-table">
-          <thead><tr>
-            <th scope="col">Camera</th><th scope="col">Source</th><th scope="col">Connection</th>
-            <th scope="col">Searchable through</th><th scope="col">Actions</th>
-          </tr></thead>
-          <tbody>{cameras.map((camera) => <tr key={camera.camera_id}>
-            <td><strong>{camera.name}</strong><small>{[camera.camera_id, camera.location, camera.camera_group].filter(Boolean).join(' · ')}</small></td>
-            <td>{camera.source_type}</td>
-            <td><span className="table-status"><StatusDot value={camera.connection_status} />{camera.connection_status}</span></td>
-            <td>{camera.searchable_until || 'No indexed footage yet'}</td>
-            <td>
-              <button className="button" onClick={() => openForm(camera)} aria-label={`Edit ${camera.name}`}>Edit</button>
-              {camera.live_url && <button className="button" onClick={() => setPreviewId(camera.camera_id)}>View live</button>}
-            </td>
-          </tr>)}</tbody>
-        </table>
-      </div>}
-    <p className="fine-print">A connected stream does not mean its latest segment has finished indexing.</p>
-  </section>;
-}
-
 function App() {
+  const [zone, setZone] = useState(displayZone);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('loading');
   const [user, setUser] = useState<User | null>(null);
   const [screen, setScreen] = useState<Screen>(initialScreen);
@@ -777,7 +564,7 @@ function App() {
   useEffect(() => {
     if (user?.role !== 'administrator' || screen !== 'processing') return;
     let active = true;
-    const refresh = () => requestJSON<{ jobs: Job[] }>('/api/jobs').then((payload) => { if (active) setJobs(payload.jobs); }).catch((cause) => { if (active) setListError(cause instanceof Error ? cause.message : 'Processing queue is unavailable.'); });
+    const refresh = () => requestJSON<{ jobs: Job[] }>('/api/jobs').then((payload) => { if (active) { setJobs(payload.jobs); setListError(''); } }).catch((cause) => { if (active) setListError(cause instanceof Error ? cause.message : 'Processing queue is unavailable.'); });
     setListLoading(true); void refresh().finally(() => { if (active) setListLoading(false); });
     const timer = window.setInterval(() => { void refresh(); }, 5000);
     return () => { active = false; window.clearInterval(timer); };
@@ -842,22 +629,36 @@ function App() {
     }
   }
 
-  function clearSearch() {
+  const clearSearch = useCallback(() => {
     requestId.current?.abort(); setQuery(''); setCamera(''); setVideoId(''); setStartText(''); setEndText('');
     setFromDay(''); setToDay(''); setProfile(''); setSavedSearch(null);
     setFormError(''); setPhase('idle'); setResults([]); setSelected(null); setEmptyResultStatus('no_candidates'); setSearchBusy(false); setPlayerError(false);
-  }
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    function expire() {
+      setUser(null); setAuthMode('login'); setSessionExpired(true);
+      setRecordings([]); setCameras([]); setJobs([]); setUsers([]); setImportMessage('');
+      clearSearch();
+    }
+    window.addEventListener(SESSION_EXPIRED, expire);
+    return () => window.removeEventListener(SESSION_EXPIRED, expire);
+  }, [user, clearSearch]);
 
   async function signOut() {
     try { await requestJSON('/api/logout', { method: 'POST' }); } catch { /* Cookie expiry remains enforced by the server. */ }
-    setUser(null); setAuthMode('login'); setScreen('search'); clearSearch();
+    setUser(null); setAuthMode('login'); setSessionExpired(false); navigate('search'); setRecordings([]); setCameras([]); setJobs([]); setUsers([]); setImportMessage(''); clearSearch();
   }
 
   async function loadManagementList(target: Screen) {
+    if (adminOnly.includes(target) && user?.role !== 'administrator') return;
     setListError(''); setListLoading(true);
     try {
       if (target === 'recordings') await refreshRecordings();
-      if (target === 'camera-settings') { const payload = await requestJSON<{ cameras: Camera[] }>('/api/cameras'); setCameras(payload.cameras); }
+      if (target === 'camera-settings' || target === 'import' || target === 'account') {
+        const payload = await requestJSON<{ cameras: Camera[] }>('/api/cameras'); setCameras(payload.cameras);
+      }
       if (target === 'users') { const payload = await requestJSON<{ users: User[] }>('/api/users'); setUsers(payload.users); }
       if (target === 'processing') { const payload = await requestJSON<{ jobs: Job[] }>('/api/jobs'); setJobs(payload.jobs); }
     } catch (cause) { setListError(cause instanceof Error ? cause.message : 'This information could not be loaded.'); }
@@ -865,15 +666,24 @@ function App() {
   }
 
   async function retryJob(job: Job) {
-    try { await requestJSON(`/api/jobs/${encodeURIComponent(job.job_id)}/retry`, { method: 'POST' }); const response = await requestJSON<{ jobs: Job[] }>('/api/jobs'); setJobs(response.jobs); }
-    catch (cause) { setListError(cause instanceof Error ? cause.message : 'The job could not be retried.'); }
+    await requestJSON('/api/jobs/' + encodeURIComponent(job.job_id) + '/retry', { method: 'POST' });
+    setJobs(current => current.map(row => row.job_id === job.job_id ? { ...row, status: 'queued', failure_reason: null } : row));
   }
 
+  useEffect(() => {
+    if (!user || !['recordings', 'camera-settings', 'import', 'account'].includes(screen)) return;
+    void loadManagementList(screen);
+  }, [user?.id, screen]);
+
   if (authMode === 'loading' && !user) return <main className="auth-shell"><div className="loading-brand"><Brand /><p role="status">Opening your workspace…</p></div></main>;
-  if (!user) return <LoginScreen mode={authMode === 'setup' ? 'setup' : 'login'} onSignedIn={(next) => { setUser(next); setAuthMode('loading'); if (screen !== 'camera' && screen !== 'cameras') navigate('search'); }} />;
+  if (!user) return <LoginScreen sessionExpired={sessionExpired} mode={authMode === 'setup' ? 'setup' : 'login'}
+    onSignedIn={next => { setUser(next); setAuthMode('loading'); setSessionExpired(false); }} />;
 
   const isAdmin = user.role === 'administrator';
-  const openScreen = (target: Screen) => { navigate(target); if (managementScreens.includes(target)) void loadManagementList(target); };
+  const openScreen = navigate;
+  const cameraParams = new URLSearchParams(window.location.hash.split('?')[1]);
+  const recordingFromLibrary = cameraParams.get('recording');
+  const listState = { loading: listLoading, error: listError, reload: () => { void loadManagementList(screen); } };
   const onSelect = (candidate: Candidate) => {
     setSavedSearch(null); setSelected(candidate); setPlayerError(false);
   };
@@ -883,7 +693,10 @@ function App() {
     {screen === 'cameras' && <CameraDirectory catalog={surveillance} query={directoryQuery} setQuery={setDirectoryQuery}
       location={directorySite} setLocation={setDirectorySite} onOpen={(id, rect) => setCameraOrigin({ id, rect })} />}
     {screen === 'camera' && <CameraWorkspace key={cameraRouteId} id={cameraRouteId} catalog={surveillance}
-      match={savedSearch?.candidate.camera_id === cameraRouteId ? { videoId: savedSearch.candidate.video_id, seconds: savedSearch.position } : undefined}
+      initialMode={cameraParams.get('view') === 'live' ? 'live' : 'recorded'}
+      match={recordingFromLibrary ? { videoId: recordingFromLibrary, seconds: 0 }
+        : savedSearch?.candidate.camera_id === cameraRouteId ? { videoId: savedSearch.candidate.video_id, seconds: savedSearch.position } : undefined}
+      onLibraryReturn={recordingFromLibrary ? () => openScreen('recordings') : undefined}
       onReturn={savedSearch ? () => {
         setSavedSearch(current => current ? { ...current, position: cameraPosition.current ?? current.position } : null);
         openScreen('search');
@@ -899,15 +712,26 @@ function App() {
         setSavedSearch(state); cameraPosition.current = state.position; setCameraOrigin(null);
         window.location.hash = cameraLink(state.candidate.camera_id);
       }} recordings={recordings} recordingsLoading={listLoading} recordingsError={listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} />}
-    {managementScreens.includes(screen) && isAdmin && <main className="page-wrap management-page"><div className="page-heading"><div><p className="eyebrow">ADMINISTRATION</p><h1>Manage recordings</h1></div><p className="heading-note">Keep the footage library, cameras, and access ready for investigators.</p></div><ManagementTabs screen={screen} navigate={openScreen} />
-      {screen === 'recordings' && <RecordingsPage recordings={recordings} loading={listLoading} error={listError} navigate={openScreen} />}
-      {screen === 'import' && <ImportPage cameras={cameras.filter((camera) => camera.enabled !== false)} onImported={(message) => { setImportMessage(message); openScreen('processing'); }} />}
-      {screen === 'processing' && <ProcessingPage jobs={jobs} loading={listLoading} error={listError} onRetry={(job) => { void retryJob(job); }} />}
-      {screen === 'users' && <UsersPage users={users} loading={listLoading} error={listError} onCreated={(item) => setUsers((current) => [...current, item])} />}
-      {screen === 'camera-settings' && <><CamerasPage cameras={cameras} loading={listLoading} error={listError} onCreated={(item) => setCameras((current) => [...current.filter((camera) => camera.camera_id !== item.camera_id), item])} />{user?.role === 'administrator' && <CropSearchSetting />}</>}
-      {importMessage && screen === 'processing' && <p role="status" className="notice notice-success import-success">{importMessage}</p>}
+    {managementScreens.includes(screen) && (!adminOnly.includes(screen) || isAdmin) && <main className="page-wrap jt-surveillance jt-admin">
+      {screen === 'recordings' && <RecordingsPage recordings={recordings} cameras={cameras} state={listState} admin={isAdmin} onPlay={row => {
+        setSavedSearch(null); setCameraOrigin(null);
+        window.location.hash = cameraLink(row.camera_id) + '?recording=' + encodeURIComponent(row.video_id);
+      }} />}
+      {screen === 'import' && <ImportPage cameras={cameras} zone={zone} onImported={message => {
+        setImportMessage(message); openScreen('processing'); void refreshRecordings().catch(() => undefined);
+      }} />}
+      {screen === 'processing' && <ProcessingPage jobs={jobs} recordings={recordings} cameras={cameras} state={listState} receipt={importMessage} onRetry={retryJob} />}
+      {screen === 'users' && <UsersPage users={users} cameras={cameras} state={listState} onCreated={item => setUsers(current => [...current, item])} />}
+      {screen === 'camera-settings' && <CamerasPage cameras={cameras} state={listState} onSaved={item => {
+        setCameras(current => [...current.filter(camera => camera.camera_id !== item.camera_id), item]);
+        surveillance.refresh();
+      }} />}
+      {screen === 'settings' && <SettingsPage zone={zone} saveZone={value => { const saved = setDisplayZone(value); setZone(value); return saved; }} admin={isAdmin}
+        advanced={isAdmin ? <CropSearchSetting /> : undefined} />}
+      {screen === 'account' && <AccountPage user={user} cameras={cameras} signOut={() => { void signOut(); }} />}
     </main>}
-    {managementScreens.includes(screen) && !isAdmin && <main className="page-wrap"><h1>Restricted access</h1><Feedback kind="restricted" title="Administrator access required" action={<a className="button button-secondary" href="#/search" onClick={(event) => { event.preventDefault(); openScreen('search'); }}>Back to search</a>}>Your account can search footage from the cameras you have access to.</Feedback></main>}
+    {adminOnly.includes(screen) && !isAdmin && <main className="page-wrap"><h1>Restricted access</h1><Feedback kind="restricted" title="Administrator access required"
+      action={<a className="button button-secondary" href="#/search">Back to search</a>}>Your account can search footage from the cameras you have access to.</Feedback></main>}
     {screen === 'about' && <AboutPage onEvaluate={() => openScreen('evaluation')} />}
     {screen === 'evaluation' && <EvaluationPage data={evaluation} onBack={() => openScreen('about')} />}
   </div>;

@@ -241,7 +241,8 @@ class PostgresWorkspaceStore:
                 JOIN video_recordings v USING(video_id) JOIN app_recordings a USING(video_id)
                 ORDER BY j.created_at DESC LIMIT 200""").fetchall()
         return [dict(job_id=str(r["job_id"]),video_id=r["video_id"],filename=r["filename"],camera_id=r["camera_id"],
-                     duration_seconds=float(r["duration_seconds"]),status=r["status"],failure_reason=r["failure_reason"]) for r in rows]
+                     duration_seconds=float(r["duration_seconds"]),status=r["status"],failure_reason=r["failure_reason"],
+                     updated_at=r["updated_at"].isoformat() if r["updated_at"] is not None else None) for r in rows]
 
     def enqueue_recording(self, *, video_id, camera_id, path, filename, fps, duration, source_sha256,
                           source_type, capture_start=None, capture_timezone=None, coverage_start=0,segment_event=None):

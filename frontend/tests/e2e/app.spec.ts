@@ -255,53 +255,83 @@ test('shows research evaluation in a separate, clearly qualified screen', async 
   await expect(page.getByText(/small, single-camera sample/i)).toBeVisible();
 });
 
-test('exposes recording, processing, user, and camera management screens', async ({ page }) => {
-  await page.getByRole('link', { name: 'Recordings' }).click();
-  await expect(page.getByRole('heading', { name: 'Manage recordings' })).toBeVisible();
-  const recordingRow = page.getByRole('row', { name: /demo01/ });
+test('manages recordings, jobs, camera configuration and workspace settings', async ({ page }) => {
+  await page.getByRole('link', { name: 'Manage recordings' }).click();
+  await expect(page.getByRole('heading', { name: 'Recordings', exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Camera', exact: true }).selectOption('G507');
+  const recordingRow = page.getByRole('row').filter({ hasText: 'Waiting room' });
   await expect(recordingRow).toContainText('Capture time unknown');
   await expect(recordingRow.getByText('waiting-room.mp4')).toBeHidden();
   await recordingRow.getByText('Recording details', { exact: true }).click();
   await expect(recordingRow.getByText('waiting-room.mp4')).toBeVisible();
   await recordingRow.getByRole('button', { name: 'Play recording' }).click();
-  const playback = page.getByRole('region', { name: 'Recording playback' });
-  await expect(playback.locator('video')).toHaveAttribute('src', '/media/opaque-demo-01');
-  await playback.getByRole('button', { name: 'Close recording' }).click();
-  await expect(playback).toHaveCount(0);
+  await expect(page.getByLabel('Recorded footage', { exact: true })).toHaveAttribute('src', '/media/opaque-demo-01');
+  await page.getByRole('button', { name: 'Back to recordings' }).click();
 
   await page.getByRole('link', { name: 'Import footage' }).click();
-  await expect(page.getByRole('heading', { name: 'Import footage' })).toBeVisible();
   await expect(page.getByLabel('Choose video file')).toBeVisible();
-
+  await page.getByRole('link', { name: 'Back to recordings' }).click();
   await page.getByRole('link', { name: 'Processing' }).click();
   await expect(page.getByRole('table')).toContainText('Processing');
   await expect(page.getByRole('table')).toContainText('Unsupported format');
 
-  await page.getByRole('link', { name: 'Users & access' }).click();
+  await page.goto('/#/users');
   await expect(page.getByRole('table')).toContainText('Ama Mensah');
-  await expect(page.getByRole('table')).toContainText('Investigator');
-
-  await page.getByRole('link', { name: 'Cameras', exact: true }).last().click();
-  await expect(page.getByRole('table')).toContainText('G507');
+  await expect(page.getByRole('table')).toContainText('Waiting room');
+  await page.goto('/#/camera-settings');
   await expect(page.getByRole('table')).toContainText('connected');
   await page.route('**/api/cameras/G507', async (route) => {
     expect(route.request().method()).toBe('PATCH');
-    expect(route.request().postDataJSON()).toMatchObject({ enabled: false, location: 'North wing' });
+    expect(route.request().postDataJSON()).toEqual({ enabled: false });
     await route.fulfill({ json: { camera: {
       camera_id: 'G507', name: 'Waiting room', source_type: 'mediamtx',
       enabled: false, location: 'North wing', connection_status: 'disabled', searchable_until: null,
     } } });
   });
-  await page.getByRole('button', { name: 'Edit Waiting room' }).click();
-  await page.getByLabel('Location').fill('North wing');
-  await page.getByLabel('Availability').selectOption('disabled');
-  await page.getByRole('button', { name: 'Save camera' }).click();
-  await expect(page.getByRole('row', { name: /Waiting room/ })).toContainText('disabled');
+  const edit = page.getByRole('button', { name: 'Edit Waiting room' });
+  await edit.click();
+  await expect(page.getByRole('dialog', { name: 'Edit camera' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await page.getByRole('button', { name: 'Disable camera', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Confirm camera disable' })).toBeVisible();
+  await page.getByRole('button', { name: 'Keep enabled' }).click();
+  await page.getByRole('button', { name: 'Disable camera', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm disable' }).click();
+  await expect(page.getByRole('row', { name: /Waiting room/ })).toContainText('Disabled');
+  await page.getByRole('link', { name: 'Back to settings' }).click();
+  await page.getByText('Advanced search settings', { exact: true }).click();
   const crop = page.getByRole('checkbox', { name: /use crop search/i });
   await expect(crop).toBeEnabled();
   await expect(crop).not.toBeChecked();
   await crop.click();
   await expect(crop).toBeChecked();
+});
+
+test('persists the display zone and checks stored optical evidence on demand', async ({ page }) => {
+  await page.route('**/api/jobs', route => route.fulfill({ json: { jobs: [{
+    job_id: 'job-frame', video_id: 'demo01', camera_id: 'G507', duration_seconds: 40, status: 'ready',
+  }] } }));
+  await page.route('**/api/recording-history/opaque-demo-01', route => route.fulfill({ json: { histories: { first: {} } } }));
+  await page.goto('/#/settings');
+  await page.getByLabel(/Display time zone/).selectOption('Africa/Lagos');
+  await page.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(page.getByRole('status')).toContainText('Display time zone saved on this device.');
+  await page.reload();
+  await expect(page.getByLabel(/Display time zone/)).toHaveValue('Africa/Lagos');
+  await page.getByRole('link', { name: 'Processing queue' }).click();
+  await page.getByText('Job details', { exact: true }).click();
+  await page.getByRole('button', { name: 'Check optical analysis' }).click();
+  await expect(page.getByText('Detection and tracking available. 1 recorded track.')).toBeVisible();
+});
+
+test('recovers from an expired administrator session', async ({ page }) => {
+  await page.route('**/api/jobs', route => route.fulfill({ status: 401, json: { detail: 'Your session has expired. Sign in again.' } }));
+  await page.evaluate(() => { location.hash = '#/processing'; });
+  await expect(page.getByRole('heading', { name: 'Sign in to JarvisTrace' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('Your session has expired.');
+  await expect(page.getByRole('table')).toHaveCount(0);
 });
 
 test('reflows at a phone width and keeps the search action keyboard reachable', async ({ page }) => {
@@ -381,12 +411,12 @@ test('imports a selected MP4 and shows the queued processing state', async ({ pa
   await page.getByRole('link', { name: 'Manage recordings' }).click();
   await page.getByRole('link', { name: 'Import footage' }).click();
   await page.getByLabel('Choose video file').setInputFiles({ name: 'lobby.mp4', mimeType: 'video/mp4', buffer: tinyVideo });
-  await expect(page.getByRole('option', { name: /G507.*Waiting room/i })).toBeAttached();
-  await page.locator('.import-content .form-grid label').first().locator('select').selectOption('G507');
+  await expect(page.getByRole('option', { name: 'Waiting room' })).toBeAttached();
+  await page.getByRole('combobox', { name: 'Camera', exact: true }).selectOption('G507');
   await page.route('**/api/recordings/upload', (route) => route.fulfill({ status: 202, json: { job_id: 'job-new', status: 'queued' } }));
   await page.getByRole('button', { name: 'Import recording' }).click();
-  await expect(page.getByRole('heading', { name: 'Processing' })).toBeVisible();
-  await expect(page.getByRole('status')).toContainText('lobby.mp4 is queued');
+  await expect(page.getByRole('heading', { name: 'Processing', exact: true })).toBeVisible();
+  await expect(page.getByText('Upload accepted. Waiting for offline indexing.')).toBeVisible();
 });
 
 test('captures and checks accessibility for the approved screen states', async ({ page }, testInfo) => {
@@ -443,20 +473,21 @@ test('captures and checks accessibility for the approved screen states', async (
   await expect(page.getByText('Playback unavailable')).toBeVisible();
   await capture('06-playback-unavailable');
 
-  await page.getByRole('link', { name: 'Recordings' }).click();
-  await expect(page.getByRole('heading', { name: 'Manage recordings' })).toBeVisible();
+  await page.getByRole('link', { name: 'Manage recordings' }).click();
+  await expect(page.getByRole('heading', { name: 'Recordings', exact: true })).toBeVisible();
   await capture('07-recording-library');
   await page.getByRole('link', { name: 'Import footage' }).click();
   await expect(page.getByRole('heading', { name: 'Import footage' })).toBeVisible();
   await capture('08-import-footage');
+  await page.getByRole('link', { name: 'Back to recordings' }).click();
   await page.getByRole('link', { name: 'Processing' }).click();
   await expect(page.getByRole('table')).toContainText('Processing');
   await capture('09-processing');
-  await page.getByRole('link', { name: 'Users & access' }).click();
+  await page.goto('/#/users');
   await expect(page.getByRole('table')).toContainText('Ama Mensah');
   await capture('10-users-access');
-  await page.getByRole('link', { name: 'Cameras', exact: true }).last().click();
-  await expect(page.getByRole('table')).toContainText('G507');
+  await page.goto('/#/camera-settings');
+  await expect(page.getByRole('table')).toContainText('Waiting room');
   await capture('11-cameras');
   await page.locator('summary[aria-label=Account]').click();
   await page.getByRole('link', { name: 'About' }).click();
@@ -516,7 +547,7 @@ test('keeps keyboard navigation and the account disclosure available without ani
   await account.focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'About' })).toBeFocused();
+  await expect(page.getByRole('link', { name: 'Your account' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(account).toBeFocused();
 });

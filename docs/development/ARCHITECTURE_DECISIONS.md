@@ -57,3 +57,7 @@ Use the existing recording-history endpoint and exact presented-frame time for o
 
 ## Stage 6.5.4.1
 The camera workspace owns the focused layout and disclosure. The existing player retains the selected track and frame lifecycle. History pages bound the displayed sample controls while preserving the current server response and protected representative crop contract.
+
+## Stage 6.5.5
+
+Administrative screens share the approved shell and reuse existing scoped endpoints. Validation responses omit submitted values. The recordings API exposes file size for available verified media, and jobs expose actual UTC update times. Optical analysis status is checked on demand against the existing protected report endpoint.

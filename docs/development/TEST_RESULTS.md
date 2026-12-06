@@ -109,3 +109,7 @@ Production build passed. Browser regressions passed 42 with two expected Firefox
 
 ## Stage 6.5.4.1
 The production build passed. Chromium and Firefox passed 44 tests with two expected skips. PostgreSQL and MediaMTX-enabled pytest passed 277 tests and 93 subtests with three fixture skips. Independently decoded source frames confirmed the selected observations at 4.208 and 6.000 seconds, and all five viewport captures used the verified 6.000-second frame. See the [refinement report](PHASE_REPORTS/PHASE_06_5_4_1.md).
+
+## Stage 6.5.5
+
+Stage 6.5.5 passed the build, 48 Chromium/Firefox checks with two expected skips and 278 PostgreSQL/MediaMTX-enabled pytest cases with 93 subtests and three legacy fixture skips. Isolated production verification covered upload, live MediaMTX, offline indexing, appearances, session expiry and camera-scope revocation. See the [stage report](PHASE_REPORTS/PHASE_06_5_5.md).

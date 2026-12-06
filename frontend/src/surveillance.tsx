@@ -1,6 +1,6 @@
 import { AppearanceHistory, ObservationCoverage, observationSummary, observationTime, OpticalOverlay, useRecordingHistory, type PresentedFrame } from './appearance';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { ApiError, formatTime, recordingLabel, requestJSON } from './api';
+import { ApiError, displayTimestamp, formatTime, recordingLabel, requestJSON } from './api';
 import { Feedback, Icon } from './foundation';
 import { useCameraLabelArrival } from './motion';
 import { LiveCameraVideo } from './live-video';
@@ -66,11 +66,7 @@ const unassignedSite = 'Unassigned site';
 const site = (camera: Camera) => camera.location?.trim() || unassignedSite;
 const playable = (recording: Recording) => recording.playback_status === 'available' && Boolean(recording.playback_url);
 const captureOrder = (recording: Recording) => Date.parse(recording.capture_start ?? '') || 0;
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-function timestamp(value: string | null | undefined) {
-  const parsed = Date.parse(value ?? '');
-  return Number.isFinite(parsed) ? dateFormat.format(parsed) : null;
-}
+const timestamp = (value: string | null | undefined) => displayTimestamp(value) ?? '';
 
 function CameraStatus({ camera, verified }: { camera: Camera; verified: boolean }) {
   const key = verified ? camera.connection_status : 'unknown';
@@ -430,7 +426,7 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
       </div>
       <div className="jt-time-readout"><span>00:00</span><span>{durationLabel}</span></div>
       {summary && <ObservationCoverage summary={summary} duration={duration} time={frame?.seconds ?? time} />}
-      <p>{start && end ? `${start} – ${end} (local time)` : 'Capture time unavailable'} · Playback times are relative to this recording.</p>
+      <p>{start && end ? `${start} – ${end} (display time)` : 'Capture time unavailable'} · Playback times are relative to this recording.</p>
     </section>
     {analysis && <div className="jt-optical-status" role="status">
       {history.error || (!history.report ? 'Loading recorded observations…'
@@ -456,14 +452,15 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
   </>;
 }
 
-export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn, onPosition, getPosition }: {
+export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn, onLibraryReturn, initialMode = 'recorded', onPosition, getPosition }: {
   id: string; catalog: Catalog; onSearch: (cameraId: string) => void; origin?: DOMRect;
+  initialMode?: 'recorded' | 'live'; onLibraryReturn?: () => void;
   match?: { videoId: string; seconds: number }; onReturn?: () => void; onPosition?: (seconds: number) => void; getPosition?: () => number | null;
 }) {
   const { cameras, recordings, loading, cameraError, recordingError, refresh } = catalog;
   const camera = cameras.find(row => row.camera_id === id);
   const heading = useCameraLabelArrival(origin, Boolean(camera));
-  const [mode, setMode] = useState<'live' | 'recorded'>('recorded');
+  const [mode, setMode] = useState<'live' | 'recorded'>(initialMode);
   const [selected, setSelected] = useState(match?.videoId ?? '');
   const [investigation, setInvestigation] = useState<{ recordingKey: string; category: string; origin?: DOMRect } | null>(null);
   const [controlsExpanded, setControlsExpanded] = useState(false);
@@ -497,7 +494,7 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
       <div className="jt-workspace-actions">
         {focused && <button type="button" className="button button-secondary" aria-expanded={controlsExpanded}
           aria-controls="camera-workspace-controls" onClick={() => setControlsExpanded(open => !open)}>Camera and recording controls</button>}
-        {onReturn ? <button className="button button-secondary" onClick={onReturn}>Back to results</button> : <a className="button button-secondary" href="#/cameras">Back to cameras</a>}
+        {onReturn ? <button className="button button-secondary" onClick={onReturn}>Back to results</button> : onLibraryReturn ? <button className="button button-secondary" onClick={onLibraryReturn}>Back to recordings</button> : <a className="button button-secondary" href="#/cameras">Back to cameras</a>}
       </div>
     </header>
     <div id="camera-workspace-controls" className="jt-camera-workbar" hidden={Boolean(focused) && !controlsExpanded}>
@@ -520,7 +517,7 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
           : <p className="jt-camera-placeholder"><Icon name="camera" />{camera.connection_status === 'offline' && !cameraError ? 'Camera offline' : 'Live footage unavailable'}</p>}
       </div>
     </section> : <section aria-label="Historical footage">
-      {!focused && <div className="jt-view-heading"><div><h2>Recorded footage</h2>{recording && <p>{recordingLabel(recording)} · local time when known</p>}</div></div>}
+      {!focused && <div className="jt-view-heading"><div><h2>Recorded footage</h2>{recording && <p>{recordingLabel(recording)} · display time when known</p>}</div></div>}
       {recordingError && <Feedback kind="error">{recordingError}</Feedback>}
       {recording?.filename && !focused && <details className="evidence-details"><summary>Recording details</summary><p>{recording.filename}</p></details>}
       {recording && playable(recording) ? <RecordingPlayer key={recordingKey} recording={recording} onInvestigation={changeInvestigation} initialTime={match?.videoId === recording.video_id ? match.seconds : 0}

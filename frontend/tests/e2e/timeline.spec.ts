@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { constrainViewport, makeCameraTimeline, timelineSegmentAt } from '../../src/timeline-model';
+import { constrainViewport, followingRecording, makeCameraTimeline, timelineSegmentAt } from '../../src/timeline-model';
 import type { Recording } from '../../src/types';
 
 const epoch = Date.UTC(2026, 11, 6, 14);
@@ -44,4 +44,18 @@ test('unknown capture time prevents declaring an internal gap and view clamps to
   expect(constrainViewport(absolute(-10), 500, bounds)).toEqual({ start: absolute(0), end: absolute(1) });
   expect(constrainViewport(absolute(14), 4000, bounds)).toEqual({ start: absolute(8), end: absolute(12) });
   expect(constrainViewport(absolute(5), 30000, bounds)).toEqual(bounds);
+});
+
+test('an exact boundary continues into adjacent or overlapping playable footage only', () => {
+  const result = makeCameraTimeline('local', [
+    recording('original', 0, 2), recording('earlier-overlap', 1, 3),
+    recording('tie-b', 1.5, 3.5), recording('tie-a', 1.5, 3.5),
+    recording('unavailable', 3.5, 5, false), recording('later', 6, 8),
+  ]);
+  const { recorded } = result;
+  expect(timelineSegmentAt(recorded, absolute(1.75), 'original')?.recording.video_id).toBe('original');
+  expect(timelineSegmentAt(recorded, absolute(2), 'original')?.recording.video_id).toBe('tie-a');
+  expect(timelineSegmentAt(recorded, absolute(3.5), 'tie-a')).toBeUndefined();
+  expect(followingRecording(recorded, absolute(3.5), 'tie-a')?.recording.video_id).toBe('later');
+  expect(result.unavailable).toEqual([{ start: absolute(3.5), end: absolute(5) }]);
 });

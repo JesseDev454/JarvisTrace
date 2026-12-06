@@ -1,6 +1,6 @@
 # Stage 7.2 · Advanced Camera Timeline
 
-**Decision** · Implemented and submitted for visual approval. The user approved Stage 7.1 at `b9c7968`. The implementation starts from published baseline `d426083`. Stage 7.3 and Phase 8 remain gated. Continuous processing was left disabled.
+**Decision** · Accepted by the user as a bounded functional pass at `d7ba79e`. See [Stage 7.3](PHASE_07_3.md) for connected historical investigation. The user approved Stage 7.1 at `b9c7968`. The implementation starts from published baseline `d426083`. Phase 8 remains gated. Continuous processing was left disabled.
 
 ## Temporal contract
 

@@ -1,10 +1,10 @@
 import { CameraTimeline } from './camera-timeline';
-import type { TimelineWindow } from './timeline-model';
-import { AppearanceHistory, ObservationCoverage, observationSummary, observationTime, OpticalOverlay, useRecordingHistory, type PresentedFrame } from './appearance';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { makeCameraTimeline, timelineSegmentAt, type TimelineSegment, type TimelineWindow } from './timeline-model';
+import { AppearanceHistory, observationSummary, observationTime, OpticalOverlay, useRecordingHistory, type PresentedFrame } from './appearance';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ComponentProps } from 'react';
 import { ApiError, displayTimestamp, formatTime, recordingLabel, requestJSON } from './api';
 import { Feedback, Icon } from './foundation';
-import { boundPlaybackTime, localWindow } from './recording-time';
+import { boundPlaybackTime, type TimeInterval } from './recording-time';
 import { useCameraLabelArrival } from './motion';
 import { LiveCameraVideo } from './live-video';
 import type { Camera, Recording } from './types';
@@ -167,16 +167,23 @@ export function CameraDirectory({ catalog, query, setQuery, location, setLocatio
   </main>;
 }
 
-function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, onPosition, getPosition, onInvestigation }: {
-  recording: Recording; recordings: Recording[]; matchWindow?: TimelineWindow; initialTime?: number; onPosition?: (seconds: number) => void;
-  getPosition?: () => number | null; onInvestigation: (category: string | null, origin?: DOMRect) => void;
+type TimelineNavigation = Omit<ComponentProps<typeof CameraTimeline>, 'active' | 'observations' | 'presented'>;
+type PlaybackLaunch = { videoId: string; seconds: number; resume: boolean };
+
+function RecordingPlayer({ recording, timeline, initialTime = 0, resume, rate, setRate, onPosition, getPosition, onInvestigation, onBoundary }: {
+  recording: Recording; timeline: TimelineNavigation; initialTime?: number; resume?: boolean;
+  rate: number; setRate: (rate: number) => void;
+  onPosition?: (seconds: number) => void; getPosition?: () => number | null;
+  onInvestigation: (category: string | null, origin?: DOMRect) => void; onBoundary: (duration: number) => boolean;
 }) {
   const player = useRef<HTMLVideoElement>(null);
+  const resumeOnReady = useRef(resume);
+  const boundaryEnded = useRef(false);
   const stage = useRef<HTMLDivElement>(null);
   const framePane = useRef<HTMLDivElement>(null);
   const [analysis, setAnalysis] = useState(false);
   const [presentedTime, setPresentedTime] = useState<number>();
-  const [frame, setFrame] = useState<PresentedFrame>();
+  const [frame, setFrame] = useState<PresentedFrame & { verifiedSample?: number }>();
   const [region, setRegion] = useState({ width: 0, height: 0 });
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>();
   const [trackId, setTrackId] = useState('');
@@ -225,7 +232,6 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
   const [seekPosition, setSeekPosition] = useState<number>();
   const [duration, setDuration] = useState(recording.duration_seconds);
   const [playing, setPlaying] = useState(false);
-  const [rate, setRate] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
@@ -242,9 +248,9 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
     else framePane.current?.removeAttribute('data-frame-verified');
   }, [frame]);
 
-  function acceptFrame(presented: PresentedFrame) {
+  function acceptFrame(presented: PresentedFrame, verifiedSample?: number) {
     if (displayedFrame.current !== presented.seconds) framePane.current?.removeAttribute('data-frame-verified');
-    setFrame(presented);
+    setFrame({ ...presented, verifiedSample });
   }
 
   useEffect(() => {
@@ -265,7 +271,7 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
       if (!video.seeking && aligned && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         if (dimensionsMatch) setPresentedTime(presented.seconds);
         else setPresentedTime(undefined);
-        if (analysis && dimensionsMatch) acceptFrame(presented);
+        if (analysis && dimensionsMatch) acceptFrame(presented, exact);
         pendingSeek.current = undefined;
         requiredPresentation.current = undefined;
         pendingFrame.current = undefined;
@@ -285,6 +291,20 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
     return () => video.cancelVideoFrameCallback(callback);
   }, [attempt, analysis]);
 
+  useEffect(() => {
+    const video = player.current;
+    return () => {
+      // Release an outgoing clip's range requests and decoder after DOM removal.
+      // React development effect replay leaves the mounted video intact.
+      queueMicrotask(() => {
+        if (!video || video.isConnected) return;
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      });
+    };
+  }, [attempt]);
+
   function syncFallback(video: HTMLVideoElement) {
     if (typeof video.requestVideoFrameCallback !== 'function' && !video.seeking) {
       setTime(video.currentTime);
@@ -295,18 +315,31 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
   function seek(next: number, exactFrame?: number) {
     const video = player.current;
     if (!video || !(duration > 0)) return;
-    const target = boundPlaybackTime(next, duration);
+    // Decoded timestamps are decimal metadata. Seek slightly inside the
+    // requested frame so browser/demux rounding cannot select its predecessor.
+    // The exact presented-frame requirement below is kept independently.
+    const target = boundPlaybackTime(exactFrame === undefined ? next : exactFrame + .0005, duration);
     if (target === undefined) return;
     if (video.readyState === 0) {
       seekOnMetadata.current = target;
       setSeekPosition(target);
       return;
     }
-    if (Math.abs(target - video.currentTime) <= .0001) return;
+    if (Math.abs(target - video.currentTime) <= .0001 && (exactFrame === undefined
+      || Math.abs((displayedFrame.current ?? Infinity) - exactFrame) <= .001)) return;
+    boundaryEnded.current = false;
     beginSeek(target, exactFrame);
     video.currentTime = target;
     setSeekPosition(video.currentTime);
   }
+  function resumePlayback(video: HTMLVideoElement) {
+    if (!resumeOnReady.current) return;
+    resumeOnReady.current = false;
+    void video.play().catch(() => {
+      if (player.current === video) setMessage('The next recording is open. Press Play to continue.');
+    });
+  }
+
   async function togglePlayback() {
     const video = player.current;
     if (!video) return;
@@ -326,12 +359,10 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
   const start = timestamp(recording.capture_start);
   const end = timestamp(recording.capture_end);
   const durationLabel = formatTime(Math.round(duration));
-  const indexed = recording.coverage
-    ? localWindow(recording.coverage.start_seconds, recording.coverage.end_seconds, duration) : undefined;
-  const left = indexed ? indexed.start / duration * 100 : 0;
-  const right = indexed ? indexed.end / duration * 100 : 0;
-
-  const detections = frame ? history.frames.get(Math.round(frame.seconds * 1000)) ?? [] : [];
+  // A browser may report the biased seek target rather than the exact decimal
+  // sample time. Use the known sample key only after the unchanged exact gate
+  // accepts the callback. Keep the actual browser time for the camera playhead.
+  const detections = frame ? history.frames.get(Math.round((frame.verifiedSample ?? frame.seconds) * 1000)) ?? [] : [];
   const track = history.report && trackId ? history.report.histories[trackId] : undefined;
   const timelineObservations = useMemo(() => track
     ? track.trajectory.flatMap(sample => {
@@ -377,7 +408,7 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
           ref={historyTrigger} onClick={event => openHistory(event.currentTarget.getBoundingClientRect())}>View selected appearances</button>}
       </div>
       <div className="jt-recorded-frame" ref={framePane}>
-        <video key={attempt} ref={player} src={recording.playback_url ?? undefined} preload="metadata" playsInline
+        <video key={attempt} ref={player} src={recording.playback_url ?? undefined} preload="auto" playsInline
           className="jt-surveillance-video" aria-label="Recorded footage"
           onLoadedMetadata={event => { const video = event.currentTarget; if (Number.isFinite(video.duration)) {
             setDuration(video.duration);
@@ -389,7 +420,7 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
               beginSeek(target);
               video.currentTime = target;
               setSeekPosition(video.currentTime);
-            }
+            } else resumePlayback(video);
           }
           video.playbackRate = rate; }}
           onTimeUpdate={event => {
@@ -412,7 +443,7 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
               && Math.abs(pending.seconds - video.currentTime) <= .05
               && (exact === undefined || Math.abs(pending.seconds - exact) <= .001);
             if (accepted) {
-              if (analysis) acceptFrame(pending);
+              if (analysis) acceptFrame(pending, exact);
               setPresentedTime(pending.seconds);
             }
             if (accepted || !video.paused) {
@@ -422,6 +453,7 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
             setTime(accepted ? pending.seconds : video.currentTime);
             setSeekPosition(undefined);
             onPosition?.(video.currentTime);
+            resumePlayback(video);
           }} onSeeking={event => {
             const target = event.currentTarget.currentTime;
             if (pendingSeek.current === undefined || Math.abs(target - pendingSeek.current) > .001) beginSeek(target);
@@ -431,9 +463,16 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
             else invalidateFrame();
           }} onEmptied={invalidateFrame}
           onPlay={() => {
+            boundaryEnded.current = false;
             if (!player.current?.seeking) { pendingSeek.current = undefined; requiredPresentation.current = undefined; }
             setPlaying(true);
-          }} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+          }} onPause={() => setPlaying(false)} onEnded={event => {
+            setPlaying(false);
+            if (!boundaryEnded.current) {
+              boundaryEnded.current = true;
+              if (onBoundary(event.currentTarget.duration)) invalidateFrame();
+            }
+          }}
           onError={() => { invalidateFrame(); setFailed(true); setPlaying(false); }} />
         {analysis && frame && <OpticalOverlay frame={frame} region={region} detections={detections}
           selected={trackId} revealedAt={revealedAt} onSelect={id => {
@@ -450,7 +489,7 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
         <button type="button" onClick={() => seek(time - 10)} disabled={failed || time <= 0} aria-label="Back 10 seconds">−10</button>
         <button type="button" onClick={() => void togglePlayback()} disabled={failed}>{playing ? 'Pause' : 'Play'}</button>
         <button type="button" onClick={() => seek(time + 10)} disabled={failed || time >= duration} aria-label="Forward 10 seconds">+10</button>
-        <span className="jt-time-readout">{analysis && frame ? observationTime(frame.seconds) : formatTime(time)} <small>/ {durationLabel}</small></span>
+        <span className="jt-time-readout">{analysis && frame ? observationTime(frame.verifiedSample ?? frame.seconds) : formatTime(time)} <small>/ {durationLabel}</small></span>
         <label><span className="jt-sr-only">Playback speed</span><select name="playback-speed" aria-label="Playback speed" value={rate} onChange={event => {
           const next = Number(event.target.value);
           if (player.current) player.current.playbackRate = next;
@@ -460,19 +499,20 @@ function RecordingPlayer({ recording, recordings, matchWindow, initialTime = 0, 
       </div>
       {message && <p role="status" className="jt-transport-message">{message}</p>}
     </div>
-    <section className="jt-recording-timeline" aria-label="Recording timeline">
-      <div><strong>Recording coverage</strong><span>{indexed ? 'Blue: indexed portion' : 'Index coverage unavailable'}</span></div>
-      <div className="jt-seek-bar" style={{ '--played': duration > 0 ? (seekPosition ?? time) / duration * 100 + '%' : '0%', '--index-start': left + '%', '--index-width': (right - left) + '%' } as CSSProperties}>
+    <section className="jt-recording-timeline jt-connected-seek" aria-label="Recording timeline">
+      <div><strong>Seek within recording</strong><span>{start && end ? 'Recording-relative time' : 'Capture time unknown'}</span></div>
+      <div className="jt-seek-bar" style={{ '--played': duration > 0 ? (seekPosition ?? time) / duration * 100 + '%' : '0%' } as CSSProperties}>
         <span aria-hidden="true" /><input ref={seekBar} aria-label="Seek recording" type="range" min={0} max={Math.max(0, duration)} step="any"
           value={Math.min(seekPosition ?? time, duration)} aria-valuetext={formatTime(seekPosition ?? time)} disabled={failed || duration <= 0}
           onChange={event => seek(Number(event.target.value))} />
       </div>
       <div className="jt-time-readout"><span>00:00</span><span>{durationLabel}</span></div>
-      {summary && <ObservationCoverage summary={summary} duration={duration} time={frame?.seconds ?? time} />}
-      <p>{start && end ? `${start} – ${end} (display time)` : 'Capture time unavailable'} · Playback times are relative to this recording.</p>
     </section>
-    <CameraTimeline active={recording} recordings={recordings} match={matchWindow}
-      observations={timelineObservations} presented={presentedTime} seek={seconds => seek(seconds)} />
+    <CameraTimeline {...timeline} active={recording} observations={timelineObservations} presented={presentedTime}
+      navigate={(segment, at) => {
+        timeline.navigate(segment, at);
+        if (segment.recording.video_id === recording.video_id) seek((at - segment.start) / 1000);
+      }} />
     {analysis && <div className="jt-optical-status" role="status">
       {history.error || (!history.report ? 'Loading recorded observations…'
         : !history.frames.size ? 'No tracked object observations are stored for this recording.'
@@ -507,10 +547,19 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
   const heading = useCameraLabelArrival(origin, Boolean(camera));
   const [mode, setMode] = useState<'live' | 'recorded'>(initialMode);
   const [selected, setSelected] = useState(match?.videoId ?? '');
+  const [launch, setLaunch] = useState<PlaybackLaunch>();
+  const [viewport, setViewport] = useState<TimeInterval>();
+  const [evidenceExpanded, setEvidenceExpanded] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [requested, setRequested] = useState<number>();
+  const [boundary, setBoundary] = useState<{ at: number; message: string }>();
+  const viewer = useRef<HTMLElement>(null);
+  const timelineFocus = useRef(false);
   const [investigation, setInvestigation] = useState<{ recordingKey: string; category: string; origin?: DOMRect } | null>(null);
   const [controlsExpanded, setControlsExpanded] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const options = recordings.filter(row => row.camera_id === id).sort((a, b) => captureOrder(b) - captureOrder(a));
+  const options = useMemo(() => recordings.filter(row => row.camera_id === id).sort((a, b) => captureOrder(b) - captureOrder(a)), [id, recordings]);
+  const coverage = useMemo(() => makeCameraTimeline(id, options), [id, options]);
   const recording = selected ? options.find(row => row.video_id === selected) : options.find(playable) ?? options[0];
   const recordingId = recording?.video_id;
   const recordingKey = recording ? recording.video_id + recording.playback_url : '';
@@ -521,6 +570,62 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
     setControlsExpanded(false);
   }
   useEffect(() => { if (!selected && recordingId) setSelected(recordingId); }, [selected, recordingId]);
+  useLayoutEffect(() => {
+    if (!timelineFocus.current) return;
+    timelineFocus.current = false;
+    viewer.current?.querySelector<HTMLElement>('.jt-tl-plot')?.focus({ preventScroll: true });
+  }, [recordingKey]);
+
+  function selectRecording(videoId: string) {
+    changeInvestigation(null);
+    setLaunch(undefined);
+    setBoundary(undefined);
+    setRequested(undefined);
+    setViewport(undefined);
+    setSelected(videoId);
+  }
+
+  function openAt(segment: TimelineSegment, at: number, resume = false) {
+    if (recordingError || cameraError) return;
+    setRequested(at);
+    setBoundary(undefined);
+    if (segment.recording.video_id === recordingId) return;
+    changeInvestigation(null);
+    timelineFocus.current = !resume;
+    setLaunch({ videoId: segment.recording.video_id, seconds: (at - segment.start) / 1000, resume });
+    setSelected(segment.recording.video_id);
+  }
+
+  function finishRecording(duration: number) {
+    if (recordingError || cameraError) return false;
+    const segment = coverage.recorded.find(row => row.recording.video_id === recordingId);
+    if (!segment) return false;
+    const end = segment.end;
+    const actualEnd = segment.start + duration * 1000;
+    if (!Number.isFinite(actualEnd) || Math.abs(end - actualEnd) > 50) {
+      setBoundary({ at: end, message: 'The recording ended without a verified capture boundary.' });
+      return false;
+    }
+    const next = timelineSegmentAt(coverage.recorded, end, segment.recording.video_id);
+    if (next) {
+      if (viewport && (end < viewport.start || end >= viewport.end)) setViewport(undefined);
+      openAt(next, end, true);
+      return true;
+    }
+    const known = coverage.gaps.some(gap => gap.start <= end && end < gap.end);
+    setBoundary({ at: end, message: known ? 'Playback stopped at a recording gap.'
+      : coverage.recorded.some(row => row.start > end) ? 'Playback stopped where coverage is unknown.'
+      : 'The open recording has ended.' });
+    return false;
+  }
+
+  const matchWindow: TimelineWindow | undefined = match && match.start !== undefined && match.end !== undefined
+    ? { videoId: match.videoId, start: match.start, end: match.end } : undefined;
+  const timeline: TimelineNavigation = {
+    recordings: options, match: matchWindow, viewport, setViewport, requested, boundary, navigate: openAt,
+    evidenceExpanded, setEvidenceExpanded,
+  };
+  const opening = launch?.videoId === recordingId ? launch : undefined;
 
   if (!camera) return <main className="page-wrap jt-surveillance">
     <h1>Camera workspace</h1>
@@ -531,7 +636,7 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
     </Feedback>}
   </main>;
 
-  return <main className={'page-wrap jt-surveillance' + (focused ? ' jt-focused-workspace' : '')}>
+  return <main ref={viewer} className={'page-wrap jt-surveillance' + (focused ? ' jt-focused-workspace' : '')}>
     <header className="page-heading jt-surveillance-heading">
       {focused && recording ? <div><p className="eyebrow">Object investigation</p><h1 ref={objectHeading}>{focused.category.slice(0, 1).toUpperCase() + focused.category.slice(1)} appearances</h1>
         <p>{camera.name} · {recordingLabel(recording)}</p></div>
@@ -546,10 +651,10 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
       <label>Camera<select name="camera" aria-label="Camera" value={id} onChange={event => { window.location.hash = cameraLink(event.target.value); }}>
         {cameras.map(row => <option key={row.camera_id} value={row.camera_id}>{row.name}</option>)}</select></label>
       <div className="jt-camera-modes" role="group" aria-label="Camera view">
-        <button type="button" className="button button-secondary" aria-pressed={mode === 'live'} onClick={() => { changeInvestigation(null); setMode('live'); }}>Live view</button>
+        <button type="button" className="button button-secondary" aria-pressed={mode === 'live'} onClick={() => { selectRecording(selected); setMode('live'); }}>Live view</button>
         <button type="button" className="button button-secondary" aria-pressed={mode === 'recorded'} onClick={() => setMode('recorded')}>Recorded footage</button>
       </div>
-      {mode === 'recorded' && options.length > 0 && <label>Recording<select name="recording" aria-label="Recording" value={recording?.video_id ?? ''} onChange={event => { changeInvestigation(null); setSelected(event.target.value); }}>
+      {mode === 'recorded' && options.length > 0 && <label>Recording<select name="recording" aria-label="Recording" value={recording?.video_id ?? ''} onChange={event => selectRecording(event.target.value)}>
         {!recording && <option value="">Selected recording unavailable</option>}
         {options.map(row => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}{playable(row) ? '' : ' · unavailable'}</option>)}
       </select></label>}
@@ -565,14 +670,19 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
       {!focused && <div className="jt-view-heading"><div><h2>Recorded footage</h2>{recording && <p>{recordingLabel(recording)} · display time when known</p>}</div></div>}
       {recordingError && <Feedback kind="error">{recordingError}</Feedback>}
       {recording?.filename && !focused && <details className="evidence-details"><summary>Recording details</summary><p>{recording.filename}</p></details>}
-      {recording && playable(recording) ? <RecordingPlayer key={recordingKey} recording={recording} recordings={options}
-          matchWindow={match && match.start !== undefined && match.end !== undefined ? { videoId: match.videoId, start: match.start, end: match.end } : undefined}
-          onInvestigation={changeInvestigation} initialTime={match?.videoId === recording.video_id ? match.seconds : 0}
+      {recording && playable(recording) ? <RecordingPlayer key={recordingKey} recording={recording} timeline={timeline}
+          onInvestigation={changeInvestigation} onBoundary={finishRecording}
+          initialTime={opening?.seconds ?? (match?.videoId === recording.video_id ? match.seconds : 0)}
+          resume={opening?.resume} rate={rate} setRate={setRate}
           onPosition={match?.videoId === recording.video_id ? onPosition : undefined}
-          getPosition={match?.videoId === recording.video_id ? getPosition : undefined} />
-        : !recordingError && <Feedback kind="empty" title={recording || match ? 'Recording unavailable' : 'No recorded footage'}>
-          {recording || match ? 'The selected recording cannot be opened.' : 'This camera has no recordings available to view.'}
-        </Feedback>}
+          getPosition={!opening && match?.videoId === recording.video_id ? getPosition : undefined} />
+        : !recordingError && <>
+          <Feedback kind="empty" title={recording || match ? 'Recording unavailable' : 'No recorded footage'}>
+            {recording || match ? 'The selected recording cannot be opened.' : 'This camera has no recordings available to view.'}
+          </Feedback>
+          {(recording ?? options[0]) && <CameraTimeline key={recordingKey} {...timeline}
+            active={recording ?? options[0]} observations={[]} />}
+        </>}
     </section>}
   </main>;
 }

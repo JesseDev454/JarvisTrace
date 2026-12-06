@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { SESSION_EXPIRED } from './api';
+import { displayZone, SESSION_EXPIRED } from './api';
 import type { TimeInterval } from './recording-time';
-import { constrainViewport, makeCameraTimeline, timelineSegmentAt, type TimelineWindow } from './timeline-model';
+import { constrainViewport, followingRecording, makeCameraTimeline, timelineSegmentAt, type TimelineSegment, type TimelineWindow } from './timeline-model';
 import type { Recording } from './types';
 
 interface PreviewResult {
@@ -59,28 +59,47 @@ function usePreview(key: string | undefined) {
   return result?.key === key ? result : undefined;
 }
 
-const UTC = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'medium' });
-const fullTime = (at: number) => UTC.format(at);
-const precisionTime = (at: number) => new Date(at).toISOString().slice(11, 23);
+function timelineFormat(timeZone: string) {
+  const date = new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'medium', timeStyle: 'medium' });
+  const clock = new Intl.DateTimeFormat('en-GB', {
+    timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  });
+  const precise = new Intl.DateTimeFormat('en-GB', {
+    timeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, hourCycle: 'h23',
+  });
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone, dateStyle: 'medium' });
+  const precisionTime = (at: number) => precise.format(Math.round(at));
+  return { fullTime: (at: number) => date.format(at), precisionTime,
+    exactDate: (at: number) => day.format(Math.round(at)) + ', ' + precisionTime(at),
+    tick: (at: number) => clock.format(at) };
+}
 const belongsTo = (at: number, interval: TimeInterval) => at >= interval.start && at < interval.end;
 
-export function CameraTimeline({ active, recordings, match, observations, presented, seek }: {
+export function CameraTimeline({ active, recordings, match, observations, presented, viewport, setViewport, requested, boundary, navigate, evidenceExpanded, setEvidenceExpanded }: {
   active: Recording;
   recordings: Recording[];
   match?: TimelineWindow;
   observations: number[];
   presented?: number;
-  seek: (seconds: number) => void;
+  viewport?: TimeInterval;
+  evidenceExpanded: boolean;
+  setEvidenceExpanded: (expanded: boolean) => void;
+  setViewport: (view: TimeInterval | undefined) => void;
+  requested?: number;
+  boundary?: { at: number; message: string };
+  navigate: (segment: TimelineSegment, at: number) => void;
 }) {
   const timeline = useMemo(() => makeCameraTimeline(active.camera_id, recordings), [active.camera_id, recordings]);
   const own = timeline.recorded.find(row => row.recording.video_id === active.video_id);
   const clock = own && presented !== undefined ? own.start + presented * 1000 : undefined;
   const bounds = timeline.bounds;
-  const [manualView, setManualView] = useState<TimeInterval>();
+  const zone = displayZone() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { fullTime, precisionTime, exactDate, tick } = useMemo(() => timelineFormat(zone), [zone]);
+  const [blocked, setBlocked] = useState<number>();
   const [cursor, setCursor] = useState<number>();
   const [notice, setNotice] = useState('');
-  const view = bounds && (manualView
-    ? constrainViewport(manualView.start, manualView.end - manualView.start, bounds)
+  const view = bounds && (viewport
+    ? constrainViewport(viewport.start, viewport.end - viewport.start, bounds)
     : constrainViewport((own?.start ?? bounds.end) - (own ? 500 : 60000),
       own ? own.end - own.start + 1000 : 60000, bounds));
   const visibleCursor = cursor !== undefined && view && belongsTo(cursor, view) ? cursor : undefined;
@@ -90,31 +109,33 @@ export function CameraTimeline({ active, recordings, match, observations, presen
   const bucket = target && visibleCursor !== undefined ? Math.floor((visibleCursor - target.start) / 500) * 500 : undefined;
   const key = mediaId && bucket !== undefined ? '/media/' + encodeURIComponent(mediaId) + '/timeline-preview?at_ms=' + bucket : undefined;
   const preview = usePreview(key);
+  const nextAt = blocked ?? boundary?.at;
+  const next = nextAt === undefined ? undefined : followingRecording(timeline.recorded, nextAt, active.video_id);
   const span = view ? view.end - view.start : 0;
   const pos = (time: number) => view ? (time - view.start) / span * 100 : 0;
 
   function browse(at: number) {
     setCursor(at);
-    setNotice('');
   }
   function select(at: number) {
     setCursor(at);
     const segment = timelineSegmentAt(timeline.recorded, at, active.video_id);
     if (!segment) {
+      setBlocked(at);
       setNotice(timeline.gaps.some(row => belongsTo(at, row))
-        ? 'Recording gap. Playback stayed in place.' : 'Coverage unknown. Playback stayed in place.');
-    } else if (segment.recording.video_id !== active.video_id) {
-      setNotice('This time belongs to another recording. Choose it in the recording selector to play it.');
-    } else {
-      setNotice('');
-      seek((at - segment.start) / 1000);
+        ? 'Recording gap. Playback stayed in place.' : timeline.unavailable.some(row => belongsTo(at, row))
+          ? 'Recording unavailable. Playback stayed in place.' : 'Coverage unknown. Playback stayed in place.');
+      return;
     }
+    setBlocked(undefined);
+    setNotice('');
+    navigate(segment, at);
   }
   function move(factor: number, distance = 0) {
     if (!bounds || !view || anchor === undefined) return;
     const nextWidth = Math.min(bounds.end - bounds.start, Math.max(1000, span * factor));
     const nextStart = anchor - (anchor - view.start) / span * nextWidth + span * distance;
-    setManualView(constrainViewport(nextStart, nextWidth, bounds));
+    setViewport(constrainViewport(nextStart, nextWidth, bounds));
     setCursor(undefined);
     setNotice('');
   }
@@ -135,7 +156,7 @@ export function CameraTimeline({ active, recordings, match, observations, presen
       case 'PageDown': move(1, .5); break;
       case 'Enter':
       case ' ': select(anchor); break;
-      case 'Escape': setCursor(undefined); setNotice(''); break;
+      case 'Escape': setCursor(undefined); setBlocked(undefined); setNotice(''); break;
       default: return;
     }
     event.preventDefault();
@@ -164,11 +185,12 @@ export function CameraTimeline({ active, recordings, match, observations, presen
   }, [own, view?.start, view?.end, observations]);
   const label = visibleCursor === undefined ? undefined : target
     ? 'Recording starts ' + fullTime(target.start)
-    : timeline.gaps.some(row => belongsTo(visibleCursor, row)) ? 'Known recording gap' : 'Coverage unknown';
+    : timeline.gaps.some(row => belongsTo(visibleCursor, row)) ? 'Known recording gap'
+      : timeline.unavailable.some(row => belongsTo(visibleCursor, row)) ? 'Recording unavailable' : 'Coverage unknown';
 
   return <section className="jt-camera-timeline" aria-label="Camera timeline">
     <header className="jt-tl-head">
-      <div><h2>Camera timeline <small>UTC</small></h2><div className="jt-tl-clock" data-presentation={clock}>
+      <div><h2>Camera timeline <small>{zone}</small></h2><div className="jt-tl-clock" data-presentation={clock}>
         {clock !== undefined ? precisionTime(clock) : '—'}<small> Presented time</small>
       </div></div>
       {view && bounds && <div className="jt-tl-controls" role="group" aria-label="Timeline controls">
@@ -176,23 +198,23 @@ export function CameraTimeline({ active, recordings, match, observations, presen
         <button type="button" className="button button-secondary" aria-label="Pan timeline later" disabled={view.end >= bounds.end} onClick={() => move(1, .5)}>→</button>
         <button type="button" className="button button-secondary" aria-label="Zoom timeline in" disabled={span <= 1000} onClick={() => move(.5)}>+</button>
         <button type="button" className="button button-secondary" aria-label="Zoom timeline out" disabled={span >= bounds.end - bounds.start} onClick={() => move(2)}>−</button>
-        <button type="button" className="button button-secondary" onClick={() => { setManualView(undefined); setCursor(undefined); setNotice(''); }}>Reset view</button>
+        <button type="button" className="button button-secondary" onClick={() => { setViewport(undefined); setCursor(undefined); setBlocked(undefined); setNotice(''); }}>Reset view</button>
       </div>}
     </header>
     {view && anchor !== undefined ? <>
-      <div className="jt-tl-date">{fullTime(view.start)} to {fullTime(view.end)} UTC</div>
-      <div className="jt-tl-chart">
-        <div className="jt-tl-labels" aria-hidden="true"><span>Recorded</span><span>Indexed</span><span>Search window</span><span>Observations</span><span>Gaps / unknown</span></div>
+      <div className="jt-tl-date">{fullTime(view.start)} to {fullTime(view.end)}</div>
+      <div className={'jt-tl-chart' + (evidenceExpanded ? ' jt-tl-expanded' : '')}>
+        <div className="jt-tl-labels" aria-hidden="true"><span>Recorded</span><span className="jt-tl-detail">Indexed</span><span className="jt-tl-detail">Search window</span><span className="jt-tl-detail">Observations</span><span>Gaps / unknown</span></div>
         <div className="jt-tl-plot" tabIndex={0} role="slider" aria-label="Browse camera timeline"
           data-start={view.start} data-end={view.end} aria-describedby="jt-tl-help" aria-valuemin={0} aria-valuemax={span / 1000}
-          aria-valuenow={(anchor - view.start) / 1000} aria-valuetext={fullTime(anchor) + ' UTC' + (label ? ', ' + label : '')}
+          aria-valuenow={(anchor - view.start) / 1000} aria-valuetext={fullTime(anchor) + ' ' + zone + (label ? ', ' + label : '')}
           onKeyDown={keyboard} onPointerMove={event => { if (event.pointerType !== 'touch') browse(positions(event)); }}
-          onPointerLeave={() => setCursor(undefined)} onBlur={() => setCursor(undefined)}
+          onPointerCancel={() => setCursor(undefined)} onPointerLeave={() => setCursor(undefined)} onBlur={() => setCursor(undefined)}
           onClick={event => select(positions(event))}>
           <div className="jt-tl-row" aria-hidden="true">{timeline.recorded.map(row => band(row, row.recording.video_id === active.video_id ? 'recorded current' : 'recorded', row.recording.video_id))}</div>
-          <div className="jt-tl-row" aria-hidden="true">{timeline.indexed.map(row => band(row, 'indexed', row.recording.video_id))}</div>
-          <div className="jt-tl-row" aria-hidden="true">{matchInterval && matchInterval.end > matchInterval.start && band(matchInterval, 'match', 'match')}</div>
-          <div className="jt-tl-row" aria-hidden="true"><svg viewBox="0 0 10000 13" preserveAspectRatio="none"><path d={dots} vectorEffect="non-scaling-stroke" /></svg></div>
+          <div className="jt-tl-row jt-tl-detail" aria-hidden="true">{timeline.indexed.map(row => band(row, 'indexed', row.recording.video_id))}</div>
+          <div className="jt-tl-row jt-tl-detail" aria-hidden="true">{matchInterval && matchInterval.end > matchInterval.start && band(matchInterval, 'match', 'match')}</div>
+          <div className="jt-tl-row jt-tl-detail" aria-hidden="true"><svg viewBox="0 0 10000 13" preserveAspectRatio="none"><path d={dots} vectorEffect="non-scaling-stroke" /></svg></div>
           <div className="jt-tl-row" aria-hidden="true">{timeline.gaps.map(row => band(row, 'gap', 'gap' + row.start, 'Known gap'))}
             {timeline.unknown.map(row => band(row, 'unknown', 'unknown' + row.start, 'Unknown coverage'))}</div>
           {clock !== undefined && belongsTo(clock, view) && <i aria-hidden="true" className="jt-tl-presented" style={{ left: pos(clock) + '%' }} />}
@@ -200,18 +222,25 @@ export function CameraTimeline({ active, recordings, match, observations, presen
         </div>
       </div>
       <div className="jt-tl-ticks" aria-hidden="true">{[0, .25, .5, .75, 1].map(fraction =>
-        <time key={fraction}>{new Date(view.start + span * fraction).toISOString().slice(11, 19)}</time>)}</div>
-      <p id="jt-tl-help">Arrow keys browse. Enter seeks within the open recording. Page Up and Page Down pan.
+        <time key={fraction}>{(span < 5000 ? precisionTime : tick)(view.start + span * fraction)}</time>)}</div>
+      <p id="jt-tl-help">Arrow keys browse. Enter opens the selected time. Page Up and Page Down pan.
         {' '}Hollow bands mark known gaps and dotted bands mark unknown coverage. Each observation is one recorded sample.</p>
-      {(label || notice) && <div className="jt-tl-selection">
-        {label && visibleCursor !== undefined && <div><strong>{label}</strong><br />{fullTime(visibleCursor)} UTC · {precisionTime(visibleCursor)}</div>}
+      <button type="button" className="button button-secondary jt-tl-disclosure" aria-expanded={evidenceExpanded}
+        onClick={() => setEvidenceExpanded(!evidenceExpanded)}>{evidenceExpanded ? 'Hide evidence lanes' : 'Show evidence lanes'}</button>
+      {requested !== undefined && <p>Requested time · {exactDate(requested)}</p>}
+      {(notice || boundary) && <div className="jt-tl-selection">
+        <p role="status">{notice || boundary?.message}</p>
+        {next && <button type="button" className="button button-secondary"
+          onClick={() => { setBlocked(undefined); setNotice(''); navigate(next, next.start); }}>Jump to next available recording</button>}
+      </div>}
+      {label && <div className="jt-tl-selection">
+        {label && visibleCursor !== undefined && <div><strong>{label}</strong><br />{exactDate(visibleCursor)}</div>}
         {key && <div className="jt-tl-preview">
           {preview?.url && target && preview.presentation !== undefined
             ? <figure><img src={preview.url} alt="Verified frame from the indicated recording" />
-              <figcaption>{precisionTime(target.start + preview.presentation * 1000)} UTC · Verified preview</figcaption></figure>
+              <figcaption>{precisionTime(target.start + preview.presentation * 1000)} · Verified preview</figcaption></figure>
             : <span>{preview?.message ?? 'Loading preview…'}</span>}
         </div>}
-        {notice && <p role="status">{notice}</p>}
       </div>}
     </> : <p>Absolute coverage is unavailable for this camera. Recording-relative playback remains available.</p>}
     {timeline.undated > 0 && <p>{timeline.undated} recording{timeline.undated === 1 ? ' is' : 's are'} missing usable capture times.</p>}

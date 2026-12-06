@@ -70,7 +70,7 @@ export function makeCameraTimeline(cameraId: string, recordings: Recording[]) {
     if (bounds.start < covered[0].start) unknown.unshift({ start: bounds.start, end: covered[0].start });
     if (covered.at(-1)!.end < bounds.end) unknown.push({ start: covered.at(-1)!.end, end: bounds.end });
   }
-  return { bounds, recorded, indexed, gaps, unknown, undated };
+  return { bounds, recorded, indexed, gaps, unknown, unavailable: missing, undated };
 }
 
 export function timelineSegmentAt(segments: TimelineSegment[], at: number, activeId: string) {
@@ -83,4 +83,15 @@ export function constrainViewport(start: number, span: number, bounds: TimeInter
   const width = Math.min(bounds.end - bounds.start, Math.max(1000, span));
   const left = Math.max(bounds.start, Math.min(bounds.end - width, start));
   return { start: left, end: left + width };
+}
+
+// A boundary may continue only if a playable interval contains the exact end.
+// A later recording is offered separately and requires an explicit request.
+export function followingRecording(segments: TimelineSegment[], at: number, activeId: string) {
+  return segments.reduce<TimelineSegment | undefined>((next, segment) => {
+    if (segment.recording.video_id === activeId || segment.start < at) return next;
+    if (!next || segment.start < next.start || (segment.start === next.start
+      && segment.recording.video_id < next.recording.video_id)) return segment;
+    return next;
+  }, undefined);
 }

@@ -1,5 +1,7 @@
 # Surveillance workflow coverage
 
+Connected historical investigation resolves authorized overlaps, continues at exact recorded boundaries and requires an explicit jump over gaps. Evidence and undo context remain recording-scoped. See [Stage 7.3](PHASE_REPORTS/PHASE_07_3.md).
+
 Camera timeline coverage now includes separate recorded, indexed, selected search, verified sample and gap lanes. The same authorized workspace serves verified frame previews and retains explicit same-recording seeking. Verify measured outcomes and exclusions in [Stage 7.2](PHASE_REPORTS/PHASE_07_2.md).
 
 | Workflow | JarvisTrace Phase 2 |

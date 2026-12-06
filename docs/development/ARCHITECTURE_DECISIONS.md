@@ -1,5 +1,7 @@
 # Architecture decisions
 
+Stage 7.3 keeps capture-time selection and the viewport in the camera workspace. A new source changes the recording-player identity, which disposes the old decoder and optical state. Exact-frame verification remains stage-local and protected previews retain the Stage 7.2 contract. See [the playback specification](PHASE_REPORTS/PHASE_07_3_SPEC.md).
+
 Stage 7.2 derives camera coverage from the existing permission-scoped recording catalogue. The browser uses the Stage 7.1 presentation event for the absolute playhead and makes preview requests only after a stable time selection. The preview API caches small JPEGs and private digest-bound snapshots, with current authorization enforced before lookup and again before response. See [Stage 7.2](PHASE_REPORTS/PHASE_07_2.md).
 
 ## Phase 2 camera and recording contracts

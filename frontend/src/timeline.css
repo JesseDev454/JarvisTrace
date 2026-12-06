@@ -1,7 +1,7 @@
 .jt-camera-timeline {
   --jt-tl-label: 112px;
   min-width: 0;
-  margin-block: 14px;
+  margin-block: 0 12px;
   padding: 13px;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -45,4 +45,13 @@
   .jt-camera-timeline { --jt-tl-label: 78px; padding: 9px; }
   .jt-tl-ticks time:nth-child(even) { display: none; }
   .jt-tl-labels { font-size: 10px; }
+}
+.jt-tl-chart:not(.jt-tl-expanded) :is(.jt-tl-labels,.jt-tl-plot) { grid-template-rows: repeat(2, 21px); }
+.jt-tl-chart:not(.jt-tl-expanded) .jt-tl-detail { display: none; }
+.jt-tl-disclosure { margin-top: 6px; }
+.jt-tl-head :is(h2,.jt-tl-clock) small { margin-inline-start: .4em; }
+.jt-connected-seek { margin-bottom: 0; }
+.jt-tl-ticks time { white-space: nowrap; }
+@media (max-width: 600px) {
+  .jt-tl-ticks { font-size: 9px; }
 }

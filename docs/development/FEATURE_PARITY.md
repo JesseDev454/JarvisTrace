@@ -1,5 +1,7 @@
 # Surveillance workflow coverage
 
+Stage 8.2 adds authenticated search-model readiness while preserving camera playback during initialization. Reviewed-text search skips MiniLM when authorized footage has no compatible evidence. See [Stage 8.2](PHASE_REPORTS/PHASE_08_2.md).
+
 Controlled finalized-segment processing now publishes verified recording-local observations and frame embeddings together. Live single-camera and short two-camera checks passed. Sustained-workload readiness remains open. See [Stage 8.1](PHASE_REPORTS/PHASE_08_1.md).
 
 Connected historical investigation resolves authorized overlaps, continues at exact recorded boundaries and requires an explicit jump over gaps. Evidence and undo context remain recording-scoped. See [Stage 7.3](PHASE_REPORTS/PHASE_07_3.md).

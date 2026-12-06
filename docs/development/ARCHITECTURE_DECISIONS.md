@@ -1,5 +1,7 @@
 # Architecture decisions
 
+Stage 8.2 uses process-local OpenCLIP and YOLO caches with fresh trackers per recording. PostgreSQL fences successful publication at commit with a wall-clock lease check. See [the lifecycle](PHASE_REPORTS/PHASE_08_2_LIFECYCLE.md).
+
 Stage 8.1 extends the existing PostgreSQL queue and one-worker process. It replays durable recorder-completion receipts, atomically commits observations with required index coverage, and does not infer finalization from files still being written. See [the lifecycle contract](PHASE_REPORTS/PHASE_08_1_LIFECYCLE.md).
 
 Stage 7.3 keeps capture-time selection and the viewport in the camera workspace. A new source changes the recording-player identity, which disposes the old decoder and optical state. Exact-frame verification remains stage-local and protected previews retain the Stage 7.2 contract. See [the playback specification](PHASE_REPORTS/PHASE_07_3_SPEC.md).

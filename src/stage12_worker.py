@@ -45,7 +45,8 @@ def process_next(store=None, *, indexer=None, worker_id=None, semantic_frames=Fa
         if segment_processor is not None:
             from src.continuous_segments import LeaseLost, emit
             identity=dict(job_id=job['job_id'],video_id=job['video_id'])
-            emit('segment_processing_started',queue_wait_seconds=job.get('queue_wait_seconds'),**identity)
+            emit('segment_processing_started',queue_wait_seconds=job.get('queue_wait_seconds'),
+                 claimed_at=job['claimed_at'].isoformat(),**identity)
             try:
                 return dict(identity,**segment_processor.process(store,job,worker_id))
             except LeaseLost:
@@ -115,6 +116,7 @@ def main():
     parser.add_argument('--continuous-segments',action='store_true',
                         help='Opt in to finalized-segment tracking and atomic index publication')
     parser.add_argument('--weights',type=Path)
+    parser.add_argument('--prewarm-models',action='store_true',help='Load models in the opted-in worker before claiming jobs')
     parser.add_argument('--output-root',type=Path,default=Path('outputs/stage10'))
     parser.add_argument('--device',choices=('0','cpu'),default='0')
     args=parser.parse_args()
@@ -122,6 +124,8 @@ def main():
         parser.error('--continuous-segments requires --weights and runs as a separate worker loop')
     if not .2 <= args.poll_seconds <= 60 or args.max_jobs is not None and args.max_jobs < 1:
         parser.error('Poll interval must be 0.2 to 60 seconds and job limit must be positive')
+    if args.prewarm_models and not args.continuous_segments:
+        parser.error('--prewarm-models requires --continuous-segments')
     if args.semantic_frames and not args.once:
         parser.error('--semantic-frames requires --once')
     from src.continuous_segments import workstation_slot
@@ -129,7 +133,7 @@ def main():
         if args.continuous_segments:
             from src.continuous_segments import SegmentProcessor, run_segments
             run_segments(PostgresWorkspaceStore(),SegmentProcessor(args.weights,args.output_root,args.device),
-                         poll_seconds=args.poll_seconds,max_jobs=args.max_jobs)
+                         poll_seconds=args.poll_seconds,max_jobs=args.max_jobs,prewarm=args.prewarm_models)
         elif args.once:
             with workstation_slot():
                 result=process_next(semantic_frames=args.semantic_frames)

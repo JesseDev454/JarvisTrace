@@ -65,7 +65,7 @@ def replay_finalizations(spool, token, port):
             if entry.stat().st_size > 8192:
                 raise ValueError('Notification exceeds size bound')
             payload = json.loads(entry.read_text(encoding='utf-8-sig'))
-            if not isinstance(payload, dict) or set(payload) != {'path', 'segment_path'}:
+            if not isinstance(payload, dict) or not {'path','segment_path'} <= set(payload) <= {'path','segment_path','notified_at'}:
                 raise ValueError('Invalid segment notification')
             request = Request(f'http://127.0.0.1:{port}/api/mediamtx/segment',
                               data=json.dumps(payload).encode(),
@@ -111,12 +111,36 @@ class SegmentProcessor:
         self.device = device
         self.output_root.mkdir(parents=True, exist_ok=True)
 
+        self.detector = None
+        self.detector_digest = None
+
+    def prepare(self):
+        from ultralytics import YOLO
+        from src.stage10 import _file_hash
+
+        if self.detector is None:
+            started = perf_counter()
+            self.detector_digest = _file_hash(self.weights)
+            self.detector = YOLO(str(self.weights))
+            emit('model_initialized', model='YOLO', seconds=perf_counter()-started)
+
     def has_headroom(self):
         from src.stage12 import app_setting
         storage = Path(app_setting('JARVISTRACE_STORAGE_ROOT', 'scene-search-prototype/videos/managed'))
         storage = storage.resolve()
         storage.mkdir(parents=True, exist_ok=True)
-        return all(shutil.disk_usage(root).free >= MIN_DISK_BYTES for root in (self.output_root, storage))
+        import psutil
+        if not all(shutil.disk_usage(root).free >= MIN_DISK_BYTES for root in (self.output_root, storage)):
+            return False
+        if psutil.virtual_memory().available < 2 * 1024 ** 3:
+            return False
+        if self.device != 'cpu':
+            import torch
+            if not torch.cuda.is_available():
+                raise RuntimeError('CUDA was requested but unavailable')
+            free, total = torch.cuda.mem_get_info(int(self.device))
+            return min(free, GPU_BUDGET_BYTES - (total - free)) >= 1024 ** 3
+        return True
 
     def process(self, store, job, worker_id):
         from src.clip_encoder import OpenCLIPEmbedder
@@ -144,11 +168,15 @@ class SegmentProcessor:
                 raise RuntimeError('Less than one GiB of free device memory')
             torch.cuda.set_per_process_memory_fraction(min(GPU_BUDGET_BYTES / total, .95), int(self.device))
 
-        emit('tracking_started',video_id=video_id)
+        reused_detector = self.detector is not None
+        self.prepare()
+        emit('tracking_started',video_id=video_id,detector_reused=reused_detector)
         with TemporaryDirectory(prefix='jt-segment-') as scratch:
             tracked = run(source, self.weights, Path(scratch) / 'analysis', recording['camera_id'],
                           video_id, 5, duration, self.device, require_complete=True, max_pixels=MAX_PIXELS,
-                          write_crops=False)
+                          write_crops=False,detector=self.detector)
+        if tracked['weights_sha256'] != self.detector_digest:
+            raise ValueError('The loaded detector weights changed on disk; restart the worker')
         if tracked['source_sha256'] != job['source_sha256']:
             raise ValueError('Source changed during tracking')
         history = analyze(tracked, duration=duration)
@@ -169,6 +197,7 @@ class SegmentProcessor:
         encoder_started = perf_counter()
         encoder = OpenCLIPEmbedder.get_instance(device='cpu' if self.device == 'cpu' else 'cuda:' + self.device)
         encoder_ready_seconds = perf_counter() - encoder_started
+        transaction_started = perf_counter()
         with store.connect() as connection:
             visual = VisualIndex(write_connection=connection)
             indexed = index_recording(video_id, every_seconds=1, max_frames=MAX_SEGMENT_SECONDS + 1, batch_size=8,
@@ -187,7 +216,15 @@ class SegmentProcessor:
                                     coverage_end_seconds=duration, crop_revision=crop_revision,
                                     observation_report=history, connection=connection):
                 raise LeaseLost('Processing lease expired before publication')
-        return dict(status='ready', coverage_end_seconds=duration, detection_seconds=tracked['inference_seconds'],
+        committed_at = datetime.now(timezone.utc).isoformat()
+        gpu = {}
+        if self.device != 'cpu':
+            gpu = dict(cuda_allocated_bytes=torch.cuda.memory_allocated(int(self.device)),
+                       cuda_reserved_bytes=torch.cuda.memory_reserved(int(self.device)))
+        return dict(status='ready',committed_at=committed_at,
+                    transaction_seconds=perf_counter()-transaction_started,detector_reused=reused_detector,
+                    decode_seconds=tracked['decode_seconds']+indexed['decode_seconds'],
+                    tracker_setup_seconds=tracked['tracker_setup_seconds'],**gpu, coverage_end_seconds=duration, detection_seconds=tracked['inference_seconds'],
                     tracking_seconds=tracked['tracker_seconds'], verification_seconds=verification_seconds,
                     encoder_ready_seconds=encoder_ready_seconds,embedding_seconds=indexed['embedding_seconds'],
                     index_write_seconds=indexed['index_write_seconds'],
@@ -198,7 +235,7 @@ class SegmentProcessor:
                     source_fps=tracked['source_fps'], elapsed_seconds=perf_counter() - started)
 
 
-def run_segments(store, processor, *, poll_seconds, max_jobs=None):
+def run_segments(store, processor, *, poll_seconds, max_jobs=None, prewarm=False):
     from psycopg import OperationalError
     from src.stage12_worker import process_next
 
@@ -215,8 +252,15 @@ def run_segments(store, processor, *, poll_seconds, max_jobs=None):
                 replay_finalizations(spool, token, port)
                 has_space = processor.has_headroom()
                 if perf_counter() - last_heartbeat >= 15:
-                    emit('worker_status', queue=store.segment_queue_counts(), disk_headroom=has_space)
+                    emit('worker_status', queue=store.segment_queue_counts(), resource_headroom=has_space)
                     last_heartbeat = perf_counter()
+                if prewarm and has_space:
+                    from src.clip_encoder import OpenCLIPEmbedder
+                    started = perf_counter()
+                    processor.prepare()
+                    OpenCLIPEmbedder.get_instance(device='cpu' if processor.device == 'cpu' else 'cuda:' + processor.device)
+                    emit('worker_models_ready',seconds=perf_counter()-started)
+                    prewarm = False
                 result = process_next(store, segment_processor=processor) if has_space else None
                 if result is not None:
                     completed += 1

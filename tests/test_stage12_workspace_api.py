@@ -97,6 +97,39 @@ class WorkspaceApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/session').json()['setup_required'],True)
         self.assertEqual(self.client.get('/api/jobs').status_code,401)
 
+    def test_opt_in_prewarm_allows_media_and_text_search_during_initialization(self):
+        from threading import Event
+        from unittest.mock import patch
+        entered, release = Event(), Event()
+
+        class Encoder:
+            device_str='cpu'
+            def encode_text(self, _query):
+                return None
+
+        def slow_encoder():
+            entered.set()
+            if not release.wait(5):
+                raise RuntimeError('Fixture did not release model initialization')
+            return Encoder()
+
+        with patch.dict(os.environ,{'JARVISTRACE_SEARCH_PREWARM':'1'}), patch('src.stage10._encoder',slow_encoder):
+            app=create_app(catalog=self.catalog,store=self.store,
+                           search_fn=lambda *a,**k: dict(comparison={'text':[]},candidate_counts={},
+                                                        limitations='fixture',text_diagnostics={}))
+            with TestClient(app,base_url='http://127.0.0.1',client=('127.0.0.1',1234)) as client:
+                try:
+                    self.assertTrue(entered.wait(3))
+                    self.assertEqual(client.get('/api/search/readiness').status_code,401)
+                    client.post('/api/setup/admin',json={'display_name':'Admin','email':'warm@example.test',
+                                                        'password':'isolated-fixture-pass'})
+                    self.assertEqual(client.get('/api/search/readiness').json()['visual'],'warming')
+                    self.assertEqual(client.get('/api/recordings').status_code,200)
+                    self.assertEqual(client.post('/api/search',json={'query':'bag'}).status_code,503)
+                    self.assertEqual(client.post('/api/search',json={'query':'bag','mode':'text'}).status_code,200)
+                finally:
+                    release.set()
+
     def test_fastapi_serves_the_built_frontend_bundle(self):
         page=self.client.get('/')
         self.assertEqual(page.status_code,200)

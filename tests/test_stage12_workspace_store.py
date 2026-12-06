@@ -107,7 +107,7 @@ class WorkspaceStoreTests(unittest.TestCase):
         sql, params = connection.calls[0]
         self.assertIn("lease_owner=%s", sql)
         self.assertIn("status='processing'", sql)
-        self.assertIn("lease_until>now()", sql)
+        self.assertIn("lease_until>clock_timestamp()", sql)
         self.assertEqual(params, ("ready", None, "job-9", "worker-old"))
         self.assertEqual(len(connection.calls), 1)
 

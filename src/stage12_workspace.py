@@ -269,8 +269,8 @@ class PostgresWorkspaceStore:
                 (video_id,filename,source_type,source_sha256,capture_start,capture_timezone,coverage_start,coverage_start))
             conn.execute("INSERT INTO indexing_jobs(job_id,video_id) VALUES (%s,%s)", (job_id,video_id))
             if segment_event:
-                conn.execute("""INSERT INTO mediamtx_segment_events(event_id,camera_id,source_sha256,video_id)
-                    VALUES (%s,%s,%s,%s)""",(segment_event[0],camera_id,source_sha256,video_id))
+                conn.execute("""INSERT INTO mediamtx_segment_events(event_id,camera_id,source_sha256,video_id,notified_at)
+                    VALUES (%s,%s,%s,%s,%s)""",(segment_event[0],camera_id,source_sha256,video_id,segment_event[1] if len(segment_event)>1 else None))
         if segment_event:
             return dict(job_id=job_id,video_id=video_id,status='queued',duplicate=False)
         return job_id
@@ -354,8 +354,8 @@ class PostgresWorkspaceStore:
                    crop_revision=None, observation_report=None, connection=None):
         with (nullcontext(connection) if connection is not None else self.connect()) as conn:
             row = conn.execute("""UPDATE indexing_jobs SET status=%s,failure_reason=%s,lease_owner=NULL,
-                lease_until=NULL,updated_at=now() WHERE job_id=%s AND lease_owner=%s AND status='processing'
-                AND lease_until>now()
+                lease_until=NULL,updated_at=clock_timestamp() WHERE job_id=%s AND lease_owner=%s AND status='processing'
+                AND lease_until>clock_timestamp()
                 RETURNING video_id""", (status, failure_reason, job_id, worker_id)).fetchone()
             if row:
                 if coverage_end_seconds is None:
@@ -388,26 +388,26 @@ class PostgresWorkspaceStore:
         with self.connect() as conn:
             conn.execute("""WITH expired AS (UPDATE indexing_jobs SET status='failed',
                 failure_reason='Worker stopped before completing the job',lease_owner=NULL,lease_until=NULL,updated_at=now()
-                WHERE status='processing' AND lease_until<now() AND attempt_count>=3 RETURNING video_id)
+                WHERE status='processing' AND lease_until<=clock_timestamp() AND attempt_count>=3 RETURNING video_id)
                 UPDATE app_recordings SET status='failed' WHERE video_id IN (SELECT video_id FROM expired)""")
             return conn.execute("""WITH candidate AS (
                 SELECT job_id FROM indexing_jobs WHERE attempt_count<3 AND
                     (NOT %s OR EXISTS (SELECT 1 FROM mediamtx_segment_events e WHERE e.video_id=indexing_jobs.video_id)) AND
-                    (status='queued' OR (status='processing' AND lease_until<now()))
+                    (status='queued' OR (status='processing' AND lease_until<=clock_timestamp()))
                 ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1)
                 , claimed AS (
                 UPDATE indexing_jobs j SET status='processing',attempt_count=attempt_count+1,
-                    lease_owner=%s,lease_until=now()+interval '15 minutes',failure_reason=NULL,updated_at=now()
+                    lease_owner=%s,lease_until=clock_timestamp()+interval '15 minutes',failure_reason=NULL,updated_at=now()
                 FROM candidate c WHERE j.job_id=c.job_id
-                RETURNING j.job_id,j.video_id,extract(epoch FROM now()-j.created_at) AS queue_wait)
+                RETURNING j.job_id,j.video_id,clock_timestamp() AS claimed_at,extract(epoch FROM clock_timestamp()-j.created_at) AS queue_wait)
                 UPDATE app_recordings a SET status='processing'
                 FROM claimed c WHERE a.video_id=c.video_id
-                RETURNING c.job_id,c.video_id,a.source_sha256,c.queue_wait::double precision AS queue_wait_seconds""", (finalized_only,worker_id)).fetchone()
+                RETURNING c.job_id,c.video_id,a.source_sha256,c.queue_wait::double precision AS queue_wait_seconds,c.claimed_at""", (finalized_only,worker_id)).fetchone()
 
     def heartbeat_job(self, job_id, worker_id):
         with self.connect() as conn:
-            return conn.execute("""UPDATE indexing_jobs SET lease_until=now()+interval '15 minutes',updated_at=now()
-                WHERE job_id=%s AND lease_owner=%s AND status='processing' AND lease_until>now() RETURNING job_id""",
+            return conn.execute("""UPDATE indexing_jobs SET lease_until=clock_timestamp()+interval '15 minutes',updated_at=now()
+                WHERE job_id=%s AND lease_owner=%s AND status='processing' AND lease_until>clock_timestamp() RETURNING job_id""",
                 (job_id,worker_id)).fetchone() is not None
 
 

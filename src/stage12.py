@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+from contextlib import asynccontextmanager
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -35,6 +37,7 @@ from src.playback_timing import PresentationTimingError, expected_observation_ti
 from src.pg_config import ROOT, open_database
 from src.camera_infrastructure import camera_health, media_paths, open_live_asset
 from src.stage11 import search
+from src.model_lifecycle import log_event
 from src.stage12_ingest import (MAX_UPLOAD_BYTES, parse_browser_datetime, segment_ids,
     segment_start_from_record_path, sha256_file, store_upload)
 from src.timeline_preview import PREVIEW_STEP_MS, PreviewBusy, TimelinePreviewCache
@@ -364,6 +367,7 @@ class MediaMTXSegmentRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
     path:str=Field(min_length=1,max_length=120)
     segment_path:str=Field(min_length=1,max_length=2048)
+    notified_at: datetime|None=None
 
 
 def public_evidence(value):
@@ -412,7 +416,35 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
     store=store or PostgresWorkspaceStore()
     evidence_catalog=EvidenceCatalog([ROOT/'outputs/stage10/images',*allowed_roots])
     lock=threading.Lock()
-    app=FastAPI(title='JarvisTrace Search',docs_url=None,redoc_url=None,openapi_url=None)
+    visual_readiness='on_demand'
+
+    def prewarm_visual():
+        nonlocal visual_readiness
+        started=time.perf_counter()
+        try:
+            from src.stage10 import _encoder
+            encoder=_encoder()
+            encoder.encode_text('camera footage')
+            visual_readiness='ready'
+            log_event('search_prewarm_ready',seconds=time.perf_counter()-started,device=encoder.device_str)
+        except Exception as error:
+            visual_readiness='unavailable'
+            log_event('search_prewarm_failed',error_type=type(error).__name__)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        nonlocal visual_readiness
+        task=None
+        if app_setting('JARVISTRACE_SEARCH_PREWARM')=='1':
+            visual_readiness='warming'
+            task=asyncio.create_task(asyncio.to_thread(prewarm_visual))
+        try:
+            yield
+        finally:
+            if task is not None:
+                await task
+
+    app=FastAPI(title='JarvisTrace Search',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     app.state.store=store
     app.state.catalog=catalog
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost','[::1]'])
@@ -588,13 +620,24 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         store.set_crop_search_setting(enabled)
         return {'crop_search_enabled':enabled}
 
+    @app.get('/api/search/readiness')
+    def search_readiness(request:Request):
+        current_user(request)
+        return dict(visual=visual_readiness,text='on_demand')
+
     @app.post('/api/search')
     def run_search(body:SearchRequest,request:Request):
         user=current_user(request)
         if body.camera_id and user['role']!='administrator' and body.camera_id not in user.get('cameras',[]):
             raise HTTPException(403,'This camera is outside your access')
+        if body.mode!='text' or body.semantic_sources:
+            if visual_readiness=='warming':
+                raise HTTPException(503,'Visual search is starting. You can view recordings while it loads.')
+            if visual_readiness=='unavailable':
+                raise HTTPException(503,'Visual search could not start. Check the cached model and restart the search service.')
         if not lock.acquire(blocking=False):
             raise HTTPException(503,'A search is already running. Try again shortly.')
+        started=time.perf_counter()
         try:
             refresh_catalog()
             args=body.model_dump(exclude={'query','mode','semantic_sources','category','offset',
@@ -662,6 +705,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         except Exception:
             raise HTTPException(503,'Search unavailable. Check the local database, indexed recordings and cached models.') from None
         finally:
+            log_event('search_request',mode=body.mode,seconds=time.perf_counter()-started)
             lock.release()
 
     @app.get('/api/cameras')
@@ -827,7 +871,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             result=store.enqueue_recording(video_id=saved['video_id'],camera_id=camera['camera_id'],path=saved['path'],
                 filename=saved['filename'],fps=saved['fps'],duration=saved['duration_seconds'],
                 source_sha256=saved['source_sha256'],source_type=camera.get('source_type','mediamtx'),capture_start=captured,
-                capture_timezone='UTC' if captured else None,segment_event=(event_id,))
+                capture_timezone='UTC' if captured else None,
+                segment_event=(event_id,body.notified_at) if body.notified_at is not None else (event_id,))
             return dict(job_id=result['job_id'],video_id=result['video_id'],status=result['status'],duplicate=result['duplicate'])
         except HTTPException: raise
         except ValueError as exc: raise HTTPException(422,str(exc)) from None

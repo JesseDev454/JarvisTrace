@@ -1,6 +1,6 @@
 # Stage 8.1 · Continuous Segment Processing
 
-**Decision** · Bounded functional pass for opt-in operation in the isolated lab. Ready for user review. Phase 7 is closed at `24a8b49`. Stage 8.2 and sustained deployment remain gated.
+**Decision** · Bounded functional pass for opt-in operation in the isolated lab. Accepted by the user at `7dbcd6c`. Phase 7 is closed at `24a8b49`. Sustained deployment remains gated.
 
 ## Preflight and scope
 
@@ -54,4 +54,4 @@ The production API returned a ranked result with a 206 supporting video range re
 
 The implementation adds `src/continuous_segments.py`, migration `0008_continuous_processing` and the worker, tracking, indexing, workspace/API and recorder-hook changes in the patch. The frontend change is confined to truthful status labels. The package includes the lifecycle and Phase 8 plan, PostgreSQL regression cases, resource samples, failure logs, screenshot evidence and the production walkthrough.
 
-The Stage 8.2 awaits explicit approval. Recorder-to-spool failures before durable receipt creation, stuck or overfull storage, scheduled derivative cleanup, cold model initialization, broad preview bottlenecks, persistent fullscreen, autonomous multi-camera reliability, and physical commissioning remain limitations. Continuous processing stays off in normal production startup.
+The Stage 8.2 was approved to proceed. See [the Stage 8.2 report](PHASE_08_2.md). Recorder-to-spool failures before durable receipt creation, stuck or overfull storage, scheduled derivative cleanup, cold model initialization, broad preview bottlenecks, persistent fullscreen, autonomous multi-camera reliability, and physical commissioning remain limitations. Continuous processing stays off in normal production startup.

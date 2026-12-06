@@ -69,6 +69,23 @@ class ReviewedTextTests(unittest.TestCase):
                 VALUES('a',%s,0,4,'approved movement','vlm','prompt',%s,%s,'report.json')''',
                 (scene,Jsonb(ids),Jsonb(times)))
 
+    def test_empty_authorized_scope_does_not_load_text_model(self):
+        result = self.text_index.search(lambda: self.fail('MiniLM must remain unloaded'),camera_ids=['unassigned'])
+        self.assertEqual(result['results'], [])
+
+    def test_guarded_lookup_preserves_rank_and_does_not_load_for_restricted_scope(self):
+        self.manual('first qualified label',start=0,end=1)
+        self.manual('second qualified label',start=4,end=5)
+        calls = []
+        def encode():
+            calls.append(1)
+            return self.vector
+        expected = self.text_index.search(self.vector,camera_ids=['CAM-A'])
+        self.assertEqual(self.text_index.search(encode,camera_ids=['CAM-A']),expected)
+        self.assertEqual(self.text_index.search(encode,camera_ids=['CAM-B'])['results'],[])
+        self.assertEqual(self.text_index.search(encode,start_seconds=7)['results'],[])
+        self.assertEqual(calls,[1])
+
     def test_manual_and_approved_temporal_only_exclude_arbitrary_scenes(self):
         manual,f=self.manual(start=0,end=1)
         _,g=self.manual('second manual frame',start=2,end=3)

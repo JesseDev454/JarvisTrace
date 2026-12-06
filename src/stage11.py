@@ -56,8 +56,11 @@ def search(query, *, camera_id=None, video_id=None, start_seconds=None,
         else:
             images=index.search(encoded,key,limit=candidate_limit,variant=variant,**visual_filters)
     if text_weight>0:
-        descriptions=(text_index or ReviewedTextIndex()).search(
-                    (text_embedder or embed_text)(query.strip()),limit=candidate_limit,**filters)
+        index=text_index or ReviewedTextIndex()
+        def encode_description():
+            return (text_embedder or embed_text)(query.strip())
+        descriptions=index.search(encode_description if isinstance(index,ReviewedTextIndex) else encode_description(),
+                                  limit=candidate_limit,**filters)
     texts=descriptions['results']
     candidate_settings=dict(settings,limit=100)
     raw_images = images if raw_images is None else raw_images

@@ -14,7 +14,7 @@ def take_sample(index, source_fps, sample_fps):
     return index == 0 or int(index * sample_fps / source_fps) > int((index - 1) * sample_fps / source_fps)
 
 
-def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=640, *, require_complete=False, max_pixels=None, write_crops=True):
+def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=640, *, require_complete=False, max_pixels=None, write_crops=True, detector=None):
     import cv2
     import numpy as np
     import psutil
@@ -29,14 +29,16 @@ def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=
         raise ValueError('Use 5 or 10 FPS and a duration of up to 300 seconds')
     if not weights.is_file():
         raise ValueError('Provide existing local weights')
-    model = YOLO(str(weights))
+    model = detector if detector is not None else YOLO(str(weights))
     if any(model.names.get(i) != label for i, label in CLASSES.items()):
         raise ValueError('Weights do not expose the expected portable object classes')
     root = Path(ultralytics.__file__).parent / 'cfg' / 'trackers'
     settings = {name: yaml.safe_load((root / (name + '.yaml')).read_text())
                 for name in ('bytetrack', 'botsort')}
+    tracker_started = time.perf_counter()
     trackers = {name: cls(SimpleNamespace(**settings[name]))
                 for name, cls in [('bytetrack', BYTETracker), ('botsort', BOTSORT)]}
+    tracker_setup_seconds = time.perf_counter() - tracker_started
     output.mkdir(parents=True, exist_ok=False)
     capture = cv2.VideoCapture(str(video))
     fps = capture.get(cv2.CAP_PROP_FPS)
@@ -57,19 +59,24 @@ def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=
     started = time.perf_counter()
     cpu = sum(process.cpu_times()[:2])
     peak_ram = 0
-    inference = 0.
+    inference = decode_seconds = 0.
     if device != 'cpu':
         torch.cuda.init()
         torch.cuda.reset_peak_memory_stats(int(device))
     try:
         for index in range(source_count if require_complete else int(seconds * fps)):
-            if not capture.grab():
+            decode_started = time.perf_counter()
+            grabbed = capture.grab()
+            decode_seconds += time.perf_counter() - decode_started
+            if not grabbed:
                 if require_complete:
                     raise ValueError('Recording ended before its declared final frame')
                 break
             if not take_sample(index, fps, rate):
                 continue
+            decode_started = time.perf_counter()
             ok, frame = capture.retrieve()
+            decode_seconds += time.perf_counter() - decode_started
             if not ok:
                 raise ValueError(f'Could not decode frame {index}')
             timestamp = index / fps
@@ -119,7 +126,8 @@ def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=
                   detector=dict(imgsz=imgsz, confidence=.1, max_det=100, device=device),
                   frames=frames, tracks=tracks, tracker_seconds=sums, elapsed=elapsed,
                   inference_seconds=inference, cpu_seconds=sum(process.cpu_times()[:2])-cpu,
-                  peak_sampled_rss=peak_ram, gpu_allocated_peak=torch.cuda.max_memory_allocated(int(device))
+                  peak_sampled_rss=peak_ram, decode_seconds=decode_seconds,tracker_setup_seconds=tracker_setup_seconds,
+                  gpu_allocated_peak=torch.cuda.max_memory_allocated(int(device))
                   if device != 'cpu' else None)
     temporary = output / 'analysis.tmp'
     temporary.write_text(json.dumps(report), encoding='utf-8')

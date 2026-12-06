@@ -76,7 +76,7 @@ class PostgresVisualIndexTests(unittest.TestCase):
         migrate(schema=self.schema)
         with open_database(schema=self.schema, readonly=True) as c:
             self.assertEqual(c.execute('SELECT md5(row_to_json(s)::text) AS digest FROM scenes s').fetchone()['digest'], self.original)
-            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0008_continuous_processing')
+            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0009_model_lifecycle')
             self.assertEqual(c.execute("SELECT format_type(atttypid,atttypmod) AS t FROM pg_attribute WHERE attrelid='visual_embeddings'::regclass AND attname='embedding'").fetchone()['t'], 'vector(512)')
 
     def test_finalized_job_rolls_back_index_until_atomic_publication(self):
@@ -120,6 +120,34 @@ class PostgresVisualIndexTests(unittest.TestCase):
         self.assertEqual(self.index.stats()['total_embeddings'],1)
         self.assertEqual(store.observation_report('closed','CAM-B','a'*64),history)
         self.assertIsNone(store.observation_report('closed','CAM-A','a'*64))
+
+    def test_open_publication_transaction_cannot_finish_after_wall_clock_expiry(self):
+        from src.stage12_workspace import PostgresWorkspaceStore
+        store = PostgresWorkspaceStore(lambda **kw: open_database(schema=self.schema, **kw))
+        store.create_camera('CAM-A','Recorder','mediamtx','camera-a')
+        job = store.enqueue_recording(video_id='closed',path='closed.mp4',filename='closed.mp4',
+            camera_id='CAM-A',fps=10,duration=10,source_type='mediamtx',source_sha256='a'*64,segment_event=('d'*64,))
+        store.claim_job('worker',finalized_only=True)
+        with store.connect() as conn:
+            conn.execute("UPDATE indexing_jobs SET lease_until=clock_timestamp()+interval '300 milliseconds' WHERE job_id=%s",(job['job_id'],))
+            conn.execute('SELECT pg_sleep(.4)')
+            self.assertFalse(store.finish_job(job['job_id'],'ready',worker_id='worker',coverage_end_seconds=10,connection=conn))
+        self.assertEqual(store.claim_job('replacement',finalized_only=True)['job_id'],job['job_id'])
+
+    def test_successful_finish_is_rolled_back_if_lease_expires_before_commit(self):
+        from src.stage12_workspace import PostgresWorkspaceStore
+        store = PostgresWorkspaceStore(lambda **kw: open_database(schema=self.schema, **kw))
+        store.create_camera('CAM-A','Recorder','mediamtx','camera-a')
+        job = store.enqueue_recording(video_id='closed',path='closed.mp4',filename='closed.mp4',
+            camera_id='CAM-A',fps=10,duration=10,source_type='mediamtx',source_sha256='a'*64,segment_event=('f'*64,))
+        store.claim_job('worker',finalized_only=True)
+        with store.connect() as conn:
+            conn.execute("UPDATE indexing_jobs SET lease_until=clock_timestamp()+interval '1 second' WHERE job_id=%s",(job['job_id'],))
+        with self.assertRaises(psycopg.errors.SerializationFailure):
+            with store.connect() as conn:
+                self.assertTrue(store.finish_job(job['job_id'],'ready',worker_id='worker',coverage_end_seconds=10,connection=conn))
+                conn.execute('SELECT pg_sleep(1.1)')
+        self.assertEqual(store.list_jobs()[0]['status'],'processing')
 
     def test_finalized_job_stops_after_three_expired_leases(self):
         from src.stage12_workspace import PostgresWorkspaceStore

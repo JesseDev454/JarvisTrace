@@ -4,6 +4,10 @@ from typing import Optional, Protocol, Sequence
 import numpy as np
 from PIL import Image
 import torch
+from threading import Lock
+from time import perf_counter
+
+from src.model_lifecycle import log_event
 
 DEFAULT_CLIP_MODEL_NAME = "ViT-B-32"
 DEFAULT_CLIP_PRETRAINED = "laion2b_s34b_b79k"
@@ -49,6 +53,7 @@ class VisualTextEncoder(Protocol):
 class OpenCLIPEmbedder:
     """Singleton-cached OpenCLIP image and text encoder running on CUDA when available."""
 
+    _instance_lock = Lock()
     _instance_cache: dict[tuple[str, str, str], "OpenCLIPEmbedder"] = {}
 
     def __init__(
@@ -93,14 +98,16 @@ class OpenCLIPEmbedder:
     ) -> "OpenCLIPEmbedder":
         """Load the OpenCLIP model once per (model_name, pretrained, device) key."""
         resolved_dev = str(device) if device is not None else ("cuda" if torch.cuda.is_available() else "cpu")
+        if resolved_dev == "cuda":
+            resolved_dev = f"cuda:{torch.cuda.current_device()}"
         cache_key = (model_name, pretrained, resolved_dev)
-        if cache_key not in cls._instance_cache:
-            cls._instance_cache[cache_key] = cls(
-                model_name=model_name,
-                pretrained=pretrained,
-                device=resolved_dev,
-            )
-        return cls._instance_cache[cache_key]
+        with cls._instance_lock:
+            if cache_key not in cls._instance_cache:
+                started = perf_counter()
+                cls._instance_cache[cache_key] = cls(model_name=model_name,pretrained=pretrained,device=resolved_dev)
+                log_event('model_initialized',model=cls._instance_cache[cache_key].model_id,
+                          seconds=perf_counter()-started,device=resolved_dev)
+            return cls._instance_cache[cache_key]
 
     @property
     def preprocess_description(self) -> str:

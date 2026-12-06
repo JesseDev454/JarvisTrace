@@ -12,6 +12,7 @@ if ([string]::IsNullOrWhiteSpace($env:MTX_PATH) -or [string]::IsNullOrWhiteSpace
 $payload = @{
     path = $env:MTX_PATH
     segment_path = $env:MTX_SEGMENT_PATH
+    notified_at = [DateTimeOffset]::UtcNow.ToString('o')
 } | ConvertTo-Json -Compress
 
 # Only the recorder completion hook writes a replayable notification. The

@@ -1,5 +1,7 @@
 # Known Phase 2 limitations
 
+Opt-in model prewarming still leaves a visual readiness interval. Overlapping optical pointer targets, larger media and preview optimization, and sustained performance remain open. See [Stage 8.2](PHASE_REPORTS/PHASE_08_2.md).
+
 Stage 8.1 previews and normal startup settings are preserved. Cold model initialization, spool notification loss before durable publication, orphan derivative cleanup and sustained worker/recorder capacity remain open. See [the Phase 8 backlog](PHASE_REPORTS/PHASE_08_PLAN.md).
 
 Stage 7.3 playback can exit fullscreen when the browser replaces its video element. Existing preview contention and long-file/concurrent load measurements remain Phase 8 work. See [Stage 7.3](PHASE_REPORTS/PHASE_07_3.md).

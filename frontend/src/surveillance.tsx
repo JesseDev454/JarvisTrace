@@ -2,6 +2,7 @@ import { AppearanceHistory, ObservationCoverage, observationSummary, observation
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ApiError, displayTimestamp, formatTime, recordingLabel, requestJSON } from './api';
 import { Feedback, Icon } from './foundation';
+import { boundPlaybackTime, localWindow } from './recording-time';
 import { useCameraLabelArrival } from './motion';
 import { LiveCameraVideo } from './live-video';
 import type { Camera, Recording } from './types';
@@ -183,6 +184,7 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
   const [frameSupported, setFrameSupported] = useState(false);
   const pendingFrame = useRef<PresentedFrame | undefined>(undefined);
   const pendingSeek = useRef<number | undefined>(undefined);
+  const requiredPresentation = useRef<number | undefined>(undefined);
   const seekOnMetadata = useRef<number | undefined>(undefined);
   const displayedFrame = useRef<number | undefined>(undefined);
   const history = useRecordingHistory(analysis ? recording.media_id : null, recording.video_id, recording.camera_id);
@@ -196,12 +198,14 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
   function invalidateFrame() {
     pendingFrame.current = undefined;
     pendingSeek.current = undefined;
+    requiredPresentation.current = undefined;
     hideFrame();
   }
 
-  function beginSeek(seconds: number) {
+  function beginSeek(seconds: number, exactFrame?: number) {
     invalidateFrame();
     pendingSeek.current = seconds;
+    requiredPresentation.current = exactFrame;
   }
 
   useEffect(() => {
@@ -247,14 +251,22 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
     const present: VideoFrameRequestCallback = (_now, metadata) => {
       const dimensionsMatch = metadata.width === video.videoWidth && metadata.height === video.videoHeight;
       const presented = { seconds: metadata.mediaTime, width: metadata.width, height: metadata.height };
-      if (analysis && dimensionsMatch && Number.isFinite(presented.seconds)) {
-        const target = pendingSeek.current;
-        if (target !== undefined && Math.abs(presented.seconds - target) <= .05) pendingFrame.current = presented;
-        if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) acceptFrame(presented);
-      }
-      if (!video.seeking) {
-        setTime(metadata.mediaTime);
+      const target = pendingSeek.current;
+      const exact = requiredPresentation.current;
+      const aligned = Number.isFinite(presented.seconds)
+        && Math.abs(presented.seconds - video.currentTime) <= .05
+        && (target === undefined || Math.abs(presented.seconds - target) <= .05)
+        && (exact === undefined || Math.abs(presented.seconds - exact) <= .001);
+      if (analysis && aligned && dimensionsMatch && target !== undefined && video.seeking) pendingFrame.current = presented;
+      if (!video.seeking && aligned && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+        if (analysis && dimensionsMatch) acceptFrame(presented);
+        pendingSeek.current = undefined;
+        requiredPresentation.current = undefined;
+        pendingFrame.current = undefined;
+        setTime(presented.seconds);
         setSeekPosition(undefined);
+      } else if (!video.seeking && analysis && (!aligned || !dimensionsMatch)) {
+        hideFrame();
       }
       callback = video.requestVideoFrameCallback(present);
     };
@@ -274,17 +286,18 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
     }
   }
 
-  function seek(next: number) {
+  function seek(next: number, exactFrame?: number) {
     const video = player.current;
     if (!video || !(duration > 0)) return;
-    const target = Math.min(duration, Math.max(0, next));
+    const target = boundPlaybackTime(next, duration);
+    if (target === undefined) return;
     if (video.readyState === 0) {
       seekOnMetadata.current = target;
       setSeekPosition(target);
       return;
     }
     if (Math.abs(target - video.currentTime) <= .0001) return;
-    beginSeek(target);
+    beginSeek(target, exactFrame);
     video.currentTime = target;
     setSeekPosition(video.currentTime);
   }
@@ -307,9 +320,10 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
   const start = timestamp(recording.capture_start);
   const end = timestamp(recording.capture_end);
   const durationLabel = formatTime(Math.round(duration));
-  const indexed = recording.coverage;
-  const left = indexed && duration > 0 ? Math.max(0, Math.min(100, indexed.start_seconds / duration * 100)) : 0;
-  const right = indexed && duration > 0 ? Math.max(left, Math.min(100, indexed.end_seconds / duration * 100)) : left;
+  const indexed = recording.coverage
+    ? localWindow(recording.coverage.start_seconds, recording.coverage.end_seconds, duration) : undefined;
+  const left = indexed ? indexed.start / duration * 100 : 0;
+  const right = indexed ? indexed.end / duration * 100 : 0;
 
   const detections = frame ? history.frames.get(Math.round(frame.seconds * 1000)) ?? [] : [];
   const track = history.report && trackId ? history.report.histories[trackId] : undefined;
@@ -331,7 +345,8 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
 
   function seekObservation(seconds: number) {
     player.current?.pause();
-    seek(seconds);
+    const pts = history.samples.get(seconds);
+    if (pts !== undefined) seek(pts, pts);
     if (historyOpen && window.matchMedia('(max-width: 760px)').matches) {
       seekBar.current?.focus({ preventScroll: true });
       framePane.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
@@ -369,18 +384,29 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
           onTimeUpdate={event => {
             const video = event.currentTarget;
             syncFallback(video);
-            if (!video.seeking) onPosition?.(video.currentTime);
+            if (!video.seeking) {
+              if (!analysis) setTime(video.currentTime);
+              onPosition?.(video.currentTime);
+            }
           }} onSeeked={event => {
             const video = event.currentTarget;
             syncFallback(video);
+            if (video.seeking) return;
             const pending = pendingFrame.current;
+            const target = pendingSeek.current;
+            const exact = requiredPresentation.current;
             pendingFrame.current = undefined;
-            pendingSeek.current = undefined;
-            if (analysis && pending && !video.seeking && Math.abs(pending.seconds - video.currentTime) <= .05) {
-              acceptFrame(pending);
-              setTime(pending.seconds);
-              setSeekPosition(undefined);
+            const accepted = analysis && pending && target !== undefined
+              && Math.abs(target - video.currentTime) <= .001
+              && Math.abs(pending.seconds - video.currentTime) <= .05
+              && (exact === undefined || Math.abs(pending.seconds - exact) <= .001);
+            if (accepted) acceptFrame(pending);
+            if (accepted || !video.paused) {
+              pendingSeek.current = undefined;
+              requiredPresentation.current = undefined;
             }
+            setTime(accepted ? pending.seconds : video.currentTime);
+            setSeekPosition(undefined);
             onPosition?.(video.currentTime);
           }} onSeeking={event => {
             const target = event.currentTarget.currentTime;
@@ -390,7 +416,10 @@ function RecordingPlayer({ recording, initialTime = 0, onPosition, getPosition, 
             if (event.currentTarget.seeking || pendingSeek.current !== undefined) hideFrame();
             else invalidateFrame();
           }} onEmptied={invalidateFrame}
-          onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
+          onPlay={() => {
+            if (!player.current?.seeking) { pendingSeek.current = undefined; requiredPresentation.current = undefined; }
+            setPlaying(true);
+          }} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)}
           onError={() => { invalidateFrame(); setFailed(true); setPlaying(false); }} />
         {analysis && frame && <OpticalOverlay frame={frame} region={region} detections={detections}
           selected={trackId} revealedAt={revealedAt} onSelect={id => {

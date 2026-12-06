@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, captureDay, displayTimestamp, formatTime, requestJSON, uploadRecording, displayZones } from './api';
+import { coverageGaps } from './recording-time';
 import { Feedback, Icon } from './foundation';
 import type { Camera, Job, Recording, Role, User } from './types';
 
@@ -53,22 +54,7 @@ export function RecordingsPage({ state, recordings, cameras, admin, onPlay }: {
   const [camera, setCamera] = useState('');
   const [day, setDay] = useState('');
   const matches = recordings.filter(row => (!camera || row.camera_id === camera) && (!day || captureDay(row.capture_start) === day));
-  const gaps: { id: string; camera: string; start: string; end: string }[] = [];
-  const known = new Map<string, {start: string; end: string}[]>();
-  for (const row of matches) {
-    if (!ready(row) || !row.capture_start || !row.capture_end || !(Date.parse(row.capture_end) > Date.parse(row.capture_start))) continue;
-    const list = known.get(row.camera_id) ?? [];
-    list.push({ start: row.capture_start, end: row.capture_end });
-    known.set(row.camera_id, list);
-  }
-  for (const [id, intervals] of known) {
-    intervals.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-    let last = intervals[0].end;
-    for (const current of intervals.slice(1)) {
-      if (Date.parse(current.start) - Date.parse(last) > 5000) gaps.push({ id: id + current.start, camera: cameraName(cameras, id), start: last, end: current.start });
-      if (Date.parse(current.end) > Date.parse(last)) last = current.end;
-    }
-  }
+  const gaps = coverageGaps(matches, 'recorded', 5000);
   return <>
     <AdminHeading name="Recordings" label="Footage library" description="Open recorded footage and check which parts are searchable.">
       {admin && <><AdminLink to="processing">Processing</AdminLink><AdminLink to="import" primary><Icon name="upload" />Import footage</AdminLink></>}
@@ -99,7 +85,7 @@ export function RecordingsPage({ state, recordings, cameras, admin, onPlay }: {
     {!!matches.length && !state.error && <details className="jt-admin-disclosure">
       <summary>Recording coverage and gaps</summary>
       <p>Gaps list gaps longer than five seconds between available, dated recordings from the same camera in this view. Camera uptime outside those recordings is unknown.</p>
-      {gaps.length ? <ul>{gaps.map(gap => <li key={gap.id}>{gap.camera} · {displayTimestamp(gap.start)} to {displayTimestamp(gap.end)}</li>)}</ul>
+      {gaps.length ? <ul>{gaps.map(gap => <li key={gap.cameraId + gap.startsAt}>{cameraName(cameras, gap.cameraId)} · {displayTimestamp(new Date(gap.startsAt).toISOString())} to {displayTimestamp(new Date(gap.endsAt).toISOString())}</li>)}</ul>
         : <p>No gap established from the available recording timestamps.</p>}
     </details>}
   </>;
@@ -192,7 +178,8 @@ function OfflineAnalysis({ recording }: { recording: Recording }) {
         : 'Analysis completed. No tracked observations were stored.');
     } catch (cause) {
       if (!controller.signal.aborted) setStatus(cause instanceof ApiError && cause.status === 404
-        ? 'No verified detection and tracking report is available.' : 'Analysis status could not be checked. Try again.');
+        ? 'No verified detection and tracking report is available.' : cause instanceof ApiError && cause.status === 422 ? 'Stored analysis does not match this recording’s presentation timestamps.'
+          : 'Analysis status could not be checked. Try again.');
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }

@@ -33,3 +33,7 @@ Focused appearance history has been implemented and verified on the production b
 ## Stage 6.5.5
 
 Administration and settings integration passed bounded production verification for camera administration, assigned accounts, upload, MediaMTX, offline indexing and protected investigation. Visual approval is pending. Phase 7 remains paused. See the [stage report](PHASE_REPORTS/PHASE_06_5_5.md).
+
+## Phase 7.1
+
+The user approved Stage 6.5.5 and Phase 6 is closed at 80ebb87. Stage 7.1 verified recorded versus indexed coverage, seek correlation and source-bound optical evidence. Stage 7.2 remains paused. See the [report](PHASE_REPORTS/PHASE_07_1.md).

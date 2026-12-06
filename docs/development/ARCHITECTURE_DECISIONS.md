@@ -61,3 +61,7 @@ The camera workspace owns the focused layout and disclosure. The existing player
 ## Stage 6.5.5
 
 Administrative screens share the approved shell and reuse existing scoped endpoints. Validation responses omit submitted values. The recordings API exposes file size for available verified media, and jobs expose actual UTC update times. Optical analysis status is checked on demand against the existing protected report endpoint.
+
+## Phase 7.1
+
+Use offset-bearing capture intervals for a camera clock, recording-relative browser bounds for playback, and verified source PTS for optical evidence. Reconcile stored frame ordinals against the decoded stream before exposing tagged observations. The UI merges overlap for coverage and does not merge recording identities.

@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { coverageGaps, localWindow } from '../../src/recording-time';
+import type { Recording } from '../../src/types';
 
 const tinyVideo = Buffer.from(readFileSync(fileURLToPath(new URL('../fixtures/tiny.mp4.b64', import.meta.url)), 'utf8'), 'base64');
 
@@ -149,6 +151,29 @@ test('searches footage, opens a candidate, and shows its evidence and player', a
   await expect(page.getByText(/possible matches are ranked suggestions/i)).toBeVisible();
 });
 
+test('keeps camera capture, indexed coverage and clip bounds separate', () => {
+  const make = (id: string, start: string | null, end: string | null, indexedEnd?: number): Recording => ({
+    media_id: id, video_id: id, camera_id: 'CAM', playback_url: '/media/' + id, playback_status: 'available',
+    capture_start: start, capture_end: end, duration_seconds: 5, indexed: indexedEnd !== undefined,
+    coverage: indexedEnd === undefined ? null : { start_seconds: 0, end_seconds: indexedEnd },
+  });
+  const first = make('first', '2026-12-06T12:00:00Z', '2026-12-06T12:00:05Z', 2);
+  const consecutive = make('next', '2026-12-06T12:00:05Z', '2026-12-06T12:00:10Z', 5);
+  const overlap = make('overlap', '2026-12-06T12:00:07Z', '2026-12-06T12:00:12Z');
+  const later = make('later', '2026-12-06T12:00:15Z', '2026-12-06T12:00:20Z', 5);
+  const unknown = make('unknown', null, '2026-12-06T12:00:30Z', 5);
+  const unzoned = make('unzoned', '2026-12-06T12:00:12', '2026-12-06T12:00:15', 5);
+  const unavailable = { ...make('missing', '2026-12-06T12:00:12Z', '2026-12-06T12:00:15Z', 5), playback_status: 'unavailable' };
+  const rows = [later, unknown, overlap, first, consecutive, unzoned, unavailable];
+  const intervals = (kind: 'recorded' | 'indexed') => coverageGaps(rows, kind).map(gap => [
+    new Date(gap.startsAt).toISOString().slice(11, 19), new Date(gap.endsAt).toISOString().slice(11, 19),
+  ]);
+  expect(intervals('recorded')).toEqual([['12:00:12', '12:00:15']]);
+  expect(intervals('indexed')).toEqual([['12:00:02', '12:00:05'], ['12:00:10', '12:00:15']]);
+  expect(localWindow(4, 12, 10)).toEqual({ start: 4, end: 10 });
+  expect(localWindow(10, 12, 10)).toBeUndefined();
+});
+
 test('shows a measured gap between indexed camera segments without claiming continuous capture', async ({ page }, testInfo) => {
   const segments = [
     {
@@ -176,12 +201,12 @@ test('shows a measured gap between indexed camera segments without claiming cont
       capture_start: '2026-11-19T20:22:53.075111+00:00', capture_timezone: 'UTC', duration_seconds: 68.266656,
       coverage: { start_seconds: 0, end_seconds: 68.266656 },
     },
-  ];
+  ].map(row => ({ ...row, capture_end: new Date(Date.parse(row.capture_start) + row.duration_seconds * 1000).toISOString() }));
   await page.unroute('**/api/recordings');
   await page.route('**/api/recordings', (route) => route.fulfill({ json: { recordings: segments, unavailable_sources: 0 } }));
   await page.reload();
 
-  const coverage = page.getByRole('region', { name: 'Recording coverage gaps' });
+  const coverage = page.getByRole('region', { name: 'Indexed coverage gaps' });
   await expect(coverage).toContainText('CAM-TEST');
   await expect(coverage).toContainText('2026-11-19 20:06:48 UTC');
   await expect(coverage).toContainText('2026-11-19 20:19:34 UTC');
@@ -652,7 +677,7 @@ test('suppresses optical targets when presented-frame callbacks are unavailable'
   await page.addInitScript(() => Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', { value: undefined }));
   const sample = { frame: 0, seconds: 0, box: [1, 1, 2, 2] };
   await page.route('**/api/recording-history/**', route => route.fulfill({ json: {
-    recording_id: 'demo01', camera_id: 'G507', histories: { bag: {
+    recording_id: 'demo01', camera_id: 'G507', presentation_timestamps: { 0: 0 }, histories: { bag: {
       category: 'backpack', trajectory: [sample], first_observed: sample, last_observed: sample, representative: sample, intervals: [],
     } },
   } }));
@@ -668,7 +693,7 @@ test('focuses appearance history without replacing the recording player', async 
     frame, seconds: frame * .2 + (frame >= 15 ? 1 : 0), box: [1, 1, 2, 2],
   }));
   await page.route('**/api/recording-history/opaque-demo-01', route => route.fulfill({ json: {
-    recording_id: 'demo01', camera_id: 'G507', sample_fps: 5, histories: { bag: {
+    recording_id: 'demo01', camera_id: 'G507', sample_fps: 5, presentation_timestamps: Object.fromEntries(trajectory.map(row => [row.frame, row.seconds])), histories: { bag: {
       category: 'backpack', trajectory, first_observed: trajectory[0], last_observed: trajectory.at(-1),
       representative: trajectory[10], intervals: [{ type: 'temporarily_unobserved', start: 2.8, end: 4 }],
     } },

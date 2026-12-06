@@ -10,6 +10,8 @@ import re
 import subprocess
 import uuid
 
+from src.playback_timing import media_executable
+
 MAX_UPLOAD_BYTES = 1024 * 1024 * 1024
 MAX_DURATION_SECONDS = 4 * 60 * 60
 
@@ -32,14 +34,8 @@ def sha256_file(path: Path) -> str:
 
 
 def inspect_mp4(path: Path, *, ffprobe: str | None = None, ffmpeg: str | None = None, timeout=20) -> dict:
-    local=Path(__file__).resolve().parents[1]/'scene-search-prototype/.env'
-    try:
-        from dotenv import dotenv_values
-        configured=dotenv_values(local)
-    except Exception:
-        configured={}
-    executable = ffprobe or os.environ.get("FFPROBE") or configured.get('FFPROBE') or "ffprobe"
-    ffmpeg_executable = ffmpeg or os.environ.get("FFMPEG") or configured.get('FFMPEG') or "ffmpeg"
+    executable = media_executable('ffprobe', ffprobe)
+    ffmpeg_executable = media_executable('ffmpeg', ffmpeg)
     command = [executable, "-v", "error", "-show_streams", "-show_format", "-of", "json", str(path)]
     try:
         result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout)

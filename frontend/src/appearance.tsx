@@ -9,7 +9,7 @@ export type Track = {
   intervals: Array<{ type: string; start: number; end: number }>;
 };
 export type PresentedFrame = { seconds: number; width: number; height: number };
-type Report = { recording_id: string; camera_id: string; sample_fps?: number; histories: Record<string, Track> };
+type Report = { recording_id: string; camera_id: string; sample_fps?: number; presentation_timestamps?: Record<string, number>; histories: Record<string, Track> };
 type Positioned = { id: string; category: string; observation: Observation };
 
 const valid = (value: Observation | undefined): value is Observation => Boolean(value
@@ -41,25 +41,31 @@ export function useRecordingHistory(mediaId: string | null, recordingId: string,
         ? 'You do not have access to this analysis.'
         : error instanceof ApiError && error.status === 404
           ? 'No recorded analysis is available for this recording.'
-          : 'Analysis could not load. Close analysis and try again.' });
+          : error instanceof ApiError && error.status === 422
+            ? 'Stored observations could not be verified against this recording’s presentation timestamps.'
+            : 'Analysis could not load. Close analysis and try again.' });
     });
     return () => controller.abort();
   }, [mediaId, recordingId, cameraId]);
-  const frames = useMemo(() => {
+  const timing = useMemo(() => {
+    const samples = new Map<number, number>();
     const buckets = new Map<number, Positioned[]>();
     for (const [id, track] of Object.entries(result.report?.histories ?? {})) {
       if (typeof track?.category !== 'string' || !Array.isArray(track.trajectory)) continue;
       for (const observation of track.trajectory) {
         if (!valid(observation)) continue;
-        const time = Math.round(observation.seconds * 1000);
+        const pts = result.report?.presentation_timestamps?.[observation.frame];
+        if (pts === undefined || !Number.isFinite(pts) || Math.abs(pts - observation.seconds) > .001) continue;
+        samples.set(observation.seconds, pts);
+        const time = Math.round(pts * 1000);
         const atTime = buckets.get(time) ?? [];
         atTime.push({ id, category: track.category, observation });
         buckets.set(time, atTime);
       }
     }
-    return buckets;
+    return { frames: buckets, samples };
   }, [result.report]);
-  return { ...result, frames };
+  return { ...result, ...timing };
 }
 
 function inside(box: Box, width: number, height: number) {

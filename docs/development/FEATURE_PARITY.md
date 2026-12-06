@@ -39,3 +39,7 @@ The investigation view preserves the playback element and reveals an object-focu
 ## Stage 6.5.5
 
 Production now provides camera configuration, scoped recording filters and playback, measured upload progress, processing status, account creation and device-local time zone. Stream credentials, recorder controls, account mutations and continuous processing remain outside the web interface.
+
+## Phase 7.1
+
+The existing player verifies optical observation and representative image timestamps against decoded source presentation time. Recorded and indexed gaps have distinct interval calculations. The advanced timeline, protected timeline previews and automatic cross-recording navigation remain future work.

@@ -1,4 +1,5 @@
 import { cameraLink, CameraDirectory, CameraWorkspace, useSurveillanceCatalog } from './surveillance';
+import { boundPlaybackTime, coverageGaps as recordingCoverageGaps, localWindow } from './recording-time';
 import { useNavigationRail } from './motion';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError, captureDay, displayZone, SESSION_EXPIRED, setDisplayZone, formatTime, parseTime, recordingLabel, requestJSON } from './api';
@@ -50,40 +51,6 @@ function cameraFromHash(): string {
 
 function evidenceFor(candidate: Candidate) {
   return Object.values(candidate.channels ?? {}).flatMap((channel) => channel.evidence ?? []);
-}
-
-interface CoverageGap {
-  cameraId: string;
-  startsAt: number;
-  endsAt: number;
-}
-
-function measuredCoverageGaps(recordings: Recording[]): CoverageGap[] {
-  const byCamera = new Map<string, Array<{ startsAt: number; endsAt: number }>>();
-  for (const recording of recordings) {
-    if (recording.status !== 'ready' || !recording.capture_start) continue;
-    const captureStart = Date.parse(recording.capture_start);
-    if (!Number.isFinite(captureStart)) continue;
-    const startSeconds = recording.coverage?.start_seconds ?? 0;
-    const endSeconds = recording.coverage?.end_seconds ?? recording.duration_seconds;
-    if (!Number.isFinite(startSeconds) || !Number.isFinite(endSeconds) || endSeconds <= startSeconds) continue;
-    const intervals = byCamera.get(recording.camera_id) ?? [];
-    intervals.push({ startsAt: captureStart + startSeconds * 1000, endsAt: captureStart + endSeconds * 1000 });
-    byCamera.set(recording.camera_id, intervals);
-  }
-
-  const gaps: CoverageGap[] = [];
-  for (const [cameraId, intervals] of byCamera) {
-    intervals.sort((left, right) => left.startsAt - right.startsAt);
-    let coveredUntil = intervals[0]?.endsAt ?? 0;
-    for (const interval of intervals.slice(1)) {
-      if (interval.startsAt - coveredUntil > 5_000) {
-        gaps.push({ cameraId, startsAt: coveredUntil, endsAt: interval.startsAt });
-      }
-      coveredUntil = Math.max(coveredUntil, interval.endsAt);
-    }
-  }
-  return gaps.sort((left, right) => left.startsAt - right.startsAt);
 }
 
 function formatUtcTimestamp(timestamp: number): string {
@@ -195,7 +162,7 @@ function SearchPage({
   const cameraIds = useMemo(() => [...new Set([...cameras.map(row => row.camera_id), ...recordings.map(row => row.camera_id), ...(camera ? [camera] : [])])].sort(), [cameras, recordings, camera]);
   const cameraName = (id: string) => cameras.find(row => row.camera_id === id)?.name ?? 'Camera ' + id;
   const recordingById = new Map(recordings.map(row => [row.video_id, row]));
-  const coverageGaps = useMemo(() => measuredCoverageGaps(recordings), [recordings]);
+  const coverageGaps = useMemo(() => recordingCoverageGaps(recordings, 'indexed', 5000), [recordings]);
   const filteredRecordings = recordings.filter(row => (!camera || row.camera_id === camera) && capturesInRange(row, fromDay, toDay));
   const [filtersOpen, setFiltersOpen] = useState(Boolean(fromDay || toDay || startText || endText || profile));
   const bounded = useRef(true);
@@ -226,6 +193,7 @@ function SearchPage({
       previewHeading.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
   }, [selected, saved]);
+  const previewWindow = selected ? localWindow(selected.start_seconds, selected.end_seconds, previewDuration) : undefined;
   const selectedEvidence = selected ? evidenceFor(selected) : [];
   const crop = selectedEvidence.find((item) => item.variant === 'crop' && item.evidence_url)
     ?? selectedEvidence.find((item) => item.evidence_url);
@@ -241,8 +209,11 @@ function SearchPage({
     const seekAndPlay = () => {
       setPreviewDuration(Number.isFinite(video.duration) ? video.duration : 0);
       const resume = saved?.candidate === selected;
-      video.currentTime = Math.min(video.duration, resume ? saved.position : selected.start_seconds);
-      if (!resume) void video.play().catch(() => undefined);
+      const matchWindow = localWindow(selected.start_seconds, selected.end_seconds, video.duration);
+      const target = resume ? boundPlaybackTime(saved.position, video.duration) : matchWindow?.start;
+      if (target !== undefined) video.currentTime = target;
+      if (matchWindow && !resume) void video.play().catch(() => undefined);
+      if (!matchWindow) setPreviewNotice('The search interval is outside this recording. Surrounding footage remains available.');
     };
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) seekAndPlay();
     else video.addEventListener('loadedmetadata', seekAndPlay, { once: true });
@@ -253,8 +224,10 @@ function SearchPage({
     const video = playerRef.current;
     clearPlayerError();
     if (!video || !selected || video.readyState === 0) return;
+    const matchWindow = localWindow(selected.start_seconds, selected.end_seconds, video.duration);
+    if (!matchWindow) return;
     bounded.current = true;
-    video.currentTime = selected.start_seconds;
+    video.currentTime = matchWindow.start;
     void video.play().catch(() => undefined);
   };
 
@@ -302,10 +275,10 @@ function SearchPage({
         </details>
       </form>
 
-      {coverageGaps.length > 0 && <section className="coverage-gap-panel" role="region" aria-label="Recording coverage gaps">
-        <div className="coverage-gap-heading"><span className="coverage-gap-mark" aria-hidden="true">↗</span><div><h2>Gaps between indexed recordings</h2><p>No indexed recording covers these measured intervals between saved segments.</p></div></div>
+      {coverageGaps.length > 0 && <section className="coverage-gap-panel" role="region" aria-label="Indexed coverage gaps">
+        <div className="coverage-gap-heading"><span className="coverage-gap-mark" aria-hidden="true">↗</span><div><h2>Gaps between indexed recordings</h2><p>The indexed portions of available dated recordings leave these intervals uncovered.</p></div></div>
         <ul>{coverageGaps.map((gap) => <li key={`${gap.cameraId}-${gap.startsAt}`}><strong>{cameraName(gap.cameraId)}</strong><span>{formatUtcTimestamp(gap.startsAt)} – {formatUtcTimestamp(gap.endsAt)}</span><small>{formatGapDuration(gap.endsAt - gap.startsAt)}</small></li>)}</ul>
-        <p className="coverage-gap-note">Times are UTC. Segment timestamps do not confirm continuous capture within a recording.</p>
+        <p className="coverage-gap-note">Times are UTC. Indexed gaps describe search coverage. Segment timestamps do not confirm continuous capture.</p>
       </section>}
 
       {error && (phase === 'restricted' ? <Feedback kind="restricted" title="Search access restricted">{error}</Feedback>
@@ -360,25 +333,25 @@ function SearchPage({
               onTimeUpdate={(event) => {
                 const video = event.currentTarget;
                 setPreviewTime(video.currentTime);
-                if (bounded.current && video.currentTime >= selected.end_seconds && !video.paused) {
+                if (bounded.current && previewWindow && video.currentTime >= previewWindow.end && !video.paused) {
                   video.pause();
-                  video.currentTime = selected.end_seconds;
+                  video.currentTime = previewWindow.end;
                 }
               }}
             />
               <div className="jt-transport jt-preview-transport">
-                <button type="button" aria-label="Previous result boundary" disabled={!previewDuration}
-                  onClick={() => { if (playerRef.current) playerRef.current.currentTime = selected.start_seconds; }}>‹</button>
+                <button type="button" aria-label="Previous result boundary" disabled={!previewWindow}
+                  onClick={() => { if (playerRef.current && previewWindow) playerRef.current.currentTime = previewWindow.start; }}>‹</button>
                 <button type="button" onClick={() => {
                   const video = playerRef.current;
                   if (!video) return;
                   if (video.paused) {
-                    if (bounded.current && video.currentTime >= selected.end_seconds) video.currentTime = selected.start_seconds;
+                    if (bounded.current && previewWindow && video.currentTime >= previewWindow.end) video.currentTime = previewWindow.start;
                     void video.play().then(() => setPreviewNotice(''), () => setPreviewNotice('Playback could not start.'));
                   } else video.pause();
                 }}>{previewPlaying ? 'Pause' : 'Play'}</button>
-                <button type="button" aria-label="Next result boundary" disabled={!previewDuration}
-                  onClick={() => { if (playerRef.current) playerRef.current.currentTime = Math.min(previewDuration, selected.end_seconds); }}>›</button>
+                <button type="button" aria-label="Next result boundary" disabled={!previewWindow}
+                  onClick={() => { if (playerRef.current && previewWindow) playerRef.current.currentTime = previewWindow.end; }}>›</button>
                 <span className="jt-time-readout">{formatTime(previewTime)} <small>/ {formatTime(previewDuration)}</small></span>
                 <input type="range" aria-label="Seek preview" aria-valuetext={formatTime(previewTime)} min={0}
                   max={previewDuration} step="any" disabled={!previewDuration} value={Math.min(previewTime, previewDuration)}

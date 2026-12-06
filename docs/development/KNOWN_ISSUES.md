@@ -40,3 +40,7 @@ Phase 7 should address exact representative crop verification for variable-frame
 ## Stage 6.5.5
 
 Administration has no web API for camera removal, account editing or deleting, recording retention, playback quality or starting offline detection. Short-GOP H.264 loopback playback passed, and one stream-copy segment failed the CFR guard. Physical CCTV and sustained concurrent workloads remain unverified.
+
+## Phase 7.1
+
+VFR upload and MediaMTX import remain unsupported. Legacy evidence is rejected when stored times disagree with actual source PTS. Complex edit lists and physical browser devices remain unverified. Large history payloads, verified source copies and on-demand decode costs are Phase 8 work.

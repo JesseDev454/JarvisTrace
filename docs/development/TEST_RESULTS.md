@@ -113,3 +113,7 @@ The production build passed. Chromium and Firefox passed 44 tests with two expec
 ## Stage 6.5.5
 
 Stage 6.5.5 passed the build, 48 Chromium/Firefox checks with two expected skips and 278 PostgreSQL/MediaMTX-enabled pytest cases with 93 subtests and three legacy fixture skips. Isolated production verification covered upload, live MediaMTX, offline indexing, appearances, session expiry and camera-scope revocation. See the [stage report](PHASE_REPORTS/PHASE_06_5_5.md).
+
+## Phase 7.1
+
+Stage 7.1 passed the production build, 50 Chromium and Firefox tests with two expected skips, and 280 PostgreSQL and MediaMTX-enabled tests with 93 subtests and three legacy skips. Baseline setup and FFprobe failures were retained in the review logs. Independently decoded source frames verified the real browser seek, crop and manual boundary cases.

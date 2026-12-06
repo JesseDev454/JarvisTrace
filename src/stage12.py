@@ -31,6 +31,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.staticfiles import StaticFiles
 from dotenv import dotenv_values
 
+from src.playback_timing import PresentationTimingError, expected_observation_times, verify_observation_times
 from src.pg_config import ROOT, open_database
 from src.camera_infrastructure import camera_health, media_paths, open_live_asset
 from src.stage11 import search
@@ -874,7 +875,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
     def recording_history(media_id:str,request:Request,
             movement:Literal['moving','stationary','temporarily_unobserved']|None=None,
             category:Literal['backpack','handbag','suitcase','bottle','laptop','cell phone']|None=None):
-        _,report=load_recording_history(media_id,request)
+        item,report=load_recording_history(media_id,request)
         if category:
             report['histories']={key:value for key,value in report['histories'].items()
                                  if value['category']==category}
@@ -886,6 +887,17 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         if movement:
             identities={event['object_track'] for event in report['events']}
             report['histories']={key:value for key,value in report['histories'].items() if key in identities}
+        try:
+            observations=expected_observation_times(report['histories'])
+            if observations:
+                with verified_snapshot(item,catalog.roots) as snapshot:
+                    report['presentation_timestamps']=verify_observation_times(snapshot,observations)
+            else:
+                report['presentation_timestamps']={}
+        except PresentationTimingError as exc:
+            raise HTTPException(422,str(exc)) from None
+        except (OSError,ValueError):
+            raise HTTPException(409,'Recording changed or is missing') from None
         return public_evidence(report)
 
     @app.get('/api/recording-history/{media_id}/thumbnail/{track_id}')
@@ -899,6 +911,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 raise ValueError('Track unavailable')
             with verified_snapshot(item,catalog.roots) as snapshot:
                 thumbnail=representative_jpeg(snapshot,history.get('representative'))
+        except PresentationTimingError as exc:
+            raise HTTPException(422,str(exc)) from None
         except (OSError,ValueError,TypeError,RuntimeError):
             raise HTTPException(404,'Representative observation image unavailable') from None
         return Response(thumbnail,media_type='image/jpeg')

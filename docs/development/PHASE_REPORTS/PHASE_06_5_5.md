@@ -2,7 +2,7 @@
 
 ## Decision
 
-Functional acceptance passed in the isolated Windows workspace. Visual approval is pending. The baseline is the approved Stage 6.5.4.1 checkpoint `ff49c49`. Phase 7 remains paused. Continuous processing stayed disabled and the workspace retrieval configuration was preserved.
+Functional acceptance passed in the isolated Windows workspace. The user approved this stage in their Phase 7 instruction, closing Phase 6 at checkpoint 80ebb87. The baseline was the approved Stage 6.5.4.1 checkpoint `ff49c49`. Phase 7 proceeds with Stage 7.1 only. Continuous processing stayed disabled and the workspace retrieval configuration was preserved.
 
 ## Integrated surfaces
 

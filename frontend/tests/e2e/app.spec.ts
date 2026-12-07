@@ -688,6 +688,61 @@ test('suppresses optical targets when presented-frame callbacks are unavailable'
   await expect(page.getByRole('button', { name: /Select observed/i })).toHaveCount(0);
 });
 
+test('seeks on the verified catalogue duration while fragmented media metadata grows', async ({ page }) => {
+  const capture = Date.UTC(2026, 11, 7, 12);
+  await page.addInitScript(() => {
+    const duration = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'duration')!;
+    Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
+      ...duration, get() {
+        const native = duration.get!.call(this);
+        return Number.isFinite(native) ? Math.min(.18, native) : native;
+      },
+    });
+  });
+  await page.route('**/api/recordings', route => route.fulfill({ json: { recordings: [
+    { ...recordings[0], duration_seconds: 1, capture_start: new Date(capture).toISOString(),
+      capture_end: new Date(capture + 1000).toISOString() },
+  ] } }));
+  await page.goto('/#/camera/G507?recording=demo01');
+  await page.reload();
+  const player = page.getByLabel('Recorded footage', { exact: true });
+  await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
+  const plot = page.getByRole('slider', { name: 'Browse camera timeline' });
+  await plot.focus();
+  await plot.press('Home');
+  for (let step = 0; step < 6; step++) await plot.press('ArrowRight');
+  await expect(plot).toHaveAttribute('aria-valuenow', '0.6');
+  await plot.press('Enter');
+  await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeCloseTo(.6, 2);
+});
+
+test('hides verified presentation when the native browser clamps a seek', async ({ page }) => {
+  const capture = Date.UTC(2026, 11, 7, 12);
+  await page.addInitScript(() => {
+    const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!;
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+      ...time, set(value: number) { time.set!.call(this, value > .5 ? .2 : value); },
+    });
+  });
+  await page.route('**/api/recordings', route => route.fulfill({ json: { recordings: [
+    { ...recordings[0], duration_seconds: 1, capture_start: new Date(capture).toISOString(),
+      capture_end: new Date(capture + 1000).toISOString() },
+  ] } }));
+  await page.route('**/media/**/timeline-preview?*', route => route.fulfill({ status: 404 }));
+  await page.goto('/#/camera/G507?recording=demo01');
+  await page.reload();
+  const player = page.getByLabel('Recorded footage', { exact: true });
+  await expect.poll(() => player.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
+  const plot = page.getByRole('slider', { name: 'Browse camera timeline' });
+  await plot.focus();
+  await plot.press('Home');
+  for (let step = 0; step < 6; step++) await plot.press('ArrowRight');
+  await plot.press('Enter');
+  await expect(page.getByText('The browser did not reach the requested time.', {exact: false})).toBeVisible();
+  await expect(page.locator('.jt-tl-clock')).not.toHaveAttribute('data-presentation', /.+/);
+  await expect(page.locator('.jt-recorded-frame')).not.toHaveAttribute('data-frame-verified', 'true');
+});
+
 test('selects intersecting observations with pointer and keyboard', async ({ page }) => {
   const makeTrack = (box: number[]) => {
     const sample = { frame: 0, seconds: 0, box };

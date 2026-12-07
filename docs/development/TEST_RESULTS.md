@@ -1,5 +1,7 @@
 # Phase 2 test results
 
+[Stage 8.4](PHASE_REPORTS/PHASE_08_4.md) reports 282 backend passes, 93 passing subtests and three skips. The full browser run logged 61 passes, two skips and one Firefox screenshot timeout. A focused Firefox retry passed. The production frontend build passed.
+
 [Stage 8.3 evidence](PHASE_REPORTS/PHASE_08_3.md) records 282 Python passes, 93 passing subtests, three legacy skips, 56 browser passes and two browser skips. The new overlap test passed separately on both browsers. Warm protected API p95 exceeded target for several routes.
 
 Stage 8.2 passed the production build, 278 backend tests, 93 subtests and 56 Chromium and Firefox cases. See the [controlled benchmark and regressions](PHASE_REPORTS/PHASE_08_2.md).

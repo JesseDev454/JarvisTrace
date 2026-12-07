@@ -1,5 +1,7 @@
 # JarvisTrace project status
 
+[Stage 8.4](PHASE_REPORTS/PHASE_08_4.md) failed the sustained processing gate. [Stage 8.4.1](PHASE_REPORTS/PHASE_08_4_1.md) profiled the existing worker and ranks the next corrections. Normal continuous processing remains disabled.
+
 Stage 8.2 is approved at `f1a407a`. [Stage 8.3](PHASE_REPORTS/PHASE_08_3.md) adds protected WebP derivatives and overlap selection as a controlled candidate. The warm API p95 target remains open and continuous startup stays disabled.
 
 [Stage 8.2](PHASE_REPORTS/PHASE_08_2.md) verifies opt-in visual prewarming, guarded reviewed-text search, recording-local tracker initialization and commit-time lease fencing. Stage 8.1 is approved at `7dbcd6c`. Stage 8.3 awaits explicit review.

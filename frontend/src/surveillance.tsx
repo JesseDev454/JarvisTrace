@@ -230,7 +230,9 @@ function RecordingPlayer({ recording, timeline, initialTime = 0, resume, rate, s
 
   const [time, setTime] = useState(0);
   const [seekPosition, setSeekPosition] = useState<number>();
-  const [duration, setDuration] = useState(recording.duration_seconds);
+  // Fragmented MP4 can initially expose only the first fragment's duration.
+  // Use the finalized recording's verified bound for navigation.
+  const duration = recording.duration_seconds;
   const [playing, setPlaying] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [message, setMessage] = useState('');
@@ -272,6 +274,7 @@ function RecordingPlayer({ recording, timeline, initialTime = 0, resume, rate, s
         if (dimensionsMatch) setPresentedTime(presented.seconds);
         else setPresentedTime(undefined);
         if (analysis && dimensionsMatch) acceptFrame(presented, exact);
+        if (target !== undefined) setMessage('');
         pendingSeek.current = undefined;
         requiredPresentation.current = undefined;
         pendingFrame.current = undefined;
@@ -328,6 +331,7 @@ function RecordingPlayer({ recording, timeline, initialTime = 0, resume, rate, s
     if (Math.abs(target - video.currentTime) <= .0001 && (exactFrame === undefined
       || Math.abs((displayedFrame.current ?? Infinity) - exactFrame) <= .001)) return;
     boundaryEnded.current = false;
+    setMessage('');
     beginSeek(target, exactFrame);
     video.currentTime = target;
     setSeekPosition(video.currentTime);
@@ -410,19 +414,26 @@ function RecordingPlayer({ recording, timeline, initialTime = 0, resume, rate, s
       <div className="jt-recorded-frame" ref={framePane}>
         <video key={attempt} ref={player} src={recording.playback_url ?? undefined} preload="auto" playsInline
           className="jt-surveillance-video" aria-label="Recorded footage"
-          onLoadedMetadata={event => { const video = event.currentTarget; if (Number.isFinite(video.duration)) {
-            setDuration(video.duration);
+          onLoadedMetadata={event => {
+            const video = event.currentTarget;
             setDimensions({ width: video.videoWidth, height: video.videoHeight });
-            const resumeTime = seekOnMetadata.current ?? getPosition?.() ?? initialTime;
+            const target = boundPlaybackTime(seekOnMetadata.current ?? getPosition?.() ?? initialTime, duration);
             seekOnMetadata.current = undefined;
-            if (resumeTime > 0) {
-              const target = Math.min(resumeTime, video.duration);
+            if (target !== undefined && target > 0) {
               beginSeek(target);
               video.currentTime = target;
               setSeekPosition(video.currentTime);
             } else resumePlayback(video);
-          }
-          video.playbackRate = rate; }}
+            video.playbackRate = rate;
+          }}
+          onDurationChange={event => {
+            const video = event.currentTarget;
+            const next = pendingSeek.current;
+            if (next !== undefined && !video.seeking && video.duration >= next
+              && Math.abs(next - video.currentTime) > .05) {
+              video.currentTime = next;
+            }
+          }}
           onTimeUpdate={event => {
             const video = event.currentTarget;
             syncFallback(video);
@@ -438,6 +449,15 @@ function RecordingPlayer({ recording, timeline, initialTime = 0, resume, rate, s
             const target = pendingSeek.current;
             const exact = requiredPresentation.current;
             pendingFrame.current = undefined;
+            if (target !== undefined && Math.abs(target - video.currentTime) > .05) {
+              // A fragmented source may not yet be seekable at the requested
+              // position. Preserve the requested clock and hide stale evidence.
+              hideFrame();
+              setTime(video.currentTime);
+              setSeekPosition(undefined);
+              setMessage('The browser did not reach the requested time. Try again after more footage loads.');
+              return;
+            }
             const accepted = pending && target !== undefined
               && Math.abs(target - video.currentTime) <= .001
               && Math.abs(pending.seconds - video.currentTime) <= .05
@@ -456,7 +476,7 @@ function RecordingPlayer({ recording, timeline, initialTime = 0, resume, rate, s
             resumePlayback(video);
           }} onSeeking={event => {
             const target = event.currentTarget.currentTime;
-            if (pendingSeek.current === undefined || Math.abs(target - pendingSeek.current) > .001) beginSeek(target);
+            if (pendingSeek.current === undefined) beginSeek(target);
             else hideFrame();
           }} onWaiting={event => {
             if (event.currentTarget.seeking || pendingSeek.current !== undefined) hideFrame();
@@ -464,7 +484,7 @@ function RecordingPlayer({ recording, timeline, initialTime = 0, resume, rate, s
           }} onEmptied={invalidateFrame}
           onPlay={() => {
             boundaryEnded.current = false;
-            if (!player.current?.seeking) { pendingSeek.current = undefined; requiredPresentation.current = undefined; }
+            if (!player.current?.seeking && pendingSeek.current === undefined) requiredPresentation.current = undefined;
             setPlaying(true);
           }} onPause={() => setPlaying(false)} onEnded={event => {
             setPlaying(false);

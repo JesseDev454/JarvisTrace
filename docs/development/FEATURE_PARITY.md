@@ -1,5 +1,7 @@
 # Surveillance workflow coverage
 
+[Stage 8.4](PHASE_REPORTS/PHASE_08_4.md) verified dual simulated 1080p capture, protected investigation and controlled recovery. Sustained indexing and protected media latency remain below the release standard.
+
 [Stage 8.3](PHASE_REPORTS/PHASE_08_3.md) provides private generated posters, timeline previews and verified representative crops, plus WebP search images from existing indexed evidence. The investigator can choose between intersecting verified observations.
 
 Stage 8.2 adds authenticated search-model readiness while preserving camera playback during initialization. Reviewed-text search skips MiniLM when authorized footage has no compatible evidence. See [Stage 8.2](PHASE_REPORTS/PHASE_08_2.md).

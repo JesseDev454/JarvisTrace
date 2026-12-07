@@ -1,5 +1,7 @@
 # Architecture decisions
 
+[Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) separates trusted recorder closure, stream-copy conversion, immutable provenance and idempotent ingestion. Search uses one active inference slot and a small asynchronous queue.
+
 [Stage 8.4.2.1](PHASE_REPORTS/PHASE_08_4_2_1.md) isolates temporary files by process instance, recording purpose and browser consumer and retains existing recording dependencies. Protected crops reuse one in-request source verification and check current access before responding.
 
 [Stage 8.4.2](PHASE_REPORTS/PHASE_08_4_2.md) shares one bounded OpenCV traversal between ByteTrack and full-frame indexing. The FFmpeg derivative pass independently verifies observation times. The worker prepares immutable outputs before fenced publication. YOLO batch 1 remains the accepted evidence configuration.

@@ -438,6 +438,18 @@ The API and continuous worker also reconcile their versioned private scratch are
 
 With `JARVISTRACE_MODEL_METRICS=1`, the API provides an opaque `X-JarvisTrace-Request-ID` for search and protected timeline, crop and history routes. Use it to match the incident to `request_measurement` events. A `search_busy` event means another search held the service's admission slot. Model readiness and execution errors have separate reasons. See the [Stage 8.4.2.1 measurements](development/PHASE_REPORTS/PHASE_08_4_2_1.md).
 
+### Isolated MPEG-TS candidate
+
+Use the `stage8422-smoke` benchmark variant and a fresh dedicated `stage8422smoke` database for candidate evaluation. It generates the loopback MediaMTX MPEG-TS profile and starts a separate `python -m src.ts_finalization serve` process. Keep the TS source root, conversion journal, MP4 staging and managed media in separate private locations. Use the hook's `JARVISTRACE_TS_FINALIZER_PYTHON` executable and share the same loopback ingest token with FastAPI. See the [Stage 8.4.2.2 finalization contract](development/PHASE_REPORTS/PHASE_08_4_2_2.md).
+
+For a lost hook, first confirm the recorder closed the specific file. With the candidate source and journal configured in the environment, record the operator-observed time explicitly. The finalizer preserves the original capture timestamp from the recorder filename.
+
+```powershell
+python -m src.ts_finalization record-closure --segment "<closed-segment.ts>" --camera "<MediaMTX-path>" --closed-at "<ISO-time-with-offset>" --confirmed-finalized
+```
+
+`JARVISTRACE_SEARCH_WAITERS` defaults to `2` and accepts 0–8. `JARVISTRACE_SEARCH_WAIT_SECONDS` defaults to `0.75` and accepts a positive value up to 3. Search still runs in one inference slot per API process. Keep the single intended API process for the workstation workload.
+
 ## Optional search and worker prewarming
 
 Migration `0009_model_lifecycle` adds recorder receipt timing and a deferred lease check for atomic publication. Run it before using the Stage 8.2 worker. Set `JARVISTRACE_SEARCH_PREWARM=1` only when background visual warmup is desired. While it initializes, camera and recording pages are available and the authenticated search-readiness endpoint describes visual availability. The explicit continuous worker may take `--prewarm-models`. Observe resource headroom and the benchmark limitations in the [Stage 8.2 lifecycle](development/PHASE_REPORTS/PHASE_08_2_LIFECYCLE.md). Default API startup does not start continuous processing.

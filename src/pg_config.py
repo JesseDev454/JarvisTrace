@@ -10,6 +10,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from dotenv import dotenv_values
 from pgvector.psycopg import register_vector
+from src.request_spans import active_spans, span
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,12 +27,21 @@ def connection_parameters():
                 password=password,connect_timeout=5)
 
 
+class ProfiledConnection(psycopg.Connection):
+    def execute(self, *args, **kwargs):
+        with span('database_query'):
+            return super().execute(*args, **kwargs)
+
+
 def open_database(*, schema='public', readonly=False):
-    conn = psycopg.connect(**connection_parameters(), row_factory=dict_row)
+    connect = ProfiledConnection.connect if active_spans.get() is not None else psycopg.connect
+    with span('database_connection'):
+        conn = connect(**connection_parameters(), row_factory=dict_row)
     try:
         conn.read_only = readonly
-        conn.execute(sql.SQL('SET search_path TO {}, public').format(sql.Identifier(schema)))
-        register_vector(conn)
+        with span('database_session_setup'):
+            conn.execute(sql.SQL('SET search_path TO {}, public').format(sql.Identifier(schema)))
+            register_vector(conn)
         return conn
     except Exception:
         conn.close()

@@ -1,5 +1,7 @@
 # Phase 2 test results
 
+[Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) records 295 PostgreSQL-enabled backend passes, 93 subtests, 62 browser passes and the real dual-camera, fault and frame-equivalence checks.
+
 [Stage 8.4.2.1](PHASE_REPORTS/PHASE_08_4_2_1.md) records recorder-version and MPEG-TS frame comparisons, real forced-process recovery, request correlation, and the full dual-camera integration results.
 
 [Stage 8.4.2](PHASE_REPORTS/PHASE_08_4_2.md) passed 288 PostgreSQL-enabled tests and 93 subtests with three fixture skips, the production build, and 62 browser cases with two expected Firefox skips. Its real two-camera test measured 49.01 s indexing p95 and reproduced recorder-tail and forced-cleanup failures.

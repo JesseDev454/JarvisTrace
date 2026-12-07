@@ -147,7 +147,9 @@ class OpenCLIPEmbedder:
         cleaned = str(query_text or "").strip()
         if not cleaned:
             raise ValueError("Search query text cannot be empty.")
-        with torch.no_grad():
+        from src.request_spans import span
+
+        with span('visual_query_encoder'), torch.no_grad():
             tokens = self._tokenizer([cleaned]).to(self._device)
             text_feat = self._model.encode_text(tokens)
             text_feat = text_feat / text_feat.norm(dim=-1, keepdim=True).clamp(min=1e-12)

@@ -39,6 +39,8 @@ from src.camera_infrastructure import camera_health, media_paths, open_live_asse
 from src.stage11 import search
 from src.model_lifecycle import log_event
 from src.owned_scratch import process_area, reconcile
+from src.search_admission import SearchAdmission
+from src.request_spans import active_spans, span
 from src.stage12_ingest import (MAX_UPLOAD_BYTES, parse_browser_datetime, segment_ids,
     segment_start_from_record_path, sha256_file, store_upload)
 from src.timeline_preview import PREVIEW_STEP_MS, PreviewBusy, TimelinePreviewCache
@@ -416,7 +418,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
     search_fn=search_fn or search
     store=store or PostgresWorkspaceStore()
     evidence_catalog=EvidenceCatalog([ROOT/'outputs/stage10/images',*allowed_roots])
-    lock=threading.Lock()
+    admission = SearchAdmission(int(app_setting('JARVISTRACE_SEARCH_WAITERS','2')),
+                                float(app_setting('JARVISTRACE_SEARCH_WAIT_SECONDS','.75')))
     visual_readiness='on_demand'
 
     def prewarm_visual():
@@ -471,7 +474,12 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                     'history' if path.startswith('/api/recording-history/') else None)
         request.state.spans = {}
         started = time.perf_counter()
-        response=await call_next(request)
+        request.state.received = started
+        trace = active_spans.set(request.state.spans if measured and os.getenv('JARVISTRACE_MODEL_METRICS') == '1' else None)
+        try:
+            response=await call_next(request)
+        finally:
+            active_spans.reset(trace)
         if measured:
             request_id = uuid4().hex
             response.headers['X-JarvisTrace-Request-ID'] = request_id
@@ -479,6 +487,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                       status=response.status_code, reason=getattr(request.state, 'reason', None),
                       error_type=getattr(request.state, 'error_type', None),
                       seconds=time.perf_counter()-started, spans=request.state.spans,
+                      admission=getattr(request.state, 'admission', None),
                       preview_cache=response.headers.get('X-Preview-Cache'))
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='no-referrer'
@@ -505,7 +514,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         if not raw:
             raise HTTPException(401,'Sign in to use JarvisTrace')
         try:
-            user=store.session_user(session_token_hash(raw))
+            with span('authentication'):
+                user=store.session_user(session_token_hash(raw))
         except Exception as error:
             request.state.reason = 'account_lookup_error'
             request.state.error_type = type(error).__name__
@@ -536,7 +546,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
     def refresh_catalog():
         if not supplied_catalog:
             try:
-                catalog.refresh_if_due()
+                with span('catalog_refresh'):
+                    catalog.refresh_if_due()
             except Exception:
                 raise HTTPException(503,'Recording catalog unavailable. Check the local database and index.') from None
 
@@ -658,10 +669,38 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         return dict(visual=visual_readiness,text='on_demand')
 
     @app.post('/api/search')
-    def run_search(body:SearchRequest,request:Request):
-        user=current_user(request)
+    async def run_search(body:SearchRequest,request:Request):
+        from starlette.concurrency import run_in_threadpool
+
+        user = await run_in_threadpool(current_user, request)
         if body.camera_id and user['role']!='administrator' and body.camera_id not in user.get('cameras',[]):
             raise HTTPException(403,'This camera is outside your access')
+        requested = time.perf_counter()
+        result = await admission.acquire(request.is_disconnected)
+        request.state.admission = result
+        request.state.spans['search_queue'] = time.perf_counter()-requested
+        if result not in {'immediate','queued'}:
+            request.state.reason = 'search_busy' if result != 'disconnected' else 'client_disconnected'
+            raise HTTPException(503 if result != 'disconnected' else 499,
+                                'A search is already running. Try again shortly.' if result != 'disconnected'
+                                else 'Search request disconnected')
+        scheduled = time.perf_counter()
+        task = asyncio.create_task(run_in_threadpool(execute_search, body, request, user, result, scheduled))
+
+        def release_slot(completed):
+            admission.release()
+            if not completed.cancelled():
+                completed.exception()
+
+        task.add_done_callback(release_slot)
+        return await asyncio.shield(task)
+
+    def execute_search(body, request, user, admitted, scheduled):
+        request.state.spans['thread_wait'] = time.perf_counter()-scheduled
+        if admitted == 'queued':
+            user = current_user(request)
+            if body.camera_id and user['role']!='administrator' and body.camera_id not in user.get('cameras',[]):
+                raise HTTPException(403,'This camera is outside your access')
         if body.mode!='text' or body.semantic_sources:
             if visual_readiness=='warming':
                 request.state.reason = 'model_warming'
@@ -669,9 +708,6 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             if visual_readiness=='unavailable':
                 request.state.reason = 'model_unavailable'
                 raise HTTPException(503,'Visual search could not start. Check the cached model and restart the search service.')
-        if not lock.acquire(blocking=False):
-            request.state.reason = 'search_busy'
-            raise HTTPException(503,'A search is already running. Try again shortly.')
         started=time.perf_counter()
         try:
             refresh_catalog()
@@ -680,9 +716,10 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             if user['role']!='administrator': args['camera_ids']=user.get('cameras',[])
             if body.semantic_sources:
                 from src.phase4_semantic import search as semantic_search
-                semantic = semantic_search(body.query, sources=body.semantic_sources,
-                    category=body.category, offset=body.offset,channel_minimums=body.semantic_thresholds,
-                    minimum=configured_similarity_threshold('JARVISTRACE_MIN_VISUAL_SIMILARITY'), **args)
+                with measure(request, 'retrieval'):
+                    semantic = semantic_search(body.query, sources=body.semantic_sources,
+                        category=body.category, offset=body.offset,channel_minimums=body.semantic_thresholds,
+                        minimum=configured_similarity_threshold('JARVISTRACE_MIN_VISUAL_SIMILARITY'), **args)
                 report=dict(comparison={body.mode:semantic['results']},
                     raw_window_counts={body.mode:semantic['raw_total']},
                     window_counts={body.mode:semantic['total']}, candidate_counts={},
@@ -697,7 +734,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                             'JARVISTRACE_MIN_TEXT_SIMILARITY'))
                 from src.workspace_crops import search_options
                 args.update(search_options(store,args,body.query))
-                report=search_fn(body.query,**args)
+                with measure(request, 'retrieval'):
+                    report=search_fn(body.query,**args)
             results=[]
             unavailable=0
             for row in report['comparison'][body.mode]:
@@ -743,7 +781,6 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             raise HTTPException(503,'Search unavailable. Check the local database, indexed recordings and cached models.') from None
         finally:
             log_event('search_request',mode=body.mode,seconds=time.perf_counter()-started)
-            lock.release()
 
     @app.get('/api/cameras')
     def cameras(request:Request):
@@ -925,6 +962,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             warning='Small single-camera sample; labels were human-confirmed after AI assistance. Candidate returns do not prove presence or absence.')
 
     def load_recording_history(media_id:str,request:Request, *, derivative=False):
+        request.state.spans['dispatch_to_thread'] = time.perf_counter()-request.state.received
         user = None if derivative else current_user(request)
         refresh_catalog()
         item=catalog.items.get(media_id)
@@ -986,15 +1024,17 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         try:
             observations=expected_observation_times(report['histories'])
             if observations:
-                with verified_snapshot(item,catalog.roots) as snapshot:
-                    report['presentation_timestamps']=verify_observation_times(snapshot,observations)
+                with span('history_verification'):
+                    with verified_snapshot(item,catalog.roots) as snapshot:
+                        report['presentation_timestamps']=verify_observation_times(snapshot,observations)
             else:
                 report['presentation_timestamps']={}
         except PresentationTimingError as exc:
             raise HTTPException(422,str(exc)) from None
         except (OSError,ValueError):
             raise HTTPException(409,'Recording changed or is missing') from None
-        return public_evidence(report)
+        with span('response_construction'):
+            return public_evidence(report)
 
     from src.protected_derivatives import ImageCache, encode_image, representative_observation, validated_bytes
     from src.timeline_preview import _signature
@@ -1012,7 +1052,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         if not raw:
             raise HTTPException(401, 'Sign in to use JarvisTrace')
         try:
-            access = check(session_token_hash(raw), item['camera_id'] if item else None)
+            with span('authentication_camera_authorization'):
+                access = check(session_token_hash(raw), item['camera_id'] if item else None)
         except Exception:
             raise HTTPException(503, 'Protected media authorization unavailable') from None
         if access is None:
@@ -1073,7 +1114,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         except (OSError,ValueError,TypeError,RuntimeError):
             raise HTTPException(404,'Representative observation image unavailable') from None
         headers = {'X-Presentation-Seconds': f'{seconds:.6f}'} if seconds is not None else {}
-        return Response(thumbnail, media_type='image/webp' if seconds is not None else 'image/jpeg', headers=headers)
+        with span('response_construction'):
+            return Response(thumbnail, media_type='image/webp' if seconds is not None else 'image/jpeg', headers=headers)
 
     @app.api_route('/media/{media_id}',methods=['GET','HEAD'])
     def media(media_id:str,request:Request):
@@ -1114,6 +1156,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
 
     @app.get('/media/{media_id}/timeline-preview')
     def timeline_preview(media_id:str,at_ms:int,request:Request):
+        request.state.spans['dispatch_to_thread'] = time.perf_counter()-request.state.received
         refresh_catalog()
         item=catalog.items.get(media_id)
         derivative_scope(request,item)
@@ -1139,11 +1182,12 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             raise HTTPException(503,'Preview generation is busy') from None
         except (OSError, ValueError):
             raise HTTPException(404,'Preview timing could not be verified') from None
-        return Response(body, media_type=media_type, headers={
-            'Cache-Control':'private, no-store',
-            'X-Presentation-Seconds':f'{seconds:.6f}',
-            'X-Preview-Cache':cache_status,
-        })
+        with span('response_construction'):
+            return Response(body, media_type=media_type, headers={
+                'Cache-Control':'private, no-store',
+                'X-Presentation-Seconds':f'{seconds:.6f}',
+                'X-Preview-Cache':cache_status,
+            })
 
     @app.get('/media/{media_id}/poster')
     def recording_poster(media_id:str,request:Request):

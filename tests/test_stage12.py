@@ -317,3 +317,47 @@ class PlaybackTests(unittest.TestCase):
                 release.set();worker.join(5)
             self.assertEqual(responses[0].json()['results'],[])
             self.assertEqual(responses[0].json()['result_status'],'no_candidates')
+
+    def test_queued_search_rechecks_camera_access_before_execution(self):
+        from src.search_admission import SearchAdmission
+
+        entered=threading.Event()
+        released=threading.Event()
+        queued=threading.Event()
+        calls=[]
+        def search(text, **_):
+            calls.append(text)
+            if text=='holding':
+                entered.set()
+                if not released.wait(4):
+                    raise RuntimeError('test wait expired')
+            return dict(comparison={'hybrid':[]},candidate_counts={},limitations='',text_diagnostics={})
+
+        self.store.user.update(role='investigator',cameras=['CAM'])
+        first_thread=[]
+        second_thread=[]
+        class ObservedAdmission(SearchAdmission):
+            async def acquire(self, disconnected):
+                async def check():
+                    queued.set()
+                    return await disconnected()
+                return await super().acquire(check)
+
+        with patch('src.stage12.SearchAdmission',ObservedAdmission), self.make_client(search) as client:
+            first=threading.Thread(target=lambda:first_thread.append(
+                client.post('/api/search',json={'query':'holding','camera_id':'CAM'})))
+            second=threading.Thread(target=lambda:second_thread.append(
+                client.post('/api/search',json={'query':'queued','camera_id':'CAM'})))
+            first.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                second.start()
+                self.assertTrue(queued.wait(2))
+                self.store.user['cameras']=[]
+            finally:
+                released.set()
+                first.join(4)
+                second.join(4)
+            self.assertEqual(first_thread[0].status_code,200)
+            self.assertEqual(second_thread[0].status_code,403)
+            self.assertEqual(calls,['holding'])

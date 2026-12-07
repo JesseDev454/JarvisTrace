@@ -1,5 +1,7 @@
 # Known Phase 2 limitations
 
+[Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) resolves clean tail loss in the isolated MPEG-TS candidate. Protected derivatives miss the 300 ms p95 target. Abrupt publisher sent-frame counts and sustained TS storage lifecycle remain open.
+
 [Stage 8.4.2.1](PHASE_REPORTS/PHASE_08_4_2_1.md) reproduced fMP4 recorder tail loss on MediaMTX v1.21.3 and v1.22.1. MPEG-TS passed short clean-exit frame comparisons and remains a candidate for a durable conversion path. Warm search, visible previews and protected derivative p95 missed their targets in the ambient repeat.
 
 [Stage 8.4.2](PHASE_REPORTS/PHASE_08_4_2.md) reproduced a missing last frame per publisher in MediaMTX v1.21.3 fMP4. Graceful FastAPI shutdown clears its snapshots, while hard stops can leave scratch. One warm search probe returned 503 and protected timeline preview latency exceeded the provisional target. Strict host isolation and an active-render comparison remain pending.

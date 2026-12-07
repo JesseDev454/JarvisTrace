@@ -353,7 +353,7 @@ def launch(env, run, processes, name, argv):
     from src.owned_scratch import ROOT_NAME, allocate, bind_consumer
 
     browser_area = (allocate('browser', root=run/'tmp'/ROOT_NAME)
-                    if name == 'jarvis_browser' and run.name == 'stage8421-smoke' else None)
+                    if name == 'jarvis_browser' and run.name in ('stage8421-smoke','stage8422-smoke') else None)
     if browser_area:
         env = dict(env, TMP=str(browser_area), TEMP=str(browser_area))
     with (run/(name+'.log')).open('wb') as log:
@@ -407,13 +407,14 @@ def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('--lab', type=Path,required=True)
     parser.add_argument('--weights', type=Path,required=True)
-    parser.add_argument('--variant',required=True,choices=('ambient','low-contention','stage842-smoke','stage8421-smoke'))
+    parser.add_argument('--variant',required=True,choices=('ambient','low-contention','stage842-smoke','stage8421-smoke','stage8422-smoke'))
     args = parser.parse_args()
     expected_database = {'ambient':'stage84run','low-contention':'stage84low','stage842-smoke':'stage842smoke',
-                         'stage8421-smoke':'stage8421smoke'}[args.variant]
+                         'stage8421-smoke':'stage8421smoke','stage8422-smoke':'stage8422smoke'}[args.variant]
     if os.environ.get('DB_NAME') != expected_database or os.environ.get('DB_PORT') != '16484':
         parser.error('Configure only the dedicated Stage 8.4 PostgreSQL service')
-    short_run = args.variant in ('stage842-smoke', 'stage8421-smoke')
+    use_ts = args.variant == 'stage8422-smoke'
+    short_run = args.variant in ('stage842-smoke', 'stage8421-smoke','stage8422-smoke')
     seconds = 310 if short_run else 1210
     lab = args.lab.resolve(strict=True)
     run = lab/args.variant
@@ -428,6 +429,11 @@ def main():
              JARVISTRACE_MEDIAMTX_RECORDINGS_ROOT=str(run/'recordings'),JARVISTRACE_SEGMENT_SPOOL=str(run/'spool'),
              JARVISTRACE_MEDIAMTX_TOKEN=token,JARVISTRACE_MEDIAMTX_HOOK_PORT=str(PORT),TEMP=str(run/'tmp'),TMP=str(run/'tmp'),
              JARVISTRACE_SEARCH_PREWARM='1',JARVISTRACE_MODEL_METRICS='1')
+    if use_ts:
+        (run/'original-ts').mkdir()
+        env.update(JARVISTRACE_TS_SOURCE_ROOT=str(run/'original-ts'),
+                   JARVISTRACE_TS_JOURNAL=str(run/'conversion-journal'),
+                   JARVISTRACE_TS_FINALIZER_PYTHON=sys.executable)
     services={}
     import socket
     for port in (PORT, RTSP_PORT, HLS_PORT, MTX_PORT):
@@ -442,7 +448,10 @@ def main():
     config=(Path.cwd()/'config/mediamtx/mediamtx.yml').read_text()
     config=config.replace('127.0.0.1:8554',f'127.0.0.1:{RTSP_PORT}').replace('127.0.0.1:8888',f'127.0.0.1:{HLS_PORT}')
     config=config.replace('127.0.0.1:9997',f'127.0.0.1:{MTX_PORT}').replace('webrtc: yes','webrtc: no')
-    config=config.replace('./mediamtx/recordings/',(run/'recordings').as_posix()+'/')
+    config=config.replace('./mediamtx/recordings/',(run/('original-ts' if use_ts else 'recordings')).as_posix()+'/')
+    if use_ts:
+        config=config.replace('recordFormat: fmp4','recordFormat: mpegts')
+        config=config.replace('scripts/mediamtx_segment_hook.ps1','scripts/mediamtx_ts_hook.ps1')
     (run/'mediamtx.yml').write_text(config,encoding='utf8')
     data=dict(variant=args.variant,seconds_per_publisher=seconds,size=[1920,1080],fps=24,gop_frames=24,
               segment_seconds=60,tracking_sample_fps=5,model_digest=digest(args.weights),
@@ -454,6 +463,8 @@ def main():
         launch(env,run,services,'jarvis_api',[sys.executable,'-m','src.stage12','--port',str(PORT),
                '--storage-root',str(run/'storage'),'--storage-root',str(run/'index/images')])
         launch(env,run,services,'mediamtx',[env['GROUP8_TEST_MEDIAMTX'],str(run/'mediamtx.yml')])
+        if use_ts:
+            launch(env,run,services,'ts_finalizer',[sys.executable,'-m','src.ts_finalization','serve'])
         launch(env,run,services,'jarvis_worker',[sys.executable,'-m','src.stage12_worker','--continuous-segments',
                '--weights',str(args.weights.resolve()),'--output-root',str(run/'index'),'--poll-seconds','.5','--prewarm-models'])
         for fn,arg in [(resource_loop,(run,services,terminated)),(database_loop,(run,terminated)),(docker_loop,(run,terminated))]:
@@ -501,7 +512,7 @@ def main():
             prime=login(url,investigators)
             first=prime.post(url+'/api/search',json=dict(query=QUERIES[0],mode='hybrid',camera_id=camera),timeout=30)
             first.raise_for_status()
-        if args.variant == 'stage8421-smoke':
+        if args.variant in ('stage8421-smoke','stage8422-smoke'):
             restricted = login(url, accounts['restricted'])
             opaque = media_id(seeds[CAMERAS[1]])
             for endpoint in (f'/media/{opaque}', f'/media/{opaque}/timeline-preview?at_ms=0',
@@ -531,7 +542,9 @@ def main():
         quiet=0
         while time.monotonic()<deadline:
             rows=job_data()
-            quiet = 0 if any(r['status'] in {'queued','processing'} for r in rows) else quiet+1
+            converting = use_ts and any(not path.with_name(path.name.replace('.closed.json','.accepted.json')).exists()
+                                        for path in (run/'conversion-journal').glob('*.closed.json'))
+            quiet = 0 if converting or any(r['status'] in {'queued','processing'} for r in rows) else quiet+1
             manifest(run,seeds)
             if quiet>=3:
                 break
@@ -547,7 +560,7 @@ def main():
         if seeds and all(isinstance(k,dict) for k in seeds.values()):
             manifest(run,seeds)
         json_line(run/'events.jsonl',event='owned_process_shutdown',remaining=[name for name,proc in services.items() if proc.poll() is None],**shutil_sizes(run))
-        if args.variant == 'stage8421-smoke':
+        if args.variant in ('stage8421-smoke','stage8422-smoke'):
             from src.owned_scratch import ROOT_NAME, reconcile
 
             root = run/'tmp'/ROOT_NAME

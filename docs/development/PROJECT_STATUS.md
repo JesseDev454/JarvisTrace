@@ -1,5 +1,7 @@
 # JarvisTrace project status
 
+[Stage 8.4.3](PHASE_REPORTS/PHASE_08_4_3.md) verified frame-complete 20-minute dual-camera capture and scoped recovery. The sustained gate failed on queue growth and processing, indexing, search and media latency.
+
 [Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) verified frame-complete MPEG-TS finalization and bounded search admission across a five-minute dual-camera test. Protected derivative latency remains above the short release gate.
 
 [Stage 8.4.2.1](PHASE_REPORTS/PHASE_08_4_2_1.md) adds owned scratch recovery and confirms search admission contention. A two-camera retest reproduced MediaMTX fMP4 tail loss and exceeded warm search and protected media latency targets. Stage 8.4 remains failed.

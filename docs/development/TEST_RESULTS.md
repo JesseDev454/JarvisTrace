@@ -1,5 +1,7 @@
 # Phase 2 test results
 
+[Stage 8.4.3](PHASE_REPORTS/PHASE_08_4_3.md) preserves the matched PostgreSQL pool, dual-camera load, independent frame, failure-injection and regression evidence with an explicit decision for each gate.
+
 [Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) records 295 PostgreSQL-enabled backend passes, 93 subtests, 62 browser passes and the real dual-camera, fault and frame-equivalence checks.
 
 [Stage 8.4.2.1](PHASE_REPORTS/PHASE_08_4_2_1.md) records recorder-version and MPEG-TS frame comparisons, real forced-process recovery, request correlation, and the full dual-camera integration results.

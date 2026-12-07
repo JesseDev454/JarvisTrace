@@ -436,12 +436,17 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             log_event('search_prewarm_failed',error_type=type(error).__name__)
 
     timeline_previews = TimelinePreviewCache()
+    from src.pg_config import active_read_pool, create_read_pool
+
+    read_pool = create_read_pool() if app_setting('JARVISTRACE_API_READ_POOL') == '1' else None
 
     @asynccontextmanager
     async def lifespan(_app):
         nonlocal visual_readiness
         log_event('scratch_reconciliation', **(await asyncio.to_thread(reconcile)))
         task=None
+        if read_pool is not None:
+            read_pool.open()
         if app_setting('JARVISTRACE_SEARCH_PREWARM')=='1':
             visual_readiness='warming'
             task=asyncio.create_task(asyncio.to_thread(prewarm_visual))
@@ -452,7 +457,11 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 if task is not None:
                     await task
             finally:
-                await asyncio.to_thread(timeline_previews.close)
+                try:
+                    await asyncio.to_thread(timeline_previews.close)
+                finally:
+                    if read_pool is not None:
+                        await asyncio.to_thread(read_pool.close)
 
     app=FastAPI(title='JarvisTrace Search',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     app.state.store=store
@@ -476,9 +485,11 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         started = time.perf_counter()
         request.state.received = started
         trace = active_spans.set(request.state.spans if measured and os.getenv('JARVISTRACE_MODEL_METRICS') == '1' else None)
+        lease_context = active_read_pool.set(read_pool)
         try:
             response=await call_next(request)
         finally:
+            active_read_pool.reset(lease_context)
             active_spans.reset(trace)
         if measured:
             request_id = uuid4().hex

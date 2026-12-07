@@ -1,5 +1,7 @@
 # Architecture decisions
 
+[Stage 8.4.3](PHASE_REPORTS/PHASE_08_4_3.md) retains a bounded, optional pool for public-schema API reads after equivalent-response testing. Writes, worker leases and normal deployment remain on their existing connection paths.
+
 [Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) separates trusted recorder closure, stream-copy conversion, immutable provenance and idempotent ingestion. Search uses one active inference slot and a small asynchronous queue.
 
 [Stage 8.4.2.1](PHASE_REPORTS/PHASE_08_4_2_1.md) isolates temporary files by process instance, recording purpose and browser consumer and retains existing recording dependencies. Protected crops reuse one in-request source verification and check current access before responding.

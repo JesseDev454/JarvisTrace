@@ -198,11 +198,15 @@ def shutil_sizes(run):
                 continue
         return total,count
     recorder, source_files = size(run/'recordings','*/*.mp4')
+    ts_bytes, ts_files = size(run/'original-ts','*/*.ts')
+    journal_bytes, journal_files = size(run/'conversion-journal','*.json')
     stored, managed_files = size(run/'storage','*.mp4')
     scratch, scratch_files = size(run/'tmp','**/*')
     index, index_files = size(run/'index','**/*')
     spool, spool_files = size(run/'spool')
     return dict(recorder_bytes=recorder, source_files=source_files, stored_bytes=stored, managed_files=managed_files,
+                original_ts_bytes=ts_bytes, original_ts_files=ts_files,
+                conversion_journal_bytes=journal_bytes, conversion_journal_files=journal_files,
                 scratch_bytes=scratch, scratch_files=scratch_files, index_artifact_bytes=index,
                 index_artifact_files=index_files, spool_bytes=spool, spool_files=spool_files)
 
@@ -353,7 +357,7 @@ def launch(env, run, processes, name, argv):
     from src.owned_scratch import ROOT_NAME, allocate, bind_consumer
 
     browser_area = (allocate('browser', root=run/'tmp'/ROOT_NAME)
-                    if name == 'jarvis_browser' and run.name in ('stage8421-smoke','stage8422-smoke') else None)
+                    if name == 'jarvis_browser' and run.name in ('stage8421-smoke','stage8422-smoke','stage843-sustained') else None)
     if browser_area:
         env = dict(env, TMP=str(browser_area), TEMP=str(browser_area))
     with (run/(name+'.log')).open('wb') as log:
@@ -407,23 +411,32 @@ def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('--lab', type=Path,required=True)
     parser.add_argument('--weights', type=Path,required=True)
-    parser.add_argument('--variant',required=True,choices=('ambient','low-contention','stage842-smoke','stage8421-smoke','stage8422-smoke'))
+    parser.add_argument('--variant',required=True,choices=('ambient','low-contention','stage842-smoke','stage8421-smoke','stage8422-smoke','stage843-sustained'))
+    parser.add_argument('--api-read-pool', action='store_true', help='Opt in to the measured API read-pool candidate')
     args = parser.parse_args()
     expected_database = {'ambient':'stage84run','low-contention':'stage84low','stage842-smoke':'stage842smoke',
-                         'stage8421-smoke':'stage8421smoke','stage8422-smoke':'stage8422smoke'}[args.variant]
+                         'stage8421-smoke':'stage8421smoke','stage8422-smoke':'stage8422smoke',
+                         'stage843-sustained':'stage843run'}[args.variant]
     if os.environ.get('DB_NAME') != expected_database or os.environ.get('DB_PORT') != '16484':
         parser.error('Configure only the dedicated Stage 8.4 PostgreSQL service')
-    use_ts = args.variant == 'stage8422-smoke'
+    sustained_ts = args.variant == 'stage843-sustained'
+    use_ts = args.variant == 'stage8422-smoke' or sustained_ts
     short_run = args.variant in ('stage842-smoke', 'stage8421-smoke','stage8422-smoke')
     seconds = 310 if short_run else 1210
     lab = args.lab.resolve(strict=True)
+    paths = {camera:lab/f'source-{suffix}.mp4' for camera,suffix in zip(CAMERAS,('a','b'))}
+    for path in paths.values():
+        path.resolve(strict=True)
+    disk_free = psutil.disk_usage(str(lab)).free
+    # Four source-sized copies budget transport, staging, managed and index
+    # data. Keep the worker's existing ten GiB operating reserve as well.
+    projected_bytes = 4 * sum(path.stat().st_size for path in paths.values()) * (seconds // 60 + 1)
+    if sustained_ts and disk_free < 10 * 1024**3 + projected_bytes:
+        parser.error('Available disk space is below the workload estimate and worker reserve')
     run = lab/args.variant
     run.mkdir()
     for key in ('recordings','storage','tmp','spool','index'):
         (run/key).mkdir()
-    paths = {camera:lab/f'source-{suffix}.mp4' for camera,suffix in zip(CAMERAS,('a','b'))}
-    for path in paths.values():
-        path.resolve(strict=True)
     token=secrets.token_urlsafe(40)
     env=dict(os.environ,JARVISTRACE_STORAGE_ROOT=str(run/'storage'),
              JARVISTRACE_MEDIAMTX_RECORDINGS_ROOT=str(run/'recordings'),JARVISTRACE_SEGMENT_SPOOL=str(run/'spool'),
@@ -455,12 +468,15 @@ def main():
     (run/'mediamtx.yml').write_text(config,encoding='utf8')
     data=dict(variant=args.variant,seconds_per_publisher=seconds,size=[1920,1080],fps=24,gop_frames=24,
               segment_seconds=60,tracking_sample_fps=5,model_digest=digest(args.weights),
+              record_format='mpegts' if use_ts else 'fmp4', api_read_pool=args.api_read_pool,
+              disk_free_before=disk_free, projected_media_and_index_bytes=projected_bytes,
               source_hashes={key:digest(path) for key,path in paths.items()},started_at=utc())
     (run/'configuration.json').write_text(json.dumps(data,indent=2),encoding='utf8')
     threads=[]
     try:
         launch(env,run,services,'monitor_gpu',['powershell','-NoProfile','-File','scripts/stage84_gpu_counters.ps1'])
-        launch(env,run,services,'jarvis_api',[sys.executable,'-m','src.stage12','--port',str(PORT),
+        api_env = dict(env, JARVISTRACE_API_READ_POOL='1' if args.api_read_pool else '0')
+        launch(api_env,run,services,'jarvis_api',[sys.executable,'-m','src.stage12','--port',str(PORT),
                '--storage-root',str(run/'storage'),'--storage-root',str(run/'index/images')])
         launch(env,run,services,'mediamtx',[env['GROUP8_TEST_MEDIAMTX'],str(run/'mediamtx.yml')])
         if use_ts:
@@ -512,7 +528,7 @@ def main():
             prime=login(url,investigators)
             first=prime.post(url+'/api/search',json=dict(query=QUERIES[0],mode='hybrid',camera_id=camera),timeout=30)
             first.raise_for_status()
-        if args.variant in ('stage8421-smoke','stage8422-smoke'):
+        if args.variant == 'stage8421-smoke' or use_ts:
             restricted = login(url, accounts['restricted'])
             opaque = media_id(seeds[CAMERAS[1]])
             for endpoint in (f'/media/{opaque}', f'/media/{opaque}/timeline-preview?at_ms=0',
@@ -560,7 +576,7 @@ def main():
         if seeds and all(isinstance(k,dict) for k in seeds.values()):
             manifest(run,seeds)
         json_line(run/'events.jsonl',event='owned_process_shutdown',remaining=[name for name,proc in services.items() if proc.poll() is None],**shutil_sizes(run))
-        if args.variant in ('stage8421-smoke','stage8422-smoke'):
+        if args.variant == 'stage8421-smoke' or use_ts:
             from src.owned_scratch import ROOT_NAME, reconcile
 
             root = run/'tmp'/ROOT_NAME

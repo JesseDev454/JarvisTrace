@@ -450,6 +450,16 @@ python -m src.ts_finalization record-closure --segment "<closed-segment.ts>" --c
 
 `JARVISTRACE_SEARCH_WAITERS` defaults to `2` and accepts 0–8. `JARVISTRACE_SEARCH_WAIT_SECONDS` defaults to `0.75` and accepts a positive value up to 3. Search still runs in one inference slot per API process. Keep the single intended API process for the workstation workload.
 
+### Sustained candidate and optional API read pool
+
+The `stage843-sustained` benchmark variant requires the disposable `stage843run` database on loopback port 16484 and the two authorized 1080p24 sources in its private lab. The optional `--api-read-pool` flag enables the measured pool in that API process. Install the pin from `requirements-api-pool.txt` into the isolated benchmark environment first.
+
+```powershell
+python -m scripts.stage84_sustained --variant stage843-sustained --api-read-pool --lab "<private-lab>" --weights "<yolo11n.pt>"
+```
+
+Normal API startup keeps the pool disabled. The candidate pools only public-schema API reads. Worker writes and fences use their original connection path. Keep original transports, staged files and journals during verification. Review the [Stage 8.4.3 storage and recovery policy](development/PHASE_REPORTS/PHASE_08_4_3.md) before retiring copied staging files.
+
 ## Optional search and worker prewarming
 
 Migration `0009_model_lifecycle` adds recorder receipt timing and a deferred lease check for atomic publication. Run it before using the Stage 8.2 worker. Set `JARVISTRACE_SEARCH_PREWARM=1` only when background visual warmup is desired. While it initializes, camera and recording pages are available and the authenticated search-readiness endpoint describes visual availability. The explicit continuous worker may take `--prewarm-models`. Observe resource headroom and the benchmark limitations in the [Stage 8.2 lifecycle](development/PHASE_REPORTS/PHASE_08_2_LIFECYCLE.md). Default API startup does not start continuous processing.

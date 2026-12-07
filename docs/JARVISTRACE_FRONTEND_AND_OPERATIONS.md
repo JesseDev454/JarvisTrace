@@ -426,6 +426,14 @@ Read the [Stage 8.1 lifecycle](development/PHASE_REPORTS/PHASE_08_1_LIFECYCLE.md
 
 From the repository root, run `python -m src.stage12_worker --continuous-segments --weights <local-yolo11n.pt>` in a dedicated terminal. Keep the default derivative output directory so the protected media service can resolve indexed images. Monitor the worker's JSON events and the administrator Processing page. Stop the publishers and wait for the closed-segment queue to drain before stopping the worker, recorder and API. Review the failure reason before invoking the administrator retry for a missing or unsupported source.
 
+If a completion notification was lost before entering the spool, confirm recorder closure from MediaMTX and verify the completed file first. Queue that exact file using the recorder and spool directories already configured for the worker.
+
+```powershell
+python -m src.segment_reconciliation "<closed-segment.mp4>" --recording-root "<recorder-root>" --spool "<worker-spool>" --confirmed-finalized
+```
+
+The worker replays this durable marker through the normal authenticated hook. The operation is safe to repeat for the same finalized segment and records the current notification time. Verify the resulting job in Processing. End the API with a normal shutdown so it can release its private timeline snapshots. See [Stage 8.4.2](development/PHASE_REPORTS/PHASE_08_4_2.md) for the remaining MediaMTX tail-frame and forced-stop limitations.
+
 ## Optional search and worker prewarming
 
 Migration `0009_model_lifecycle` adds recorder receipt timing and a deferred lease check for atomic publication. Run it before using the Stage 8.2 worker. Set `JARVISTRACE_SEARCH_PREWARM=1` only when background visual warmup is desired. While it initializes, camera and recording pages are available and the authenticated search-readiness endpoint describes visual availability. The explicit continuous worker may take `--prewarm-models`. Observe resource headroom and the benchmark limitations in the [Stage 8.2 lifecycle](development/PHASE_REPORTS/PHASE_08_2_LIFECYCLE.md). Default API startup does not start continuous processing.

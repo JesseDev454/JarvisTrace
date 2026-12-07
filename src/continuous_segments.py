@@ -7,7 +7,7 @@ import math
 import os
 from pathlib import Path
 import shutil
-from tempfile import TemporaryDirectory, gettempdir
+from tempfile import gettempdir
 from time import perf_counter, sleep
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -146,8 +146,9 @@ class SegmentProcessor:
         from src.clip_encoder import OpenCLIPEmbedder
         from src.phase3_tracking import run
         from src.phase5_movement import analyze
-        from src.playback_timing import expected_observation_times, verify_observation_times
-        from src.stage10 import _file_hash, index_recording
+        from src.playback_timing import (PresentationTimingError, expected_observation_times,
+                                         verify_observation_path)
+        from src.stage10 import _file_hash, _identity
         from src.workspace_crops import REVISION, index_crops
 
         started = perf_counter()
@@ -170,53 +171,60 @@ class SegmentProcessor:
 
         reused_detector = self.detector is not None
         self.prepare()
+        from src.segment_visual import SegmentFrames
+
+        encoder_started = perf_counter()
+        encoder = OpenCLIPEmbedder.get_instance(device='cpu' if self.device == 'cpu' else 'cuda:' + self.device)
+        encoder_ready_seconds = perf_counter() - encoder_started
+        frames = SegmentFrames(recording, job['source_sha256'], self.output_root, encoder)
         emit('tracking_started',video_id=video_id,detector_reused=reused_detector)
-        with TemporaryDirectory(prefix='jt-segment-') as scratch:
-            tracked = run(source, self.weights, Path(scratch) / 'analysis', recording['camera_id'],
-                          video_id, 5, duration, self.device, require_complete=True, max_pixels=MAX_PIXELS,
-                          write_crops=False,detector=self.detector)
+        emit('embedding_started',video_id=video_id)
+        tracked = run(source, self.weights, None, recording['camera_id'], video_id,
+                      5, duration, self.device, require_complete=True, max_pixels=MAX_PIXELS,
+                      write_crops=False, detector=self.detector, compare_trackers=False,
+                      shared_frames=frames)
+        rows = frames.finish()
+        emit('segment_samples_prepared',video_id=video_id,full_frame_samples=len(rows))
         if tracked['weights_sha256'] != self.detector_digest:
             raise ValueError('The loaded detector weights changed on disk; restart the worker')
         if tracked['source_sha256'] != job['source_sha256']:
             raise ValueError('Source changed during tracking')
         history = analyze(tracked, duration=duration)
         expected = expected_observation_times(history['histories'])
-        verify_started = perf_counter()
-        with source.open('rb') as snapshot:
-            verify_observation_times(snapshot, expected)
-        verification_seconds = perf_counter() - verify_started
-        if _file_hash(source) != job['source_sha256']:
-            raise ValueError('Source changed during observation verification')
         history['pipeline'] = dict(revision='stage81-v1', weights_sha256=tracked['weights_sha256'],
                                    detector=tracked['detector'], ultralytics=tracked['version'])
 
         if len(json.dumps(history, allow_nan=False).encode()) > 16 * 1024 ** 2:
             raise ValueError('Recording observation report exceeds the serving limit')
-        emit('embedding_started',video_id=video_id)
         crop_setting = store.crop_search_setting()
-        encoder_started = perf_counter()
-        encoder = OpenCLIPEmbedder.get_instance(device='cpu' if self.device == 'cpu' else 'cuda:' + self.device)
-        encoder_ready_seconds = perf_counter() - encoder_started
         from src.protected_derivatives import generate, replace
-        from src.playback_timing import PresentationTimingError
 
+        verification_seconds = 0.
+        fallback_pass = False
         derivative_started = perf_counter()
         try:
-            derivatives = generate(source, duration, history['histories'])
+            derivatives = generate(source, duration, history['histories'], expected=expected,
+                                   frame_count=tracked['source_frame_count'])
         except (OSError, PresentationTimingError) as error:
+            # Preserve the original fail-closed check when derivative rendering is unavailable.
+            if expected:
+                verify_started = perf_counter()
+                verify_observation_path(source, expected)
+                verification_seconds = perf_counter() - verify_started
+                fallback_pass = True
             emit('derivative_generation_unavailable', video_id=video_id, error_type=type(error).__name__)
             derivatives = []
+        derivative_seconds = perf_counter() - derivative_started - verification_seconds
         if _file_hash(source) != job['source_sha256']:
-            raise ValueError('Source changed during derivative generation')
-        derivative_seconds = perf_counter() - derivative_started
+            raise ValueError('Source changed before publication')
         transaction_started = perf_counter()
         with store.connect() as connection:
             visual = VisualIndex(write_connection=connection)
-            indexed = index_recording(video_id, every_seconds=1, max_frames=MAX_SEGMENT_SECONDS + 1, batch_size=8,
-                                      index=visual, output_root=self.output_root, encoder=encoder,
-                                      expected_source_sha256=job['source_sha256'])
-            if indexed['status'] != 'complete' or not indexed['sampling_complete']:
-                raise ValueError('Required visual sampling did not complete')
+            write_started = perf_counter()
+            inserted = visual.store_samples(rows, encoder_key=_identity(encoder),
+                                            embedding_model=encoder.model_id,
+                                            preprocess_version=encoder.preprocess_description)
+            index_write_seconds = perf_counter() - write_started
             crop_revision = None
             if crop_setting:
                 crops = index_crops(video_id, job['source_sha256'], MAX_SEGMENT_SECONDS + 1,
@@ -236,16 +244,18 @@ class SegmentProcessor:
                        cuda_reserved_bytes=torch.cuda.memory_reserved(int(self.device)))
         return dict(status='ready',committed_at=committed_at,
                     transaction_seconds=perf_counter()-transaction_started,detector_reused=reused_detector,
-                    decode_seconds=tracked['decode_seconds']+indexed['decode_seconds'],
+                    decode_seconds=tracked['decode_seconds'], worker_decode_paths_attempted=2+int(crop_setting),
+                    fallback_verification_pass=fallback_pass, peak_pending_frames=frames.peak_pending_frames,
                     tracker_setup_seconds=tracked['tracker_setup_seconds'],**gpu, coverage_end_seconds=duration, detection_seconds=tracked['inference_seconds'],
                     tracking_seconds=tracked['tracker_seconds'], verification_seconds=verification_seconds,
-                    encoder_ready_seconds=encoder_ready_seconds,embedding_seconds=indexed['embedding_seconds'],
+                    encoder_ready_seconds=encoder_ready_seconds,embedding_seconds=frames.embedding_seconds,
                     derivative_seconds=derivative_seconds, derivative_count=len(derivatives),
                     derivative_bytes=sum(len(row['body']) for row in derivatives),
-                    index_write_seconds=indexed['index_write_seconds'],
-                    embedding_and_storage_seconds=indexed['embedding_and_storage_seconds'],
-                    embedding_model=indexed['embedding_model'], embedding_device=indexed['device'],
-                    inserted_embeddings=indexed['inserted_embeddings'], observation_samples=len(expected),
+                    index_write_seconds=index_write_seconds,
+                    embedding_and_storage_seconds=frames.embedding_seconds+frames.artifact_seconds+index_write_seconds,
+                    index_artifact_seconds=frames.artifact_seconds,
+                    embedding_model=encoder.model_id, embedding_device=encoder.device_str,
+                    inserted_embeddings=inserted, observation_samples=len(expected),
                     peak_tracking_rss=tracked['peak_sampled_rss'], gpu_allocated_peak=tracked['gpu_allocated_peak'],
                     source_fps=tracked['source_fps'], elapsed_seconds=perf_counter() - started)
 

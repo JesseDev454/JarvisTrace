@@ -1,5 +1,7 @@
 # Phase 2 test results
 
+[Stage 8.4.2](PHASE_REPORTS/PHASE_08_4_2.md) passed 288 PostgreSQL-enabled tests and 93 subtests with three fixture skips, the production build, and 62 browser cases with two expected Firefox skips. Its real two-camera test measured 49.01 s indexing p95 and reproduced recorder-tail and forced-cleanup failures.
+
 [Stage 8.4](PHASE_REPORTS/PHASE_08_4.md) reports 282 backend passes, 93 passing subtests and three skips. The full browser run logged 61 passes, two skips and one Firefox screenshot timeout. A focused Firefox retry passed. The production frontend build passed.
 
 [Stage 8.3 evidence](PHASE_REPORTS/PHASE_08_3.md) records 282 Python passes, 93 passing subtests, three legacy skips, 56 browser passes and two browser skips. The new overlap test passed separately on both browsers. Warm protected API p95 exceeded target for several routes.

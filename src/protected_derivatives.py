@@ -20,6 +20,10 @@ MAX_IMAGE_BYTES = 256 * 1024
 MAX_RECORDING_BYTES = 4 * 1024 ** 2
 
 
+class DecodedEvidenceMismatch(ValueError):
+    """A completed independent decode contradicts the worker's evidence."""
+
+
 def encode_image(image, kind, box=None):
     if box is not None:
         if (not isinstance(box, list) or len(box) != 4
@@ -71,7 +75,7 @@ def _read_png(stream):
             return BytesIO(data)
 
 
-def generate(source, duration, histories):
+def generate(source, duration, histories, *, expected=None, frame_count=None):
     """Decode once, selecting an actual frame at each interval and exact crop ordinals."""
     if not 0 < duration <= 120:
         raise PresentationTimingError('Derivative generation requires a bounded segment')
@@ -97,22 +101,32 @@ def generate(source, duration, histories):
                              observation=observation, body=body, body_sha256=sha256(body).hexdigest()))
             total_bytes += len(body)
 
+    # Keep the pixel representation lossless, but avoid expensive compression
+    # on the private intermediate. The final protected WebP settings are unchanged.
     # OS-owned temporary streams close when the process and its child exit.
     # PostgreSQL publication starts after both streams have been released.
     with TemporaryFile() as output, TemporaryFile() as log:
         _decode(source, 'showinfo@input=checksum=0,select=' + cadence + exact + ',showinfo@output=checksum=0',
-                MAX_PREVIEWS + MAX_CROPS + 1, ['-c:v', 'png', '-threads', '1', '-f', 'image2pipe', '-'],
+                MAX_PREVIEWS + MAX_CROPS + 1, ['-c:v', 'png', '-compression_level', '0', '-pred', 'none',
+                 '-threads', '1', '-f', 'image2pipe', '-'],
                 log, sink=output)
         output.seek(0)
         log.seek(0)
         lines = log.readlines()
-        frames = {}
-        previous = -1
-        for frame, seconds in decoded_pts(line for line in lines if b'showinfo@input' in line):
-            if seconds < 0 or seconds <= previous:
-                raise PresentationTimingError('Ambiguous source presentation clock')
-            frames[seconds] = frame
-            previous = seconds
+        from src.playback_timing import verify_decoded_observations
+
+        try:
+            input_pts = list(decoded_pts(line for line in lines if b'showinfo@input' in line))
+            if frame_count is not None and len(input_pts) != frame_count:
+                raise PresentationTimingError('Derivative decode disagrees with the verified recording length')
+            verify_decoded_observations(input_pts, expected or {})
+        except PresentationTimingError as error:
+            # A fallback may replace a failed derivative encoder. It cannot
+            # override a contradiction observed in a completed decode.
+            if frame_count is not None:
+                raise DecodedEvidenceMismatch(str(error)) from error
+            raise
+        frames = {seconds: frame for frame, seconds in input_pts}
         seen = set()
         for ordinal, seconds in decoded_pts(line for line in lines if b'showinfo@output' in line):
             encoded = _read_png(output)

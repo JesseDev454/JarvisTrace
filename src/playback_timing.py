@@ -102,28 +102,37 @@ def expected_observation_times(histories):
     return expected
 
 
+def verify_decoded_observations(frames, expected):
+    verified = {}
+    previous = None
+    for ordinal, (frame, seconds) in enumerate(frames):
+        if frame != ordinal or not math.isfinite(seconds) or seconds < 0 or (previous is not None and seconds <= previous):
+            raise PresentationTimingError('Recording has ambiguous frame presentation timestamps')
+        previous = seconds
+        if frame in expected:
+            if abs(seconds - expected[frame]) > PTS_TOLERANCE_SECONDS:
+                raise PresentationTimingError('Stored observation timestamps do not match the recording presentation clock')
+            verified[frame] = seconds
+    if verified.keys() != expected.keys():
+        raise PresentationTimingError('Stored observations contain frames outside the decoded recording')
+    return verified
+
+
 def verify_observation_times(snapshot, expected):
     """Reconcile all exposed observations with one bounded source decode."""
     if not expected:
         return {}
-    verified = {}
-    with materialized_source(snapshot) as source, TemporaryFile() as log:
-        # Decode one neighbor beyond the last observation to reject duplicate PTS
-        # at the end of the observed range as well as within it.
+    with materialized_source(snapshot) as source:
+        return verify_observation_path(source, expected)
+
+
+def verify_observation_path(source, expected):
+    if not expected:
+        return {}
+    with TemporaryFile() as log:
         _decode(source, 'showinfo=checksum=0', max(expected) + 2, ['-f', 'null', '-'], log)
         log.seek(0)
-        previous = None
-        for ordinal, (frame, seconds) in enumerate(decoded_pts(log)):
-            if frame != ordinal or seconds < 0 or (previous is not None and seconds <= previous):
-                raise PresentationTimingError('Recording has ambiguous frame presentation timestamps')
-            previous = seconds
-            if frame in expected:
-                if abs(seconds - expected[frame]) > PTS_TOLERANCE_SECONDS:
-                    raise PresentationTimingError('Stored observation timestamps do not match the recording presentation clock')
-                verified[frame] = seconds
-    if verified.keys() != expected.keys():
-        raise PresentationTimingError('Stored observations contain frames outside the decoded recording')
-    return verified
+        return verify_decoded_observations(decoded_pts(log), expected)
 
 
 def representative_frame(snapshot, observation):

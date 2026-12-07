@@ -1,5 +1,7 @@
 # Known Phase 2 limitations
 
+[Stage 8.4.2](PHASE_REPORTS/PHASE_08_4_2.md) reproduced a missing last frame per publisher in MediaMTX v1.21.3 fMP4. Graceful FastAPI shutdown clears its snapshots, while hard stops can leave scratch. One warm search probe returned 503 and protected timeline preview latency exceeded the provisional target. Strict host isolation and an active-render comparison remain pending.
+
 [Stage 8.4](PHASE_REPORTS/PHASE_08_4.md) recorded a growing backlog, 3.23 s warm-search p95, protected preview targets exceeded, and one missing final frame per camera. Forced shutdown left scratch artifacts. The isolated sustained baseline and authorized active-render comparison remain pending.
 
 Stage 8.3 still misses the 300 ms warm p95 gate for some protected image requests. Source Range snapshots and some legacy demand decodes remain. A keyboard seek in Firefox presented an early frame on both the baseline and candidate. Sustained throughput, physical mobile latency, and broader small-object visual validation await later review. See [the measurements](PHASE_REPORTS/PHASE_08_3.md).

@@ -62,6 +62,13 @@ class TimelinePreviewCache:
         self._sources = OrderedDict()
         self._frames = OrderedDict()
 
+    def close(self):
+        with self._lock:
+            for directory, _ in self._sources.values():
+                directory.cleanup()
+            self._sources.clear()
+            self._frames.clear()
+
     def _snapshot(self, key, path, signature, digest):
         if key in self._sources:
             self._sources.move_to_end(key)

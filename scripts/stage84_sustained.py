@@ -393,11 +393,12 @@ def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('--lab', type=Path,required=True)
     parser.add_argument('--weights', type=Path,required=True)
-    parser.add_argument('--variant',required=True,choices=('ambient','low-contention'))
+    parser.add_argument('--variant',required=True,choices=('ambient','low-contention','stage842-smoke'))
     args = parser.parse_args()
-    expected_database = {'ambient':'stage84run','low-contention':'stage84low'}[args.variant]
+    expected_database = {'ambient':'stage84run','low-contention':'stage84low','stage842-smoke':'stage842smoke'}[args.variant]
     if os.environ.get('DB_NAME') != expected_database or os.environ.get('DB_PORT') != '16484':
         parser.error('Configure only the dedicated Stage 8.4 PostgreSQL service')
+    seconds = 310 if args.variant == 'stage842-smoke' else 1210
     lab = args.lab.resolve(strict=True)
     run = lab/args.variant
     run.mkdir()
@@ -427,7 +428,7 @@ def main():
     config=config.replace('127.0.0.1:9997',f'127.0.0.1:{MTX_PORT}').replace('webrtc: yes','webrtc: no')
     config=config.replace('./mediamtx/recordings/',(run/'recordings').as_posix()+'/')
     (run/'mediamtx.yml').write_text(config,encoding='utf8')
-    data=dict(variant=args.variant,seconds_per_publisher=1210,size=[1920,1080],fps=24,gop_frames=24,
+    data=dict(variant=args.variant,seconds_per_publisher=seconds,size=[1920,1080],fps=24,gop_frames=24,
               segment_seconds=60,tracking_sample_fps=5,model_digest=digest(args.weights),
               source_hashes={key:digest(path) for key,path in paths.items()},started_at=utc())
     (run/'configuration.json').write_text(json.dumps(data,indent=2),encoding='utf8')
@@ -487,7 +488,7 @@ def main():
 
         for camera,path in paths.items():
             launch(env,run,services,'publisher_'+camera[-1],['ffmpeg','-hide_banner','-v','warning','-stats_period','5',
-                   '-progress','pipe:1','-re','-stream_loop','-1','-i',str(path),'-t','1210','-an','-c:v','copy',
+                   '-progress','pipe:1','-re','-stream_loop','-1','-i',str(path),'-t',str(seconds),'-an','-c:v','copy',
                    '-f','rtsp','-rtsp_transport','tcp',f'rtsp://127.0.0.1:{RTSP_PORT}/{camera}'])
         json_line(run/'events.jsonl',event='uninterrupted_ingestion_started',seed_ids={key:row['video_id'] for key,row in seeds.items()})
         launch(env,run,services,'jarvis_browser',['node','scripts/stage84_browser.mjs',str(run),str(lab/'benchmark-accounts.json')])
@@ -496,12 +497,12 @@ def main():
             thread.start()
             threads.append(thread)
         for key in ('publisher_a','publisher_b'):
-            code=services[key].wait(timeout=1300)
+            code=services[key].wait(timeout=seconds+90)
             json_line(run/'events.jsonl',event='publisher_exit',process=key,code=code)
         ingest_stopped.set()
         (run/'stop-browser').touch()
         json_line(run/'events.jsonl',event='uninterrupted_ingestion_ended')
-        deadline=time.monotonic()+480
+        deadline=time.monotonic()+(180 if args.variant=='stage842-smoke' else 480)
         quiet=0
         while time.monotonic()<deadline:
             rows=job_data()

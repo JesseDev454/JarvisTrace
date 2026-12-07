@@ -431,6 +431,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             visual_readiness='unavailable'
             log_event('search_prewarm_failed',error_type=type(error).__name__)
 
+    timeline_previews = TimelinePreviewCache()
+
     @asynccontextmanager
     async def lifespan(_app):
         nonlocal visual_readiness
@@ -441,8 +443,11 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         try:
             yield
         finally:
-            if task is not None:
-                await task
+            try:
+                if task is not None:
+                    await task
+            finally:
+                await asyncio.to_thread(timeline_previews.close)
 
     app=FastAPI(title='JarvisTrace Search',docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     app.state.store=store
@@ -1063,7 +1068,6 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         except BaseException:
             snapshot.close(); raise
 
-    timeline_previews = TimelinePreviewCache()
 
     @app.get('/media/{media_id}/timeline-preview')
     def timeline_preview(media_id:str,at_ms:int,request:Request):

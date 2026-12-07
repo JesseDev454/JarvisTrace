@@ -245,9 +245,15 @@ def request(url, client, path, **kwargs):
     try:
         response = client.request(kwargs.pop('method','GET'),url+path,timeout=20,**kwargs)
         row = dict(ms=(time.perf_counter()-start)*1000,status=response.status_code,bytes=len(response.content))
-        for header, key in [('X-Preview-Cache','cache'),('X-Presentation-Seconds','presentation')]:
+        for header, key in [('X-Preview-Cache','cache'),('X-Presentation-Seconds','presentation'),
+                            ('X-JarvisTrace-Request-ID','request_id')]:
             if header in response.headers:
                 row[key] = response.headers[header]
+        if response.status_code == 503:
+            try:
+                row['detail'] = response.json().get('detail')
+            except ValueError:
+                pass
         return row,response
     except requests.RequestException as error:
         return dict(ms=(time.perf_counter()-start)*1000,error=type(error).__name__),None
@@ -344,10 +350,18 @@ def availability(url, run, seeds, account, stop):
 
 
 def launch(env, run, processes, name, argv):
+    from src.owned_scratch import ROOT_NAME, allocate, bind_consumer
+
+    browser_area = (allocate('browser', root=run/'tmp'/ROOT_NAME)
+                    if name == 'jarvis_browser' and run.name == 'stage8421-smoke' else None)
+    if browser_area:
+        env = dict(env, TMP=str(browser_area), TEMP=str(browser_area))
     with (run/(name+'.log')).open('wb') as log:
         process = subprocess.Popen(argv,env=env,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,
                                    creationflags=NO_WINDOW)
     processes[name] = process
+    if browser_area:
+        bind_consumer(browser_area, process.pid)
     json_line(run/'events.jsonl',event='started',process=name,pid=process.pid)
     return process
 
@@ -393,12 +407,14 @@ def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('--lab', type=Path,required=True)
     parser.add_argument('--weights', type=Path,required=True)
-    parser.add_argument('--variant',required=True,choices=('ambient','low-contention','stage842-smoke'))
+    parser.add_argument('--variant',required=True,choices=('ambient','low-contention','stage842-smoke','stage8421-smoke'))
     args = parser.parse_args()
-    expected_database = {'ambient':'stage84run','low-contention':'stage84low','stage842-smoke':'stage842smoke'}[args.variant]
+    expected_database = {'ambient':'stage84run','low-contention':'stage84low','stage842-smoke':'stage842smoke',
+                         'stage8421-smoke':'stage8421smoke'}[args.variant]
     if os.environ.get('DB_NAME') != expected_database or os.environ.get('DB_PORT') != '16484':
         parser.error('Configure only the dedicated Stage 8.4 PostgreSQL service')
-    seconds = 310 if args.variant == 'stage842-smoke' else 1210
+    short_run = args.variant in ('stage842-smoke', 'stage8421-smoke')
+    seconds = 310 if short_run else 1210
     lab = args.lab.resolve(strict=True)
     run = lab/args.variant
     run.mkdir()
@@ -485,6 +501,15 @@ def main():
             prime=login(url,investigators)
             first=prime.post(url+'/api/search',json=dict(query=QUERIES[0],mode='hybrid',camera_id=camera),timeout=30)
             first.raise_for_status()
+        if args.variant == 'stage8421-smoke':
+            restricted = login(url, accounts['restricted'])
+            opaque = media_id(seeds[CAMERAS[1]])
+            for endpoint in (f'/media/{opaque}', f'/media/{opaque}/timeline-preview?at_ms=0',
+                             f'/media/{opaque}/poster', f'/api/recording-history/{opaque}'):
+                row, _ = request(url, restricted, endpoint)
+                json_line(run/'authorization.jsonl', endpoint=endpoint, **row)
+                if row.get('status') != 403:
+                    raise RuntimeError('Restricted media probe was not denied')
 
         for camera,path in paths.items():
             launch(env,run,services,'publisher_'+camera[-1],['ffmpeg','-hide_banner','-v','warning','-stats_period','5',
@@ -502,7 +527,7 @@ def main():
         ingest_stopped.set()
         (run/'stop-browser').touch()
         json_line(run/'events.jsonl',event='uninterrupted_ingestion_ended')
-        deadline=time.monotonic()+(180 if args.variant=='stage842-smoke' else 480)
+        deadline=time.monotonic()+(180 if short_run else 480)
         quiet=0
         while time.monotonic()<deadline:
             rows=job_data()
@@ -522,6 +547,13 @@ def main():
         if seeds and all(isinstance(k,dict) for k in seeds.values()):
             manifest(run,seeds)
         json_line(run/'events.jsonl',event='owned_process_shutdown',remaining=[name for name,proc in services.items() if proc.poll() is None],**shutil_sizes(run))
+        if args.variant == 'stage8421-smoke':
+            from src.owned_scratch import ROOT_NAME, reconcile
+
+            root = run/'tmp'/ROOT_NAME
+            for path in root.glob('browser-*'):
+                result = reconcile(root=root, released=path)
+                json_line(run/'events.jsonl', event='owned_scratch_recovered', **result, **shutil_sizes(run))
 
 
 if __name__=='__main__':

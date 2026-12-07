@@ -8,6 +8,7 @@ from threading import Lock
 
 from PIL import Image
 
+from src.owned_scratch import process_area
 from src.playback_timing import (
     PTS_TOLERANCE_SECONDS, PresentationTimingError, _decode, _observation_time, decoded_pts,
 )
@@ -105,7 +106,8 @@ def generate(source, duration, histories, *, expected=None, frame_count=None):
     # on the private intermediate. The final protected WebP settings are unchanged.
     # OS-owned temporary streams close when the process and its child exit.
     # PostgreSQL publication starts after both streams have been released.
-    with TemporaryFile() as output, TemporaryFile() as log:
+    scratch = process_area('worker' if frame_count is not None else 'ffmpeg')
+    with TemporaryFile(dir=scratch) as output, TemporaryFile(dir=scratch) as log:
         _decode(source, 'showinfo@input=checksum=0,select=' + cadence + exact + ',showinfo@output=checksum=0',
                 MAX_PREVIEWS + MAX_CROPS + 1, ['-c:v', 'png', '-compression_level', '0', '-pred', 'none',
                  '-threads', '1', '-f', 'image2pipe', '-'],

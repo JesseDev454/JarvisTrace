@@ -132,6 +132,10 @@ def main():
     try:
         if args.continuous_segments:
             from src.continuous_segments import SegmentProcessor, run_segments
+            from src.owned_scratch import reconcile
+            from src.continuous_segments import emit
+
+            emit('scratch_reconciliation', **reconcile())
             run_segments(PostgresWorkspaceStore(),SegmentProcessor(args.weights,args.output_root,args.device),
                          poll_seconds=args.poll_seconds,max_jobs=args.max_jobs,prewarm=args.prewarm_models)
         elif args.once:

@@ -7,6 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory, TemporaryFile
 from threading import Lock
 
+from src.owned_scratch import process_area
 from src.playback_timing import PresentationTimingError, decoded_pts, media_executable
 
 
@@ -82,7 +83,7 @@ class TimelinePreviewCache:
             expired, (directory, _) = self._sources.popitem(last=False)
             directory.cleanup()
             self._frames = OrderedDict((k, v) for k, v in self._frames.items() if k[0] != expired)
-        directory = TemporaryDirectory(prefix='jt-timeline-')
+        directory = TemporaryDirectory(prefix='snapshot-', dir=process_area('timeline'))
         target = Path(directory.name) / 'source.mp4'
         calculated = hashlib.sha256()
         written = 0

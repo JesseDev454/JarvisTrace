@@ -1,5 +1,7 @@
 # Surveillance workflow coverage
 
+[Stage 8.4.2.1](PHASE_REPORTS/PHASE_08_4_2_1.md) adds private scratch recovery at an eligible startup, with distinct process identities and scoped evidence retention. The production fMP4 recorder still loses its final pending video sample.
+
 [Stage 8.4.2](PHASE_REPORTS/PHASE_08_4_2.md) supports opt-in single-slot segment processing with shared decoded samples, atomic publication and operator-confirmed receipt recovery. Sustained multi-camera readiness remains open.
 
 [Stage 8.4](PHASE_REPORTS/PHASE_08_4.md) verified dual simulated 1080p capture, protected investigation and controlled recovery. Sustained indexing and protected media latency remain below the release standard.

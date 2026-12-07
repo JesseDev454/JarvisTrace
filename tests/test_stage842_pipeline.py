@@ -95,7 +95,6 @@ def test_completed_independent_decode_cannot_fall_back_after_a_contradiction(mon
 
 def test_preview_shutdown_releases_only_its_owned_snapshots(tmp_path, monkeypatch):
     from hashlib import sha256
-    from tempfile import TemporaryDirectory
     from src import timeline_preview
 
     cache = timeline_preview.TimelinePreviewCache()
@@ -104,8 +103,7 @@ def test_preview_shutdown_releases_only_its_owned_snapshots(tmp_path, monkeypatc
     source.write_bytes(b'accepted test media')
     signature = timeline_preview._signature(source)
     digest = sha256(source.read_bytes()).hexdigest()
-    monkeypatch.setattr(timeline_preview, 'TemporaryDirectory',
-                        lambda **kwargs: TemporaryDirectory(dir=tmp_path, **kwargs))
+    monkeypatch.setattr(timeline_preview, 'process_area', lambda kind: tmp_path)
     owned = cache._snapshot('recording', source, signature, digest)
     other = other_cache._snapshot('recording', source, signature, digest)
     cache.close()

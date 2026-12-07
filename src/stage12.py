@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -38,6 +38,7 @@ from src.pg_config import ROOT, open_database
 from src.camera_infrastructure import camera_health, media_paths, open_live_asset
 from src.stage11 import search
 from src.model_lifecycle import log_event
+from src.owned_scratch import process_area, reconcile
 from src.stage12_ingest import (MAX_UPLOAD_BYTES, parse_browser_datetime, segment_ids,
     segment_start_from_record_path, sha256_file, store_upload)
 from src.timeline_preview import PREVIEW_STEP_MS, PreviewBusy, TimelinePreviewCache
@@ -80,7 +81,7 @@ def file_hash(path):
 
 def verified_snapshot(item,roots):
     """Private temporary snapshot: hashed bytes are the bytes sent to the browser."""
-    snapshot=tempfile.SpooledTemporaryFile(max_size=8*1024*1024,mode='w+b')
+    snapshot=tempfile.SpooledTemporaryFile(max_size=8*1024*1024,mode='w+b',dir=process_area('ffmpeg'))
     try:
         path=item['path'].resolve()
         if not any(path.is_relative_to(root) for root in roots):
@@ -436,6 +437,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
     @asynccontextmanager
     async def lifespan(_app):
         nonlocal visual_readiness
+        log_event('scratch_reconciliation', **(await asyncio.to_thread(reconcile)))
         task=None
         if app_setting('JARVISTRACE_SEARCH_PREWARM')=='1':
             visual_readiness='warming'
@@ -462,12 +464,35 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         origin=request.headers.get('origin')
         if (origin and origin!=str(request.base_url).rstrip('/')) or request.headers.get('sec-fetch-site')=='cross-site':
             return JSONResponse({'detail':'Same-origin access required'},status_code=403)
+        path = request.url.path
+        measured = ('search' if path == '/api/search' else
+                    'timeline' if path.endswith('/timeline-preview') else
+                    'crop' if path.startswith('/api/recording-history/') and '/thumbnail/' in path else
+                    'history' if path.startswith('/api/recording-history/') else None)
+        request.state.spans = {}
+        started = time.perf_counter()
         response=await call_next(request)
+        if measured:
+            request_id = uuid4().hex
+            response.headers['X-JarvisTrace-Request-ID'] = request_id
+            log_event('request_measurement', request_id=request_id, route=measured,
+                      status=response.status_code, reason=getattr(request.state, 'reason', None),
+                      error_type=getattr(request.state, 'error_type', None),
+                      seconds=time.perf_counter()-started, spans=request.state.spans,
+                      preview_cache=response.headers.get('X-Preview-Cache'))
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['Referrer-Policy']='no-referrer'
         response.headers['Cache-Control']='no-store'
         response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
         return response
+
+    @contextmanager
+    def measure(request, key):
+        started = time.perf_counter()
+        try:
+            yield
+        finally:
+            request.state.spans[key] = request.state.spans.get(key, 0) + time.perf_counter()-started
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(_request:Request, exc:RequestValidationError):
@@ -481,7 +506,9 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             raise HTTPException(401,'Sign in to use JarvisTrace')
         try:
             user=store.session_user(session_token_hash(raw))
-        except Exception:
+        except Exception as error:
+            request.state.reason = 'account_lookup_error'
+            request.state.error_type = type(error).__name__
             raise HTTPException(503,'Account service unavailable. Check the local database configuration.') from None
         if not user:
             raise HTTPException(401,'Your session has expired. Sign in again.')
@@ -637,10 +664,13 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             raise HTTPException(403,'This camera is outside your access')
         if body.mode!='text' or body.semantic_sources:
             if visual_readiness=='warming':
+                request.state.reason = 'model_warming'
                 raise HTTPException(503,'Visual search is starting. You can view recordings while it loads.')
             if visual_readiness=='unavailable':
+                request.state.reason = 'model_unavailable'
                 raise HTTPException(503,'Visual search could not start. Check the cached model and restart the search service.')
         if not lock.acquire(blocking=False):
+            request.state.reason = 'search_busy'
             raise HTTPException(503,'A search is already running. Try again shortly.')
         started=time.perf_counter()
         try:
@@ -707,7 +737,9 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                         unavailable_candidates=unavailable,threshold_version=body.threshold_version,**pagination)
         except HTTPException:
             raise
-        except Exception:
+        except Exception as error:
+            request.state.reason = 'search_execution_error'
+            request.state.error_type = type(error).__name__
             raise HTTPException(503,'Search unavailable. Check the local database, indexed recordings and cached models.') from None
         finally:
             log_event('search_request',mode=body.mode,seconds=time.perf_counter()-started)
@@ -904,7 +936,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             media_scope(user, item)
         lookup=getattr(store,'observation_report',None)
         try:
-            report=lookup(*source_key(item)) if lookup is not None else None
+            with measure(request, 'report_lookup'):
+                report=lookup(*source_key(item)) if lookup is not None else None
         except Exception:
             raise HTTPException(503,'Recording observations could not be loaded') from None
         try:
@@ -917,9 +950,12 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 if not path.is_relative_to(root) or path.stat().st_size>16*1024*1024:
                     raise ValueError('Invalid report path or size')
                 report=json.loads(path.read_text(encoding='utf-8'))
+            signature = _signature(item['path'])
+            with measure(request, 'source_hash'):
+                source_matches = file_hash(item['path']) == item['source_sha256']
             if (report.get('algorithm')!='movement-v1' or
                     (report.get('recording_id'),report.get('camera_id'),report.get('source_sha256'))!=source_key(item) or
-                    file_hash(item['path'])!=item['source_sha256'] or
+                    not source_matches or _signature(item['path']) != signature or
                     not isinstance(report.get('histories'),dict) or
                     not isinstance(report.get('events'),list) or
                     any(not isinstance(history,dict) or not isinstance(history.get('category'),str)
@@ -929,13 +965,13 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                 raise ValueError('Report does not match recording')
         except (OSError,ValueError,TypeError,AttributeError):
             raise HTTPException(404,'Matching movement history is unavailable') from None
-        return item,report
+        return item,report,signature
 
     @app.get('/api/recording-history/{media_id}')
     def recording_history(media_id:str,request:Request,
             movement:Literal['moving','stationary','temporarily_unobserved']|None=None,
             category:Literal['backpack','handbag','suitcase','bottle','laptop','cell phone']|None=None):
-        item,report=load_recording_history(media_id,request)
+        item,report,_=load_recording_history(media_id,request)
         if category:
             report['histories']={key:value for key,value in report['histories'].items()
                                  if value['category']==category}
@@ -984,17 +1020,24 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         if not access['allowed']:
             raise HTTPException(403, 'This recording is outside your camera access')
 
-    def checked_derivative(item, kind, slot='default', target=None, observation=None):
+    def checked_derivative(item, kind, slot='default', target=None, observation=None, *,
+                           request=None, verified_signature=None):
         lookup = getattr(store, 'protected_derivative', None)
         if lookup is None:
             return None, None
         try:
-            row = lookup(source_key(item), kind, slot, target)
+            with measure(request, 'derivative_lookup') if request is not None else nullcontext():
+                row = lookup(source_key(item), kind, slot, target)
         except Exception:
             raise HTTPException(503, 'Protected media is unavailable') from None
         body = validated_bytes(row, observation)
-        if body is not None and file_hash(item['path']) != item['source_sha256']:
-            raise ValueError('Source changed')
+        if body is not None:
+            with measure(request, 'source_hash') if request is not None else nullcontext():
+                if verified_signature is None:
+                    if file_hash(item['path']) != item['source_sha256']:
+                        raise ValueError('Source changed')
+                elif _signature(item['path']) != verified_signature:
+                    raise ValueError('Source changed')
         return body, row['presentation_seconds'] if body is not None else None
 
     def finish_derivative(request, media_id, item, signature):
@@ -1007,14 +1050,14 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
     def appearance_thumbnail(media_id:str,track_id:str,request:Request):
         from src.appearance_thumbnail import representative_jpeg
 
-        item,report=load_recording_history(media_id,request,derivative=True)
+        item,report,signature=load_recording_history(media_id,request,derivative=True)
         history=report['histories'].get(track_id)
         try:
-            signature = _signature(item['path'])
             if not history or not isinstance(history.get('representative'), dict):
                 raise ValueError('Representative observation is unavailable')
             observation = representative_observation(history['representative'])
-            thumbnail, seconds = checked_derivative(item, 'crop', track_id, observation=observation)
+            thumbnail, seconds = checked_derivative(item, 'crop', track_id, observation=observation,
+                                                    request=request, verified_signature=signature)
             if thumbnail is None:
                 key = ('crop', source_key(item), signature, track_id, observation['frame'],
                        observation['seconds'], tuple(observation['box']))
@@ -1083,9 +1126,10 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         bucket=at_ms // PREVIEW_STEP_MS * PREVIEW_STEP_MS
         try:
             signature = _signature(item['path'])
-            body, seconds = checked_derivative(item, 'timeline', target=bucket / 1000)
+            body, seconds = checked_derivative(item, 'timeline', target=bucket / 1000, request=request)
             if body is None:
-                preview=timeline_previews.preview(item,catalog.roots,bucket)
+                with measure(request, 'cache_and_decode'):
+                    preview=timeline_previews.preview(item,catalog.roots,bucket)
                 body, seconds = preview.jpeg, preview.presentation_seconds
                 media_type, cache_status = 'image/jpeg', 'hit' if preview.cached else 'miss'
             else:

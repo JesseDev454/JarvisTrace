@@ -12,6 +12,13 @@ const browser = await chromium.launch(binary ? {executablePath:binary} : {});
 const context = await browser.newContext({baseURL:'http://127.0.0.1:18897',viewport:{width:1440,height:900}});
 const wait = ms => new Promise(resolve=>setTimeout(resolve,ms));
 const log = data => appendFile(path.join(run,'browser.jsonl'),JSON.stringify({at:new Date().toISOString(),...data})+'\n');
+context.on('response', response => {
+  if (new URL(response.url()).pathname !== '/api/search') return;
+  void (async () => {
+    const detail = response.status() === 503 ? (await response.json().catch(() => ({}))).detail : undefined;
+    await log({kind:'browser_search', status:response.status(), request_id:response.headers()['x-jarvistrace-request-id'], detail});
+  })().catch(() => {});
+});
 const stop = async () => {try{await access(path.join(run,'stop-browser'));return true}catch{return false}};
 const frameDirectory = path.join(run,'walkthrough-frames');
 await mkdir(frameDirectory,{recursive:true});

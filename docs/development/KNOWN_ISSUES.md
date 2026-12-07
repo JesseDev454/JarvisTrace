@@ -1,5 +1,7 @@
 # Known Phase 2 limitations
 
+[Stage 8.4.2.1](PHASE_REPORTS/PHASE_08_4_2_1.md) reproduced fMP4 recorder tail loss on MediaMTX v1.21.3 and v1.22.1. MPEG-TS passed short clean-exit frame comparisons and remains a candidate for a durable conversion path. Warm search, visible previews and protected derivative p95 missed their targets in the ambient repeat.
+
 [Stage 8.4.2](PHASE_REPORTS/PHASE_08_4_2.md) reproduced a missing last frame per publisher in MediaMTX v1.21.3 fMP4. Graceful FastAPI shutdown clears its snapshots, while hard stops can leave scratch. One warm search probe returned 503 and protected timeline preview latency exceeded the provisional target. Strict host isolation and an active-render comparison remain pending.
 
 [Stage 8.4](PHASE_REPORTS/PHASE_08_4.md) recorded a growing backlog, 3.23 s warm-search p95, protected preview targets exceeded, and one missing final frame per camera. Forced shutdown left scratch artifacts. The isolated sustained baseline and authorized active-render comparison remain pending.

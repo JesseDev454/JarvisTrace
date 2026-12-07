@@ -434,6 +434,10 @@ python -m src.segment_reconciliation "<closed-segment.mp4>" --recording-root "<r
 
 The worker replays this durable marker through the normal authenticated hook. The operation is safe to repeat for the same finalized segment and records the current notification time. Verify the resulting job in Processing. End the API with a normal shutdown so it can release its private timeline snapshots. See [Stage 8.4.2](development/PHASE_REPORTS/PHASE_08_4_2.md) for the remaining MediaMTX tail-frame and forced-stop limitations.
 
+The API and continuous worker also reconcile their versioned private scratch area on startup. Process instance ownership and active consumer checks protect snapshots used by another JarvisTrace process. Legacy unmarked folders require a separate operator review. Keep recorder originals, managed source storage and index artifacts in their configured durable roots.
+
+With `JARVISTRACE_MODEL_METRICS=1`, the API provides an opaque `X-JarvisTrace-Request-ID` for search and protected timeline, crop and history routes. Use it to match the incident to `request_measurement` events. A `search_busy` event means another search held the service's admission slot. Model readiness and execution errors have separate reasons. See the [Stage 8.4.2.1 measurements](development/PHASE_REPORTS/PHASE_08_4_2_1.md).
+
 ## Optional search and worker prewarming
 
 Migration `0009_model_lifecycle` adds recorder receipt timing and a deferred lease check for atomic publication. Run it before using the Stage 8.2 worker. Set `JARVISTRACE_SEARCH_PREWARM=1` only when background visual warmup is desired. While it initializes, camera and recording pages are available and the authenticated search-readiness endpoint describes visual availability. The explicit continuous worker may take `--prewarm-models`. Observe resource headroom and the benchmark limitations in the [Stage 8.2 lifecycle](development/PHASE_REPORTS/PHASE_08_2_LIFECYCLE.md). Default API startup does not start continuous processing.

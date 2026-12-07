@@ -1,5 +1,7 @@
 # JarvisTrace project status
 
+[Stage 8.4.2.1](PHASE_REPORTS/PHASE_08_4_2_1.md) adds owned scratch recovery and confirms search admission contention. A two-camera retest reproduced MediaMTX fMP4 tail loss and exceeded warm search and protected media latency targets. Stage 8.4 remains failed.
+
 [Stage 8.4.2](PHASE_REPORTS/PHASE_08_4_2.md) reduced mean 1080p segment service time to 19.51 s during short dual-camera capture. All 12 finalized recordings became searchable. Recorder-tail loss and forced shutdown scratch keep the short integration gate and Stage 8.4 release gate failed.
 
 [Stage 8.4](PHASE_REPORTS/PHASE_08_4.md) failed the sustained processing gate. [Stage 8.4.1](PHASE_REPORTS/PHASE_08_4_1.md) profiled the existing worker and ranks the next corrections. Normal continuous processing remains disabled.

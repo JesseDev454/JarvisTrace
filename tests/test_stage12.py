@@ -285,9 +285,14 @@ class PlaybackTests(unittest.TestCase):
         self.assertEqual(self.client.get('/').status_code,200)
         def broken(*args,**kwargs): raise RuntimeError('secret password')
         with self.make_client(broken) as c:
-            r=c.post('/api/search',json={'query':'bag'})
+            with patch('src.stage12.log_event') as diagnostics:
+                r=c.post('/api/search',json={'query':'bag'})
             self.assertEqual(r.status_code,503)
             self.assertNotIn('secret password',r.text)
+            spans = [call.kwargs for call in diagnostics.call_args_list if call.args == ('request_measurement',)]
+            self.assertEqual(spans[0]['request_id'], r.headers['X-JarvisTrace-Request-ID'])
+            self.assertEqual(spans[0]['reason'], 'search_execution_error')
+            self.assertEqual(spans[0]['error_type'], 'RuntimeError')
 
     def test_empty_results_and_busy_search(self):
         entered=threading.Event(); release=threading.Event()
@@ -302,7 +307,12 @@ class PlaybackTests(unittest.TestCase):
             worker.start()
             try:
                 self.assertTrue(entered.wait(3))
-                self.assertEqual(c.post('/api/search',json={'query':'bag'}).status_code,503)
+                with patch('src.stage12.log_event') as diagnostics:
+                    busy = c.post('/api/search',json={'query':'bag'})
+                self.assertEqual(busy.status_code,503)
+                self.assertEqual(busy.json()['detail'], 'A search is already running. Try again shortly.')
+                self.assertEqual(diagnostics.call_args.kwargs['request_id'], busy.headers['X-JarvisTrace-Request-ID'])
+                self.assertEqual(diagnostics.call_args.kwargs['reason'], 'search_busy')
             finally:
                 release.set();worker.join(5)
             self.assertEqual(responses[0].json()['results'],[])

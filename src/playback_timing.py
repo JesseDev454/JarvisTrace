@@ -35,8 +35,10 @@ def media_executable(name, explicit=None):
 
 @contextmanager
 def materialized_source(snapshot):
+    from src.owned_scratch import process_area
+
     # Retain the seekable source layout for ordinary MP4 files with trailing metadata.
-    with TemporaryDirectory(prefix='jt-presentation-') as directory:
+    with TemporaryDirectory(prefix='presentation-', dir=process_area('ffmpeg')) as directory:
         path = Path(directory) / 'recording.mp4'
         with path.open('wb') as stream:
             copyfileobj(snapshot, stream)

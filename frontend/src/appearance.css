@@ -96,3 +96,23 @@
 @media (min-width: 1001px) {
   .search-page .player-column { position: sticky; top: 78px; }
 }
+
+.jt-optical-overlap {
+  position: absolute;
+  inset: auto auto 4% 4%;
+  max-inline-size: 92%;
+  color: white;
+  background: #162632;
+  border: 1px solid #a8b8c1;
+  pointer-events: auto;
+}
+.jt-optical-overlap summary { cursor: pointer; padding: 8px 10px; }
+.jt-optical-overlap [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  max-block-size: 130px;
+  overflow: auto;
+}
+.jt-optical-overlap summary:focus-visible { outline: 2px solid #ffd08a; outline-offset: 2px; }

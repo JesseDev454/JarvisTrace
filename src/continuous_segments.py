@@ -197,6 +197,18 @@ class SegmentProcessor:
         encoder_started = perf_counter()
         encoder = OpenCLIPEmbedder.get_instance(device='cpu' if self.device == 'cpu' else 'cuda:' + self.device)
         encoder_ready_seconds = perf_counter() - encoder_started
+        from src.protected_derivatives import generate, replace
+        from src.playback_timing import PresentationTimingError
+
+        derivative_started = perf_counter()
+        try:
+            derivatives = generate(source, duration, history['histories'])
+        except (OSError, PresentationTimingError) as error:
+            emit('derivative_generation_unavailable', video_id=video_id, error_type=type(error).__name__)
+            derivatives = []
+        if _file_hash(source) != job['source_sha256']:
+            raise ValueError('Source changed during derivative generation')
+        derivative_seconds = perf_counter() - derivative_started
         transaction_started = perf_counter()
         with store.connect() as connection:
             visual = VisualIndex(write_connection=connection)
@@ -212,6 +224,7 @@ class SegmentProcessor:
                                     device=self.device)
                 if crops['status'] == 'complete' and crops['sampling_complete']:
                     crop_revision = REVISION
+            replace(connection, (video_id, recording['camera_id'], job['source_sha256']), derivatives)
             if not store.finish_job(job['job_id'], 'ready', worker_id=worker_id,
                                     coverage_end_seconds=duration, crop_revision=crop_revision,
                                     observation_report=history, connection=connection):
@@ -227,6 +240,8 @@ class SegmentProcessor:
                     tracker_setup_seconds=tracked['tracker_setup_seconds'],**gpu, coverage_end_seconds=duration, detection_seconds=tracked['inference_seconds'],
                     tracking_seconds=tracked['tracker_seconds'], verification_seconds=verification_seconds,
                     encoder_ready_seconds=encoder_ready_seconds,embedding_seconds=indexed['embedding_seconds'],
+                    derivative_seconds=derivative_seconds, derivative_count=len(derivatives),
+                    derivative_bytes=sum(len(row['body']) for row in derivatives),
                     index_write_seconds=indexed['index_write_seconds'],
                     embedding_and_storage_seconds=indexed['embedding_and_storage_seconds'],
                     embedding_model=indexed['embedding_model'], embedding_device=indexed['device'],

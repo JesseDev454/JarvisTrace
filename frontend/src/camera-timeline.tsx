@@ -33,7 +33,7 @@ function usePreview(key: string | undefined) {
         const presentation = header === null ? NaN : Number(header);
         const image = await response.blob();
         if (controller.signal.aborted) return;
-        if (!Number.isFinite(presentation) || presentation < 0 || image.type !== 'image/jpeg') {
+        if (!Number.isFinite(presentation) || presentation < 0 || !['image/jpeg', 'image/webp'].includes(image.type)) {
           setResult({ key, message: 'Verified preview unavailable.' });
           return;
         }

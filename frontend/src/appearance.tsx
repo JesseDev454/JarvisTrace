@@ -79,9 +79,17 @@ export function OpticalOverlay({ frame, region, detections, selected, revealedAt
 }) {
   if (!region.width || !region.height || !frame.width || !frame.height) return null;
   const scale = Math.min(region.width / frame.width, region.height / frame.height);
+  const visible = detections.filter(row => inside(row.observation.box, frame.width, frame.height));
+  const overlapping = visible.filter(row => visible.some(other => {
+    if (row === other) return false;
+    const [left, top, right, bottom] = row.observation.box;
+    const [otherLeft, otherTop, otherRight, otherBottom] = other.observation.box;
+    return Math.max(left, otherLeft) < Math.min(right, otherRight)
+      && Math.max(top, otherTop) < Math.min(bottom, otherBottom);
+  }));
   return <div className="jt-optical-layer" data-observation-time={frame.seconds}
     style={{ width: frame.width * scale, height: frame.height * scale }}>
-    {detections.filter(row => inside(row.observation.box, frame.width, frame.height)).map(row => {
+    {visible.map(row => {
       const [left, top, right, bottom] = row.observation.box;
       const active = row.id === selected;
       const style: CSSProperties = {
@@ -94,7 +102,7 @@ export function OpticalOverlay({ frame, region, detections, selected, revealedAt
           onClick={() => onSelect(row.id)} />
       </div>;
     })}
-    {detections.filter(row => row.id === selected && inside(row.observation.box, frame.width, frame.height)).map(row => {
+    {visible.filter(row => row.id === selected).map(row => {
       const [left, top, right] = row.observation.box;
       const x = (left + right) / 2;
       const y = top;
@@ -112,6 +120,15 @@ export function OpticalOverlay({ frame, region, detections, selected, revealedAt
         </div>
       </div>;
     })}
+    {overlapping.length > 0 && <details className="jt-optical-overlap">
+      <summary>Overlapping detections ({overlapping.length})</summary>
+      <div aria-label="Overlapping observations" role="group">
+        {overlapping.map((row, index) => <button key={row.id} type="button"
+          className="button button-secondary" aria-pressed={row.id === selected} onClick={() => onSelect(row.id)}>
+          {upper(row.category)} · {index + 1}
+        </button>)}
+      </div>
+    </details>}
   </div>;
 }
 

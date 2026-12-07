@@ -280,6 +280,27 @@ class PostgresWorkspaceStore:
             return conn.execute("""SELECT e.video_id,j.job_id,j.status FROM mediamtx_segment_events e
                 JOIN indexing_jobs j USING(video_id) WHERE e.event_id=%s""",(event_id,)).fetchone()
 
+    def protected_media_access(self, token_hash, camera_id):
+        # A derivative read must observe current account, grant and camera
+        # state. It does not need to write last_seen_at or load every grant.
+        with self.connect(readonly=True) as conn:
+            return conn.execute("""SELECT CASE
+                WHEN %s::text IS NULL THEN true
+                WHEN c.enabled IS false THEN false
+                WHEN u.role = 'administrator' THEN true
+                ELSE a.user_id IS NOT NULL AND c.enabled IS true END AS allowed
+                FROM app_sessions s JOIN app_users u USING(user_id)
+                LEFT JOIN app_cameras c ON c.camera_id=%s
+                LEFT JOIN app_camera_access a ON a.camera_id=c.camera_id AND a.user_id=u.user_id
+                WHERE s.token_hash=%s AND s.expires_at>now() AND u.is_active""",
+                (camera_id, camera_id, token_hash)).fetchone()
+
+    def protected_derivative(self, identity, kind, slot, target):
+        from src.protected_derivatives import find
+
+        with self.connect(readonly=True) as conn:
+            return find(conn, identity, kind, slot, target)
+
     def recording_poster(self, video_id, camera_id, source_sha256):
         with self.connect(readonly=True) as conn:
             return conn.execute("""SELECT image_path,image_sha256 FROM visual_embeddings

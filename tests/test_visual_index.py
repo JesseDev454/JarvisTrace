@@ -76,7 +76,7 @@ class PostgresVisualIndexTests(unittest.TestCase):
         migrate(schema=self.schema)
         with open_database(schema=self.schema, readonly=True) as c:
             self.assertEqual(c.execute('SELECT md5(row_to_json(s)::text) AS digest FROM scenes s').fetchone()['digest'], self.original)
-            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0009_model_lifecycle')
+            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0010_protected_derivatives')
             self.assertEqual(c.execute("SELECT format_type(atttypid,atttypmod) AS t FROM pg_attribute WHERE attrelid='visual_embeddings'::regclass AND attname='embedding'").fetchone()['t'], 'vector(512)')
 
     def test_finalized_job_rolls_back_index_until_atomic_publication(self):
@@ -135,6 +135,8 @@ class PostgresVisualIndexTests(unittest.TestCase):
         self.assertEqual(store.claim_job('replacement',finalized_only=True)['job_id'],job['job_id'])
 
     def test_successful_finish_is_rolled_back_if_lease_expires_before_commit(self):
+        import hashlib
+        from src.protected_derivatives import replace
         from src.stage12_workspace import PostgresWorkspaceStore
         store = PostgresWorkspaceStore(lambda **kw: open_database(schema=self.schema, **kw))
         store.create_camera('CAM-A','Recorder','mediamtx','camera-a')
@@ -143,11 +145,28 @@ class PostgresVisualIndexTests(unittest.TestCase):
         store.claim_job('worker',finalized_only=True)
         with store.connect() as conn:
             conn.execute("UPDATE indexing_jobs SET lease_until=clock_timestamp()+interval '1 second' WHERE job_id=%s",(job['job_id'],))
+        identity = ('closed', 'CAM-A', 'a'*64)
+        data = [dict(kind='timeline', slot='0', presentation_seconds=0, observation=None,
+                     body=b'test bytes', body_sha256=hashlib.sha256(b'test bytes').hexdigest())]
         with self.assertRaises(psycopg.errors.SerializationFailure):
             with store.connect() as conn:
+                replace(conn, identity, data)
                 self.assertTrue(store.finish_job(job['job_id'],'ready',worker_id='worker',coverage_end_seconds=10,connection=conn))
                 conn.execute('SELECT pg_sleep(1.1)')
         self.assertEqual(store.list_jobs()[0]['status'],'processing')
+
+        self.assertIsNone(store.protected_derivative(identity, 'timeline', '0', None))
+        store.claim_job('replacement', finalized_only=True)
+        with store.connect() as conn:
+            replace(conn, identity, data)
+            replace(conn, identity, data)
+            self.assertTrue(store.finish_job(job['job_id'],'ready',worker_id='replacement',
+                                             coverage_end_seconds=10,connection=conn))
+        self.assertEqual(store.protected_derivative(identity, 'timeline', '0', None)['body'], b'test bytes')
+        with store.connect() as conn:
+            self.assertEqual(conn.execute('SELECT count(*) AS n FROM protected_derivatives').fetchone()['n'], 1)
+            conn.execute("DELETE FROM video_recordings WHERE video_id='closed'")
+        self.assertIsNone(store.protected_derivative(identity, 'timeline', '0', None))
 
     def test_finalized_job_stops_after_three_expired_leases(self):
         from src.stage12_workspace import PostgresWorkspaceStore
@@ -318,6 +337,14 @@ paths:
                     self.assertEqual([row['video_id'] for row in candidates], [recording['video_id']])
                     self.assertEqual(retention_candidates('OTHER', 1, connect=connect), [])
                     candidate=candidates[0]
+                    from hashlib import sha256
+                    from src.protected_derivatives import replace
+                    payload = b'disposable derivative'
+                    with connect() as conn:
+                        replace(conn, (recording['video_id'], 'LIVE', candidate['source_sha256']), [
+                            dict(kind='poster', slot='default', presentation_seconds=0, observation=None,
+                                 body=payload, body_sha256=sha256(payload).hexdigest())
+                        ])
                     with connect(readonly=True) as conn:
                         registry=conn.execute('SELECT fps,duration_seconds FROM video_recordings WHERE video_id=%s',
                                               (recording['video_id'],)).fetchone()
@@ -335,8 +362,12 @@ paths:
                     self.assertEqual(expire_with_index(candidate, root / 'managed',
                         held={recording['video_id']}, apply=True, connect=connect), ('held',0))
                     self.assertEqual(self.index.stats()['total_embeddings'],4)
+                    with connect(readonly=True) as conn:
+                        self.assertEqual(conn.execute('SELECT count(*) AS n FROM protected_derivatives').fetchone()['n'], 1)
                     self.assertEqual(expire_with_index(candidate, root / 'managed',
                         apply=True, connect=connect), ('expired',4))
+                    with connect(readonly=True) as conn:
+                        self.assertEqual(conn.execute('SELECT count(*) AS n FROM protected_derivatives').fetchone()['n'], 0)
                     self.assertEqual(self.index.stats()['total_embeddings'],0)
                     self.assertEqual(expire_with_index(candidate, root / 'managed',
                         apply=True, connect=connect), ('missing',0))

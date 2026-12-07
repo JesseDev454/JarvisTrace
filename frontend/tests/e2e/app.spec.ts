@@ -688,6 +688,32 @@ test('suppresses optical targets when presented-frame callbacks are unavailable'
   await expect(page.getByRole('button', { name: /Select observed/i })).toHaveCount(0);
 });
 
+test('selects intersecting observations with pointer and keyboard', async ({ page }) => {
+  const makeTrack = (box: number[]) => {
+    const sample = { frame: 0, seconds: 0, box };
+    return { category: 'backpack', trajectory: [sample], first_observed: sample,
+      last_observed: sample, representative: sample, intervals: [] };
+  };
+  await page.route('**/api/recording-history/opaque-demo-01', route => route.fulfill({ json: {
+    recording_id: 'demo01', camera_id: 'G507', sample_fps: 5, presentation_timestamps: { 0: 0 },
+    histories: { a: makeTrack([2, 2, 12, 12]), b: makeTrack([4, 4, 14, 14]) },
+  } }));
+  await page.evaluate(() => { location.hash = '#/camera/G507'; });
+  await page.getByRole('button', { name: 'Analyze footage', exact: true }).click();
+  await page.getByText('Jump to a recorded observation', { exact: true }).click();
+  await page.getByRole('button', { name: 'backpack · 00:00', exact: true }).first().click();
+  const chooser = page.getByText('Overlapping detections (2)', { exact: true });
+  await chooser.click();
+  const choices = page.getByRole('group', { name: 'Overlapping observations' });
+  const first = choices.getByRole('button', { name: /backpack · 1/i });
+  const second = choices.getByRole('button', { name: /backpack · 2/i });
+  await first.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await second.press('Space');
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('focuses appearance history without replacing the recording player', async ({ page }) => {
   const trajectory = Array.from({ length: 29 }, (_, frame) => ({
     frame, seconds: frame * .2 + (frame >= 15 ? 1 : 0), box: [1, 1, 2, 2],

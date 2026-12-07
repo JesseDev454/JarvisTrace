@@ -143,7 +143,8 @@ class PlaybackTests(unittest.TestCase):
 
     def test_existing_thumbnail_link_stops_working_after_original_disappears(self):
         image=self.root/'thumb.png'
-        image.write_bytes(b'test thumbnail bytes')
+        from PIL import Image
+        Image.new('RGB',(24,18),(0,85,80)).save(image)
 
         def search(query,**kwargs):
             evidence=dict(image_path=str(image),image_sha256=hashlib.sha256(image.read_bytes()).hexdigest())
@@ -155,6 +156,13 @@ class PlaybackTests(unittest.TestCase):
             client.cookies.set('jarvistrace_session','test-session')
             result=client.post('/api/search',json={'query':'bag'}).json()['results'][0]
             url=result['channels']['visual']['evidence'][0]['evidence_url']
+            response=client.get(url)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.headers['content-type'],'image/webp')
+            original_role=self.store.user['role']
+            self.store.user.update(role='investigator',cameras=['OTHER'])
+            self.assertEqual(client.get(url).status_code,403)
+            self.store.user.update(role=original_role,cameras=['CAM'])
             self.assertEqual(client.get(url).status_code,200)
             self.video.unlink()
             self.assertEqual(client.get(url).status_code,404)

@@ -1,5 +1,7 @@
 # JarvisTrace project status
 
+Stage 8.2 is approved at `f1a407a`. [Stage 8.3](PHASE_REPORTS/PHASE_08_3.md) adds protected WebP derivatives and overlap selection as a controlled candidate. The warm API p95 target remains open and continuous startup stays disabled.
+
 [Stage 8.2](PHASE_REPORTS/PHASE_08_2.md) verifies opt-in visual prewarming, guarded reviewed-text search, recording-local tracker initialization and commit-time lease fencing. Stage 8.1 is approved at `7dbcd6c`. Stage 8.3 awaits explicit review.
 
 [Stage 8.1](PHASE_REPORTS/PHASE_08_1.md) verifies opt-in continuous processing in a bounded local lab. Phase 7 closed at `24a8b49`. The normal startup default remains off and Stage 8.2 awaits user review.

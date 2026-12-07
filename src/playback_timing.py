@@ -66,12 +66,12 @@ def decoded_pts(lines):
             yield frame, float(clock * timestamp)
 
 
-def _decode(path, video_filter, count, output, log, *, capture=False):
+def _decode(path, video_filter, count, output, log, *, capture=False, sink=subprocess.DEVNULL):
     command = [media_executable('ffmpeg'), '-hide_banner', '-nostdin', '-nostats', '-xerror',
                '-i', str(path), '-map', '0:v:0', '-vf', video_filter, '-an',
                '-frames:v', str(count), '-fps_mode', 'passthrough', *output]
     try:
-        return subprocess.run(command, check=True, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+        return subprocess.run(command, check=True, stdout=subprocess.PIPE if capture else sink,
                               stderr=log, timeout=DECODE_TIMEOUT_SECONDS).stdout
     except (OSError, subprocess.SubprocessError) as error:
         raise PresentationTimingError('Recording presentation timing could not be verified') from error

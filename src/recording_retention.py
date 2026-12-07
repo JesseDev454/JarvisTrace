@@ -68,6 +68,8 @@ def expire_with_index(row, root, *, held=(), apply=False, connect=open_database)
             return result, 0
         removed = conn.execute('DELETE FROM visual_embeddings WHERE video_id=%s AND source_sha256=%s',
                                (row['video_id'],row['source_sha256'])).rowcount
+        conn.execute('DELETE FROM protected_derivatives WHERE video_id=%s AND source_sha256=%s',
+                     (row['video_id'],row['source_sha256']))
     return result, removed
 
 

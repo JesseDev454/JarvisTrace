@@ -887,13 +887,16 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             absent_item_queries_returning_candidates='3 of 3',
             warning='Small single-camera sample; labels were human-confirmed after AI assistance. Candidate returns do not prove presence or absence.')
 
-    def load_recording_history(media_id:str,request:Request):
-        user=current_user(request)
+    def load_recording_history(media_id:str,request:Request, *, derivative=False):
+        user = None if derivative else current_user(request)
         refresh_catalog()
         item=catalog.items.get(media_id)
+        if derivative:
+            derivative_scope(request, item)
         if not item or not catalog.file_present(item):
             raise HTTPException(404,'Source recording is unavailable')
-        media_scope(user,item)
+        if not derivative:
+            media_scope(user, item)
         lookup=getattr(store,'observation_report',None)
         try:
             report=lookup(*source_key(item)) if lookup is not None else None
@@ -952,22 +955,77 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             raise HTTPException(409,'Recording changed or is missing') from None
         return public_evidence(report)
 
+    from src.protected_derivatives import ImageCache, encode_image, representative_observation, validated_bytes
+    from src.timeline_preview import _signature
+
+    derivative_images = ImageCache()
+
+    def derivative_scope(request, item):
+        check = getattr(store, 'protected_media_access', None)
+        if check is None:
+            user = current_user(request)
+            if item is not None:
+                media_scope(user, item)
+            return
+        raw = request.cookies.get('jarvistrace_session')
+        if not raw:
+            raise HTTPException(401, 'Sign in to use JarvisTrace')
+        try:
+            access = check(session_token_hash(raw), item['camera_id'] if item else None)
+        except Exception:
+            raise HTTPException(503, 'Protected media authorization unavailable') from None
+        if access is None:
+            raise HTTPException(401, 'Your session has expired. Sign in again.')
+        if not access['allowed']:
+            raise HTTPException(403, 'This recording is outside your camera access')
+
+    def checked_derivative(item, kind, slot='default', target=None, observation=None):
+        lookup = getattr(store, 'protected_derivative', None)
+        if lookup is None:
+            return None, None
+        try:
+            row = lookup(source_key(item), kind, slot, target)
+        except Exception:
+            raise HTTPException(503, 'Protected media is unavailable') from None
+        body = validated_bytes(row, observation)
+        if body is not None and file_hash(item['path']) != item['source_sha256']:
+            raise ValueError('Source changed')
+        return body, row['presentation_seconds'] if body is not None else None
+
+    def finish_derivative(request, media_id, item, signature):
+        derivative_scope(request, item)
+        if (catalog.items.get(media_id) is not item or not catalog.file_present(item)
+                or _signature(item['path']) != signature):
+            raise HTTPException(404, 'Source recording is unavailable')
+
     @app.get('/api/recording-history/{media_id}/thumbnail/{track_id}')
     def appearance_thumbnail(media_id:str,track_id:str,request:Request):
         from src.appearance_thumbnail import representative_jpeg
 
-        item,report=load_recording_history(media_id,request)
+        item,report=load_recording_history(media_id,request,derivative=True)
         history=report['histories'].get(track_id)
         try:
-            if not history:
-                raise ValueError('Track unavailable')
-            with verified_snapshot(item,catalog.roots) as snapshot:
-                thumbnail=representative_jpeg(snapshot,history.get('representative'))
+            signature = _signature(item['path'])
+            if not history or not isinstance(history.get('representative'), dict):
+                raise ValueError('Representative observation is unavailable')
+            observation = representative_observation(history['representative'])
+            thumbnail, seconds = checked_derivative(item, 'crop', track_id, observation=observation)
+            if thumbnail is None:
+                key = ('crop', source_key(item), signature, track_id, observation['frame'],
+                       observation['seconds'], tuple(observation['box']))
+                def render():
+                    with verified_snapshot(item, catalog.roots) as snapshot:
+                        return representative_jpeg(snapshot, observation)
+                thumbnail = derivative_images.get(key, render)
+            finish_derivative(request, media_id, item, signature)
+        except PreviewBusy:
+            raise HTTPException(503, 'Representative image generation is busy') from None
         except PresentationTimingError as exc:
             raise HTTPException(422,str(exc)) from None
         except (OSError,ValueError,TypeError,RuntimeError):
             raise HTTPException(404,'Representative observation image unavailable') from None
-        return Response(thumbnail,media_type='image/jpeg')
+        headers = {'X-Presentation-Seconds': f'{seconds:.6f}'} if seconds is not None else {}
+        return Response(thumbnail, media_type='image/webp' if seconds is not None else 'image/jpeg', headers=headers)
 
     @app.api_route('/media/{media_id}',methods=['GET','HEAD'])
     def media(media_id:str,request:Request):
@@ -1009,46 +1067,56 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
 
     @app.get('/media/{media_id}/timeline-preview')
     def timeline_preview(media_id:str,at_ms:int,request:Request):
-        user=current_user(request)
         refresh_catalog()
         item=catalog.items.get(media_id)
+        derivative_scope(request,item)
         if item is None:
             raise HTTPException(404,'Recording preview unavailable')
-        media_scope(user,item)
         if not 0 <= at_ms < item['duration_seconds'] * 1000:
             raise HTTPException(422,'Preview time is outside the recording')
         if not catalog.file_present(item):
             raise HTTPException(404,'Recording preview unavailable')
         bucket=at_ms // PREVIEW_STEP_MS * PREVIEW_STEP_MS
         try:
-            preview=timeline_previews.preview(item,catalog.roots,bucket)
+            signature = _signature(item['path'])
+            body, seconds = checked_derivative(item, 'timeline', target=bucket / 1000)
+            if body is None:
+                preview=timeline_previews.preview(item,catalog.roots,bucket)
+                body, seconds = preview.jpeg, preview.presentation_seconds
+                media_type, cache_status = 'image/jpeg', 'hit' if preview.cached else 'miss'
+            else:
+                media_type, cache_status = 'image/webp', 'generated'
+            finish_derivative(request, media_id, item, signature)
         except PreviewBusy:
             raise HTTPException(503,'Preview generation is busy') from None
-        except (OSError,PresentationTimingError):
+        except (OSError, ValueError):
             raise HTTPException(404,'Preview timing could not be verified') from None
-        # A request may have waited for a cold decode. Recheck permissions and
-        # source availability before sending even a cached image.
-        media_scope(current_user(request),item)
-        if catalog.items.get(media_id) is not item or not catalog.file_present(item):
-            raise HTTPException(404,'Recording preview unavailable')
-        return Response(preview.jpeg, media_type='image/jpeg', headers={
+        return Response(body, media_type=media_type, headers={
             'Cache-Control':'private, no-store',
-            'X-Presentation-Seconds':f'{preview.presentation_seconds:.6f}',
-            'X-Preview-Cache':'hit' if preview.cached else 'miss',
+            'X-Presentation-Seconds':f'{seconds:.6f}',
+            'X-Preview-Cache':cache_status,
         })
 
     @app.get('/media/{media_id}/poster')
     def recording_poster(media_id:str,request:Request):
         from PIL import Image
 
-        user=current_user(request)
         refresh_catalog()
         source=catalog.items.get(media_id)
+        derivative_scope(request, source)
         if source is None:
             raise HTTPException(404,'Recording unavailable')
-        media_scope(user,source)
         if not catalog.file_present(source):
             raise HTTPException(404,'Recording unavailable')
+        try:
+            source_signature = _signature(source['path'])
+            body, seconds = checked_derivative(source, 'poster')
+            if body is not None:
+                finish_derivative(request, media_id, source, source_signature)
+                return Response(body, media_type='image/webp',
+                                headers={'X-Presentation-Seconds': f'{seconds:.6f}'})
+        except (OSError, ValueError):
+            raise HTTPException(404, 'Recording unavailable') from None
         try:
             frame=store.recording_poster(*source_key(source))
         except Exception:
@@ -1056,28 +1124,49 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         if frame is None:
             raise HTTPException(404,'No indexed frame for this recording')
         try:
-            with verified_snapshot(dict(path=Path(frame['image_path']),source_sha256=frame['image_sha256']),
-                                   evidence_catalog.roots) as snapshot, Image.open(snapshot) as image:
-                image.thumbnail((480,270))
-                with BytesIO() as encoded:
-                    image.convert('RGB').save(encoded,format='JPEG',quality=78)
-                    return Response(encoded.getvalue(),media_type='image/jpeg')
+            path = Path(frame['image_path'])
+            with verified_snapshot(dict(path=path, source_sha256=frame['image_sha256']),
+                                   evidence_catalog.roots) as snapshot:
+                def render():
+                    with Image.open(snapshot) as image, BytesIO() as encoded:
+                        image.thumbnail((480,270))
+                        image.convert('RGB').save(encoded, format='JPEG', quality=78)
+                        return encoded.getvalue()
+                body = derivative_images.get(('poster', source_key(source), frame['image_sha256']), render)
+            finish_derivative(request, media_id, source, source_signature)
+            return Response(body, media_type='image/jpeg')
+        except PreviewBusy:
+            raise HTTPException(503, 'Recording poster generation is busy') from None
         except (OSError,ValueError,Image.DecompressionBombError):
             raise HTTPException(404,'Indexed frame unavailable') from None
 
     @app.get('/evidence/{asset_id}')
     def evidence(asset_id:str,request:Request):
-        user=current_user(request)
+        from PIL import Image
+
         item=evidence_catalog.get(asset_id)
-        if item is None: raise HTTPException(404,'Evidence image unavailable; run the search again')
-        if user['role']!='administrator' and item['camera_id'] not in user.get('cameras',[]):
-            raise HTTPException(403,'This evidence is outside your camera access')
+        if item is None:
+            derivative_scope(request, None)
+            raise HTTPException(404,'Evidence image unavailable; run the search again')
+        derivative_scope(request, item)
+        refresh_catalog()
         source=catalog.items.get(item['media_id'])
-        if not source or not catalog.file_present(source):
+        if not source or source['camera_id'] != item['camera_id'] or not catalog.file_present(source):
             raise HTTPException(404,'Source recording is unavailable')
-        try: snapshot=verified_snapshot(dict(path=item['path'],source_sha256=item['sha256']),evidence_catalog.roots)
-        except (OSError,ValueError): raise HTTPException(409,'Evidence image changed or is missing') from None
-        return StreamingResponse(snapshot,media_type='image/png',headers={'Cache-Control':'no-store'},background=BackgroundTask(snapshot.close))
+        try:
+            signature = _signature(source['path'])
+            with verified_snapshot(dict(path=item['path'],source_sha256=item['sha256']),
+                                   evidence_catalog.roots) as snapshot:
+                def render():
+                    with Image.open(snapshot) as image:
+                        return encode_image(image, 'evidence')
+                body = derivative_images.get(('evidence', source_key(source), item['sha256']), render)
+            finish_derivative(request, item['media_id'], source, signature)
+        except PreviewBusy:
+            raise HTTPException(503, 'Evidence image generation is busy') from None
+        except (OSError, ValueError, Image.DecompressionBombError):
+            raise HTTPException(409,'Evidence image changed or is missing') from None
+        return Response(body, media_type='image/webp', headers={'Cache-Control':'private, no-store'})
 
     return app
 

@@ -1,5 +1,7 @@
 # Known Phase 2 limitations
 
+Stage 8.3 still misses the 300 ms warm p95 gate for some protected image requests. Source Range snapshots and some legacy demand decodes remain. A keyboard seek in Firefox presented an early frame on both the baseline and candidate. Sustained throughput, physical mobile latency, and broader small-object visual validation await later review. See [the measurements](PHASE_REPORTS/PHASE_08_3.md).
+
 Opt-in model prewarming still leaves a visual readiness interval. Overlapping optical pointer targets, larger media and preview optimization, and sustained performance remain open. See [Stage 8.2](PHASE_REPORTS/PHASE_08_2.md).
 
 Stage 8.1 previews and normal startup settings are preserved. Cold model initialization, spool notification loss before durable publication, orphan derivative cleanup and sustained worker/recorder capacity remain open. See [the Phase 8 backlog](PHASE_REPORTS/PHASE_08_PLAN.md).

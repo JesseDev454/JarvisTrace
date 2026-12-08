@@ -279,12 +279,12 @@ def media_id(row):
     return sha256('\0'.join(row[key] for key in ('video_id','camera_id','source_sha256')).encode()).hexdigest()
 
 
-def activity(url, run, seeds, account, stop):
+def activity(url, run, seeds, account, stop, cameras=CAMERAS):
     client = login(url,account)
     index = 0
     start = time.monotonic()
     while not stop.is_set():
-        camera = CAMERAS[index%2]
+        camera = cameras[index%len(cameras)]
         scope = seeds[camera]['video_id'] if index%3==0 else None
         payload = dict(query=QUERIES[(index//2)%len(QUERIES)],mode='hybrid',camera_id=camera,limit=5)
         if scope:
@@ -303,11 +303,11 @@ def activity(url, run, seeds, account, stop):
         stop.wait(max(.05, start+index*8-time.monotonic()))
 
 
-def media_activity(url, run, seeds, account, stop):
+def media_activity(url, run, seeds, account, stop, cameras=CAMERAS):
     client = login(url,account)
     index = 0
     while not stop.is_set():
-        camera = CAMERAS[index%2]
+        camera = cameras[index%len(cameras)]
         target = media_id(seeds[camera])
         duration = seeds[camera]['duration_seconds']
         route = f'/media/{target}'
@@ -328,7 +328,7 @@ def media_activity(url, run, seeds, account, stop):
         stop.wait(13)
 
 
-def availability(url, run, seeds, account, stop):
+def availability(url, run, seeds, account, stop, cameras=CAMERAS):
     client = login(url,account)
     seed_ids = {seed['video_id'] for seed in seeds.values()}
     seen = set()
@@ -357,7 +357,8 @@ def launch(env, run, processes, name, argv):
     from src.owned_scratch import ROOT_NAME, allocate, bind_consumer
 
     browser_area = (allocate('browser', root=run/'tmp'/ROOT_NAME)
-                    if name == 'jarvis_browser' and run.name in ('stage8421-smoke','stage8422-smoke','stage843-sustained') else None)
+                    if name == 'jarvis_browser' and (run.name in ('stage8421-smoke','stage8422-smoke','stage843-sustained')
+                                                     or run.name.startswith('stage844-')) else None)
     if browser_area:
         env = dict(env, TMP=str(browser_area), TEMP=str(browser_area))
     with (run/(name+'.log')).open('wb') as log:
@@ -411,18 +412,23 @@ def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('--lab', type=Path,required=True)
     parser.add_argument('--weights', type=Path,required=True)
-    parser.add_argument('--variant',required=True,choices=('ambient','low-contention','stage842-smoke','stage8421-smoke','stage8422-smoke','stage843-sustained'))
+    profiles = {'stage844-single':'stage844b','stage844-dual':'stage844c','stage844-dual-quiet':'stage844d'}
+    parser.add_argument('--variant',required=True,choices=('ambient','low-contention','stage842-smoke','stage8421-smoke',
+                        'stage8422-smoke','stage843-sustained',*profiles))
     parser.add_argument('--api-read-pool', action='store_true', help='Opt in to the measured API read-pool candidate')
     args = parser.parse_args()
     expected_database = {'ambient':'stage84run','low-contention':'stage84low','stage842-smoke':'stage842smoke',
                          'stage8421-smoke':'stage8421smoke','stage8422-smoke':'stage8422smoke',
-                         'stage843-sustained':'stage843run'}[args.variant]
+                         'stage843-sustained':'stage843run',**profiles}[args.variant]
     if os.environ.get('DB_NAME') != expected_database or os.environ.get('DB_PORT') != '16484':
         parser.error('Configure only the dedicated Stage 8.4 PostgreSQL service')
     sustained_ts = args.variant == 'stage843-sustained'
-    use_ts = args.variant == 'stage8422-smoke' or sustained_ts
+    diagnostic = args.variant in profiles
+    investigation = args.variant != 'stage844-dual-quiet'
+    cameras = CAMERAS[:1] if args.variant == 'stage844-single' else CAMERAS
+    use_ts = args.variant == 'stage8422-smoke' or sustained_ts or diagnostic
     short_run = args.variant in ('stage842-smoke', 'stage8421-smoke','stage8422-smoke')
-    seconds = 310 if short_run else 1210
+    seconds = (310 if short_run else 490 if args.variant in ('stage844-dual','stage844-dual-quiet') else 1210)
     lab = args.lab.resolve(strict=True)
     paths = {camera:lab/f'source-{suffix}.mp4' for camera,suffix in zip(CAMERAS,('a','b'))}
     for path in paths.values():
@@ -431,7 +437,7 @@ def main():
     # Four source-sized copies budget transport, staging, managed and index
     # data. Keep the worker's existing ten GiB operating reserve as well.
     projected_bytes = 4 * sum(path.stat().st_size for path in paths.values()) * (seconds // 60 + 1)
-    if sustained_ts and disk_free < 10 * 1024**3 + projected_bytes:
+    if (sustained_ts or diagnostic) and disk_free < 10 * 1024**3 + projected_bytes:
         parser.error('Available disk space is below the workload estimate and worker reserve')
     run = lab/args.variant
     run.mkdir()
@@ -447,6 +453,8 @@ def main():
         env.update(JARVISTRACE_TS_SOURCE_ROOT=str(run/'original-ts'),
                    JARVISTRACE_TS_JOURNAL=str(run/'conversion-journal'),
                    JARVISTRACE_TS_FINALIZER_PYTHON=sys.executable)
+    if diagnostic:
+        env.update(JARVISTRACE_WORKLOAD_DIAGNOSTICS='1', JARVISTRACE_BENCH_CAMERAS=','.join(cameras))
     services={}
     import socket
     for port in (PORT, RTSP_PORT, HLS_PORT, MTX_PORT):
@@ -469,12 +477,19 @@ def main():
     data=dict(variant=args.variant,seconds_per_publisher=seconds,size=[1920,1080],fps=24,gop_frames=24,
               segment_seconds=60,tracking_sample_fps=5,model_digest=digest(args.weights),
               record_format='mpegts' if use_ts else 'fmp4', api_read_pool=args.api_read_pool,
+              active_cameras=list(cameras), investigation=investigation, diagnostic=diagnostic,
               disk_free_before=disk_free, projected_media_and_index_bytes=projected_bytes,
               source_hashes={key:digest(path) for key,path in paths.items()},started_at=utc())
     (run/'configuration.json').write_text(json.dumps(data,indent=2),encoding='utf8')
     threads=[]
     try:
-        launch(env,run,services,'monitor_gpu',['powershell','-NoProfile','-File','scripts/stage84_gpu_counters.ps1'])
+        monitor = resource_loop
+        if diagnostic:
+            from scripts.stage844_telemetry import collect, launch_counters
+            launch_counters(env,run,services,launch)
+            monitor = collect
+        else:
+            launch(env,run,services,'monitor_gpu',['powershell','-NoProfile','-File','scripts/stage84_gpu_counters.ps1'])
         api_env = dict(env, JARVISTRACE_API_READ_POOL='1' if args.api_read_pool else '0')
         launch(api_env,run,services,'jarvis_api',[sys.executable,'-m','src.stage12','--port',str(PORT),
                '--storage-root',str(run/'storage'),'--storage-root',str(run/'index/images')])
@@ -483,7 +498,7 @@ def main():
             launch(env,run,services,'ts_finalizer',[sys.executable,'-m','src.ts_finalization','serve'])
         launch(env,run,services,'jarvis_worker',[sys.executable,'-m','src.stage12_worker','--continuous-segments',
                '--weights',str(args.weights.resolve()),'--output-root',str(run/'index'),'--poll-seconds','.5','--prewarm-models'])
-        for fn,arg in [(resource_loop,(run,services,terminated)),(database_loop,(run,terminated)),(docker_loop,(run,terminated))]:
+        for fn,arg in [(monitor,(run,services,terminated)),(database_loop,(run,terminated)),(docker_loop,(run,terminated))]:
             thread = threading.Thread(target=fn,args=arg,daemon=True)
             thread.start()
             threads.append(thread)
@@ -538,23 +553,25 @@ def main():
                 if row.get('status') != 403:
                     raise RuntimeError('Restricted media probe was not denied')
 
-        for camera,path in paths.items():
+        for camera in cameras:
+            path=paths[camera]
             launch(env,run,services,'publisher_'+camera[-1],['ffmpeg','-hide_banner','-v','warning','-stats_period','5',
                    '-progress','pipe:1','-re','-stream_loop','-1','-i',str(path),'-t',str(seconds),'-an','-c:v','copy',
                    '-f','rtsp','-rtsp_transport','tcp',f'rtsp://127.0.0.1:{RTSP_PORT}/{camera}'])
         json_line(run/'events.jsonl',event='uninterrupted_ingestion_started',seed_ids={key:row['video_id'] for key,row in seeds.items()})
-        launch(env,run,services,'jarvis_browser',['node','scripts/stage84_browser.mjs',str(run),str(lab/'benchmark-accounts.json')])
-        for fn,stop in [(activity,ingest_stopped),(media_activity,ingest_stopped),(availability,terminated)]:
-            thread=threading.Thread(target=fn,args=(url,run,seeds,investigators,stop),daemon=True)
-            thread.start()
-            threads.append(thread)
-        for key in ('publisher_a','publisher_b'):
+        if investigation:
+            launch(env,run,services,'jarvis_browser',['node','scripts/stage84_browser.mjs',str(run),str(lab/'benchmark-accounts.json')])
+            for fn,stop in [(activity,ingest_stopped),(media_activity,ingest_stopped),(availability,terminated)]:
+                thread=threading.Thread(target=fn,args=(url,run,seeds,investigators,stop,cameras),daemon=True)
+                thread.start()
+                threads.append(thread)
+        for key in ('publisher_'+camera[-1] for camera in cameras):
             code=services[key].wait(timeout=seconds+90)
             json_line(run/'events.jsonl',event='publisher_exit',process=key,code=code)
         ingest_stopped.set()
         (run/'stop-browser').touch()
         json_line(run/'events.jsonl',event='uninterrupted_ingestion_ended')
-        deadline=time.monotonic()+(180 if short_run else 480)
+        deadline=time.monotonic()+(180 if short_run or (diagnostic and len(cameras)==2) else 480)
         quiet=0
         while time.monotonic()<deadline:
             rows=job_data()
@@ -580,7 +597,8 @@ def main():
             from src.owned_scratch import ROOT_NAME, reconcile
 
             root = run/'tmp'/ROOT_NAME
-            for path in root.glob('browser-*'):
+            browsers=list(root.glob('browser-*'))
+            for path in browsers or [None]:
                 result = reconcile(root=root, released=path)
                 json_line(run/'events.jsonl', event='owned_scratch_recovered', **result, **shutil_sizes(run))
 

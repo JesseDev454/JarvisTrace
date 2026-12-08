@@ -1,5 +1,7 @@
 # JarvisTrace project status
 
+[Stage 8.4.4](PHASE_REPORTS/PHASE_08_4_4.md) found enough indexing capacity for one tested 1080p24 feed on the shared workstation. Protected timeline latency and repeat optical click timeouts bound the supported use to controlled testing. Two simultaneous feeds exceeded one worker's capacity. Continuous processing stays opt-in, with Stage 8.5 and Phase 9 subject to separate approval.
+
 [Stage 8.4.3](PHASE_REPORTS/PHASE_08_4_3.md) verified frame-complete 20-minute dual-camera capture and scoped recovery. The sustained gate failed on queue growth and processing, indexing, search and media latency.
 
 [Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) verified frame-complete MPEG-TS finalization and bounded search admission across a five-minute dual-camera test. Protected derivative latency remains above the short release gate.

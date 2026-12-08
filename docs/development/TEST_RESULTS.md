@@ -1,5 +1,7 @@
 # Phase 2 test results
 
+[Stage 8.4.4](PHASE_REPORTS/PHASE_08_4_4.md) records the single-feed and matched dual-feed MediaMTX tests, worker-only control, upload check and real PostgreSQL catalogue comparison. The review ZIP retains failed attempts, raw monitoring and the exact regression results.
+
 [Stage 8.4.3](PHASE_REPORTS/PHASE_08_4_3.md) preserves the matched PostgreSQL pool, dual-camera load, independent frame, failure-injection and regression evidence with an explicit decision for each gate.
 
 [Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) records 295 PostgreSQL-enabled backend passes, 93 subtests, 62 browser passes and the real dual-camera, fault and frame-equivalence checks.

@@ -186,6 +186,7 @@ class PlaybackCatalog:
             groups.setdefault(source_key(row),[]).append(row)
         self.unavailable=0
         self._last_refresh=time.monotonic()
+        self._refresh_lock=threading.Lock()
         for key,profiles in groups.items():
             try:
                 paths={Path(r['source_video_path']).resolve() for r in profiles}
@@ -226,7 +227,15 @@ class PlaybackCatalog:
     def refresh_if_due(self, *, force=False, interval_seconds=3):
         if not force and time.monotonic()-self._last_refresh < interval_seconds:
             return
-        rows=self.database_rows()
+        with self._refresh_lock:
+            # A peer can complete the same refresh while this request waits.
+            if not force and time.monotonic()-self._last_refresh < interval_seconds:
+                return
+            self._refresh_from_database()
+
+    def _refresh_from_database(self):
+        with span('catalog_database_fetch'):
+            rows=self.database_rows()
         grouped={}
         for row in rows:
             grouped.setdefault(source_key(row),[]).append(row)

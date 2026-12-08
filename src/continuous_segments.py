@@ -182,7 +182,8 @@ class SegmentProcessor:
         tracked = run(source, self.weights, None, recording['camera_id'], video_id,
                       5, duration, self.device, require_complete=True, max_pixels=MAX_PIXELS,
                       write_crops=False, detector=self.detector, compare_trackers=False,
-                      shared_frames=frames)
+                      shared_frames=frames,
+                      diagnostic=os.getenv('JARVISTRACE_WORKLOAD_DIAGNOSTICS') == '1')
         rows = frames.finish()
         emit('segment_samples_prepared',video_id=video_id,full_frame_samples=len(rows))
         if tracked['weights_sha256'] != self.detector_digest:
@@ -257,7 +258,9 @@ class SegmentProcessor:
                     embedding_model=encoder.model_id, embedding_device=encoder.device_str,
                     inserted_embeddings=inserted, observation_samples=len(expected),
                     peak_tracking_rss=tracked['peak_sampled_rss'], gpu_allocated_peak=tracked['gpu_allocated_peak'],
-                    source_fps=tracked['source_fps'], elapsed_seconds=perf_counter() - started)
+                    source_fps=tracked['source_fps'], elapsed_seconds=perf_counter() - started,
+                    **({'detector_diagnostics':tracked['detector_diagnostics']}
+                       if 'detector_diagnostics' in tracked else {}))
 
 
 def run_segments(store, processor, *, poll_seconds, max_jobs=None, prewarm=False):

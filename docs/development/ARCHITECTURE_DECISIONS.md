@@ -1,5 +1,7 @@
 # Architecture decisions
 
+[Stage 8.4.4](PHASE_REPORTS/PHASE_08_4_4.md) coalesces overlapping playback-catalogue refreshes within the API process. Requests retain the existing three-second freshness window. Only a successful refresh marks the catalogue fresh. Protected routes continue to verify the current session, camera access and media identity. The optional read pool and the worker's independent database path are retained. Diagnostic CUDA event timing is opt-in for workload measurement.
+
 [Stage 8.4.3](PHASE_REPORTS/PHASE_08_4_3.md) retains a bounded, optional pool for public-schema API reads after equivalent-response testing. Writes, worker leases and normal deployment remain on their existing connection paths.
 
 [Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) separates trusted recorder closure, stream-copy conversion, immutable provenance and idempotent ingestion. Search uses one active inference slot and a small asynchronous queue.

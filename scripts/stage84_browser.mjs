@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 const require = createRequire(new URL('../frontend/package.json',import.meta.url));
 const {chromium} = require('playwright');
 const [run, accountFile] = process.argv.slice(2);
+const cameras = (process.env.JARVISTRACE_BENCH_CAMERAS || 'stage84-a,stage84-b').split(',');
 const user = JSON.parse(await readFile(accountFile,'utf8')).investigator;
 const binary = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 const browser = await chromium.launch(binary ? {executablePath:binary} : {});
@@ -44,18 +45,18 @@ try {
   const targets={};
   for(let bounded=0;bounded<20;bounded++){
     const recordings=(await (await context.request.get('/api/recordings')).json()).recordings;
-    for(const camera of ['stage84-a','stage84-b']){
+    for(const camera of cameras){
       const item=recordings.find(r=>r.camera_id===camera && r.status==='ready' && r.media_id);
       if(item) targets[camera]=item;
     }
-    if(Object.keys(targets).length===2)break;
+    if(Object.keys(targets).length===cameras.length)break;
     await wait(1500);
   }
-  assert.equal(Object.keys(targets).length,2);
+  assert.equal(Object.keys(targets).length,cameras.length);
   await cdp.send('Page.startScreencast',{format:'jpeg',quality:80,maxWidth:1440,maxHeight:900,everyNthFrame:2});
   let readyVideo;
   for(let iteration=0;!await stop();iteration++){
-    const camera=iteration%2?'stage84-b':'stage84-a';
+    const camera=cameras[iteration%cameras.length];
     const target=targets[camera];
     const route='/#/camera/'+camera+'?recording='+target.video_id;
     try {

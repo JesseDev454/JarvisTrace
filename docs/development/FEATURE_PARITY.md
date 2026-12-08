@@ -1,5 +1,7 @@
 # Surveillance workflow coverage
 
+[Stage 8.4.4](PHASE_REPORTS/PHASE_08_4_4.md) keeps automatic indexing limited to controlled evaluation. A sustained single feed indexed all 21 finalized segments and met the search and seek targets. Protected timeline and repeat optical interaction issues keep that profile at a bounded result. Dual-feed automatic indexing remains experimental.
+
 [Stage 8.4.3](PHASE_REPORTS/PHASE_08_4_3.md) preserved all 58,080 frames in sustained simulated capture. Durable recording and authorization passed. Sustained search availability and responsiveness remain below acceptance.
 
 [Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) verifies an isolated MPEG-TS capture and durable MP4 finalization path with exact clean-exit frame equivalence. Search queues a bounded number of overlapping requests in one API process.

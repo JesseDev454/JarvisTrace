@@ -14,7 +14,7 @@ def take_sample(index, source_fps, sample_fps):
     return index == 0 or int(index * sample_fps / source_fps) > int((index - 1) * sample_fps / source_fps)
 
 
-def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=640, *, require_complete=False, max_pixels=None, write_crops=True, detector=None, compare_trackers=True, shared_frames=None, batch_size=1):
+def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=640, *, require_complete=False, max_pixels=None, write_crops=True, detector=None, compare_trackers=True, shared_frames=None, batch_size=1, diagnostic=False):
     import cv2
     import numpy as np
     import psutil
@@ -68,18 +68,38 @@ def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=
     cpu = sum(process.cpu_times()[:2])
     peak_ram = 0
     inference = decode_seconds = 0.
+    samples = dict(sample_count=0, paired_predict_wall_seconds=0., cuda_forward_event_seconds=0.,
+                   caller_cpu_seconds=0.)
     if device != 'cpu':
         torch.cuda.init()
         torch.cuda.reset_peak_memory_stats(int(device))
     def process_batch(batch):
         nonlocal inference, peak_ram
         images = [frame for _, frame in batch]
+        handles = []
+        backend = getattr(getattr(model, 'predictor', None), 'model', None) if diagnostic else None
+        if backend is not None and device != 'cpu' and len(frames) % 10 == 0:
+            with torch.cuda.device(int(device)):
+                events = [torch.cuda.Event(enable_timing=True) for _ in range(2)]
+            handles = [backend.register_forward_pre_hook(lambda *_: events[0].record()),
+                       backend.register_forward_hook(lambda *_: events[1].record())]
+            cpu_before = time.thread_time()
         before = time.perf_counter()
-        results = model.predict(images[0] if batch_size == 1 else images,
-                                classes=list(CLASSES), imgsz=imgsz, conf=.1,
-                                device=device, verbose=False, max_det=100)
-        detections = [result.boxes.cpu().numpy() for result in results]
-        inference += time.perf_counter() - before
+        try:
+            results = model.predict(images[0] if batch_size == 1 else images,
+                                    classes=list(CLASSES), imgsz=imgsz, conf=.1,
+                                    device=device, verbose=False, max_det=100)
+            detections = [result.boxes.cpu().numpy() for result in results]
+        finally:
+            for handle in handles:
+                handle.remove()
+        elapsed_predict = time.perf_counter() - before
+        inference += elapsed_predict
+        if handles and events[0].cuda_event and events[1].cuda_event and events[1].query():
+            samples['sample_count'] += 1
+            samples['paired_predict_wall_seconds'] += elapsed_predict
+            samples['cuda_forward_event_seconds'] += events[0].elapsed_time(events[1])/1000
+            samples['caller_cpu_seconds'] += time.thread_time() - cpu_before
         if len(detections) != len(batch):
             raise ValueError('Detector returned an incorrect batch length')
         for (index, frame), boxes in zip(batch, detections):
@@ -162,6 +182,8 @@ def run(video, weights, output, camera, recording, rate, seconds, device, imgsz=
                   peak_sampled_rss=peak_ram, decode_seconds=decode_seconds,tracker_setup_seconds=tracker_setup_seconds,
                   gpu_allocated_peak=torch.cuda.max_memory_allocated(int(device))
                   if device != 'cpu' else None)
+    if diagnostic:
+        report['detector_diagnostics'] = samples
     if output is not None:
         temporary = output / 'analysis.tmp'
         temporary.write_text(json.dumps(report), encoding='utf-8')

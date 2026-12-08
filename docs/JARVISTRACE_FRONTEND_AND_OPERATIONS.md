@@ -460,6 +460,8 @@ python -m scripts.stage84_sustained --variant stage843-sustained --api-read-pool
 
 Normal API startup keeps the pool disabled. The candidate pools only public-schema API reads. Worker writes and fences use their original connection path. Keep original transports, staged files and journals during verification. Review the [Stage 8.4.3 storage and recovery policy](development/PHASE_REPORTS/PHASE_08_4_3.md) before retiring copied staging files.
 
+For a research demo, start with authorized uploaded or previously recorded MP4 footage and let indexing complete before presenting search and playback. An opt-in one-camera recording lab can use 60-second segmentation and one worker with a private database, storage and scratch. Check the worker queue and protected timeline responsiveness during the session. Two-camera automatic indexing remains experimental. The [Stage 8.4.4 report](development/PHASE_REPORTS/PHASE_08_4_4.md) contains the measured operating limits and isolation checklist.
+
 ## Optional search and worker prewarming
 
 Migration `0009_model_lifecycle` adds recorder receipt timing and a deferred lease check for atomic publication. Run it before using the Stage 8.2 worker. Set `JARVISTRACE_SEARCH_PREWARM=1` only when background visual warmup is desired. While it initializes, camera and recording pages are available and the authenticated search-readiness endpoint describes visual availability. The explicit continuous worker may take `--prewarm-models`. Observe resource headroom and the benchmark limitations in the [Stage 8.2 lifecycle](development/PHASE_REPORTS/PHASE_08_2_LIFECYCLE.md). Default API startup does not start continuous processing.

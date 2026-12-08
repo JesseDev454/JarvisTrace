@@ -1,5 +1,7 @@
 # Known Phase 2 limitations
 
+[Stage 8.4.4](PHASE_REPORTS/PHASE_08_4_4.md) retains the dual-feed throughput failure with investigator traffic disabled. The full single-feed trial missed the protected timeline endpoint target and logged repeat optical click timeouts. Each fresh simulated feed showed about 0.5 seconds of overlap in absolute capture metadata at its first segment boundary, with matching publisher and recorder packet counts. Workstation isolation, CPU thermal attribution and the cause of the accelerated late-run degradation in Stage 8.4.3 remain open.
+
 [Stage 8.4.3](PHASE_REPORTS/PHASE_08_4_3.md) ended with six unfinished indexing jobs. Warm search, visible preview and protected derivative p95 missed the original targets. Shared-host contention remains unisolated, and automatic retention of original transport footage needs approval.
 
 [Stage 8.4.2.2](PHASE_REPORTS/PHASE_08_4_2_2.md) resolves clean tail loss in the isolated MPEG-TS candidate. Protected derivatives miss the 300 ms p95 target. Abrupt publisher sent-frame counts and sustained TS storage lifecycle remain open.

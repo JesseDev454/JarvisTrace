@@ -1,5 +1,6 @@
 # Virtual environment
 .venv/
+.venv-*/
 venv/
 env/
 
@@ -25,6 +26,8 @@ node_modules/
 
 # Datasets, raw/annotated videos, and local experiment outputs
 datasets/
+datasets_rd/
+models/
 runs/
 outputs/
 mediamtx/recordings/

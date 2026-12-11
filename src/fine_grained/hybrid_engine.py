@@ -27,7 +27,11 @@ from src.eval_lab.quality import assess_observation_quality
 from src.fine_grained.gpu_manager import GPUResourceManager, get_gpu_manager
 from src.fine_grained.observation_store import IndexedObservation, ObservationStore
 from src.fine_grained.query_parser import CATEGORY_SYNONYMS, ParsedQuery, parse_query
-from src.fine_grained.spatial_temporal import analyze_track_history, extract_frame_spatial_relations
+from src.fine_grained.spatial_temporal import (
+    analyze_track_history,
+    evaluate_carrying_co_motion,
+    extract_frame_spatial_relations,
+)
 
 
 def _fuzzy_ocr_match(target_term: str, ocr_text: str) -> float:
@@ -563,6 +567,12 @@ class HybridCCTVRetrievalEngine:
         )
         histories = self.store.load_track_histories(video_ids=video_ids)
 
+        # Pre-index same-frame person bounding boxes for grounded carrying co-motion checks
+        frame_persons: dict[tuple[str, int], list[list[float]]] = {}
+        for o in obs_rows:
+            if str(o.get("category", "")).lower() == "person":
+                frame_persons.setdefault((o["video_id"], int(o["frame_idx"])), []).append(o["bbox_xyxy"])
+
         # ---- Channel A: Object-centric multi-evidence scoring ----
         window_buckets: dict[tuple[str, str, int], dict[str, Any]] = {}
 
@@ -587,6 +597,9 @@ class HybridCCTVRetrievalEngine:
                 }
 
         for obs in obs_rows:
+            # Product scope (Section 5.7): portable physical objects only; person boxes serve strictly as spatial/co-motion context
+            if str(obs.get("category", "")).lower() == "person":
+                continue
             vec = obs["semantic_vec"]
             sem_sim = float(np.dot(q_vec, vec)) if vec is not None else 0.0
             sig_prob = float(self.embedder.sigmoid_score(np.array([sem_sim]))[0]) if hasattr(self.embedder, "sigmoid_score") else None
@@ -597,10 +610,18 @@ class HybridCCTVRetrievalEngine:
             sp_sc, sp_hits, sp_contras = _score_spatial(obs, parsed)
             hist = histories.get(f"{obs['video_id']}::t{obs['track_id']}")
             tm_sc, tm_hits, tm_contras = _score_temporal(obs, hist, parsed)
+            co_status = "not_applicable"
+            co_hits: list[str] = []
+            co_contras: list[str] = []
+            if parsed.action_intent == "carrying" and str(obs.get("category", "")).lower() != "person":
+                pboxes = frame_persons.get((obs["video_id"], int(obs["frame_idx"])), [])
+                co_status, _co_sc, co_hits, co_contras = evaluate_carrying_co_motion(
+                    obs["bbox_xyxy"], hist, pboxes
+                )
 
             # Build transparent evidence breakdown (Section 11)
-            evidence_hits = list(attr_hits) + list(ocr_hits) + list(sp_hits) + list(tm_hits)
-            contradictions = list(attr_contras) + list(ocr_contras) + list(sp_contras) + list(tm_contras)
+            evidence_hits = list(attr_hits) + list(ocr_hits) + list(sp_hits) + list(tm_hits) + list(co_hits)
+            contradictions = list(attr_contras) + list(ocr_contras) + list(sp_contras) + list(tm_contras) + list(co_contras)
             if parsed.target_category and not cat_ok:
                 contradictions.append(f"category_mismatch(requested={parsed.target_category}, observed={obs['category']})")
 
@@ -618,6 +639,10 @@ class HybridCCTVRetrievalEngine:
             else:
                 score = 0.50 * sem_norm + 0.50 * cat_sc
 
+            # Grounded carrying co-motion ranking adjustment (Section 4.7)
+            if co_status == "co_motion_verified":
+                score = min(1.0, score + 0.08)
+
             # Hard penalty on verified contradictions
             if parsed.target_category and not cat_ok:
                 score *= 0.25
@@ -632,6 +657,8 @@ class HybridCCTVRetrievalEngine:
                     "observation_id": obs["observation_id"],
                     "track_id": obs["track_id"],
                     "category": obs["category"],
+                    "detector_confidence": round(float(obs.get("detector_confidence", 0.0)), 4),
+                    "co_motion_status": co_status,
                     "bbox_xyxy": obs["bbox_xyxy"],
                     "crop_path": obs["crop_path"],
                     "quality": obs["quality"],
@@ -705,6 +732,7 @@ class HybridCCTVRetrievalEngine:
         if enable_deep_fallback and self.deep_detector is not None and ranked:
             top_has_obj = any(r["source_channel"] == "object_observation" and r["composite_score"] >= 0.48 for r in ranked[:3])
             if not top_has_obj and parsed.target_category:
+                self._acquire_adapter("deep_detector", self.deep_detector, estimated_vram_mb=2100.0)
                 for cand in ranked[:3]:
                     if cand["source_channel"].startswith("frame_fallback"):
                         fpath = Path(cand["crop_path"])
@@ -768,7 +796,24 @@ class HybridCCTVRetrievalEngine:
             insuff = cand["detail_insufficient"]
 
             # Strict, honest decision rules (never presenting cosine as calibrated probability)
-            if parsed.requires_ocr and ch["ocr_score"] < 0.72:
+            co_stat = str(cand.get("co_motion_status", "not_applicable"))
+            hist_obs_count = int((cand.get("track_history") or {}).get("observation_count", 0))
+            det_conf = float(cand.get("detector_confidence", 0.0))
+            if any(c.startswith("stationary_object_contradicts_carrying") for c in contras):
+                # Observable multi-second stationary trajectory cannot be overridden by a single-frame VLM logit or blur
+                outcome = "partial_match" if ch["category_score"] >= 0.60 else "no_reliable_match"
+            elif (
+                parsed.action_intent == "carrying"
+                and cand["source_channel"] == "object_observation"
+                and co_stat in {"unobservable_brief_track", "unobservable_no_track"}
+                and hist_obs_count < 2
+            ):
+                # Section 4.7: do not invent carrying movement from a single isolated low-confidence frame
+                if det_conf >= 0.35 and vlm is not None and vlm >= 0.78 and not contras:
+                    outcome = "possible_match"
+                else:
+                    outcome = "partial_match" if ch["category_score"] >= 0.60 else "no_reliable_match"
+            elif parsed.requires_ocr and ch["ocr_score"] < 0.72:
                 if insuff:
                     outcome = "insufficient_visual_detail"
                 elif ch["category_score"] >= 0.60:

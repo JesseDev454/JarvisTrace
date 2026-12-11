@@ -17,8 +17,14 @@ from src.fine_grained.gpu_manager import GPUResourceManager
 from src.fine_grained.hybrid_engine import HybridCCTVRetrievalEngine
 from src.fine_grained.observation_store import ObservationStore
 from src.fine_grained.query_parser import parse_query
-from src.fine_grained.spatial_temporal import analyze_track_history, evaluate_spatial_relation
+from src.fine_grained.spatial_temporal import (
+    analyze_track_history,
+    evaluate_carrying_co_motion,
+    evaluate_spatial_relation,
+)
+from src.fine_grained.vision_worker_app import create_vision_worker_app
 from src.stage12 import PlaybackCatalog, create_app
+from src.stage12_worker import process_next
 from tools.camera_compatibility_probe import redact_rtsp_url
 
 
@@ -137,6 +143,31 @@ class FineGrainedCoreTests(unittest.TestCase):
         q6 = parse_query("A person in an orange shirt carrying a shoulder bag")
         self.assertEqual(q6.target_category, "handbag")
         self.assertEqual(q6.primary_colors, [])
+        self.assertEqual(q6.action_intent, "carrying")
+
+    def test_carrying_co_motion_contradicts_stationary_and_confirms_moving(self) -> None:
+        person_box = [100.0, 100.0, 260.0, 420.0]
+        obj_box = [220.0, 310.0, 290.0, 400.0]
+        # 1. Stationary object on floor for 28s beside seated person -> contradicted
+        stat_hist = {"observation_count": 14, "first_seen_s": 0.0, "last_seen_s": 28.0, "net_displacement_px": 1.0, "status": "stationary"}
+        st, sc, hits, contras = evaluate_carrying_co_motion(obj_box, stat_hist, [person_box])
+        self.assertEqual(st, "contradicted_stationary")
+        self.assertEqual(sc, 0.0)
+        self.assertTrue(any("stationary_object_contradicts_carrying" in c for c in contras))
+
+        # 2. Moving object co-located with person -> verified
+        mov_hist = {"observation_count": 10, "first_seen_s": 0.0, "last_seen_s": 20.0, "net_displacement_px": 240.0, "status": "moved"}
+        st2, sc2, hits2, contras2 = evaluate_carrying_co_motion(obj_box, mov_hist, [person_box])
+        self.assertEqual(st2, "co_motion_verified")
+        self.assertEqual(sc2, 1.0)
+        self.assertEqual(contras2, [])
+        self.assertTrue(any("co_motion_verified" in h for h in hits2))
+
+        # 3. Single brief observation (walk-through) -> neutral, does not falsely reject
+        brief_hist = {"observation_count": 1, "first_seen_s": 10.0, "last_seen_s": 10.0, "net_displacement_px": 0.0, "status": "appeared_mid_clip"}
+        st3, sc3, _, contras3 = evaluate_carrying_co_motion(obj_box, brief_hist, [person_box])
+        self.assertEqual(st3, "unobservable_brief_track")
+        self.assertEqual(contras3, [])
 
     def test_spatial_geometry_grounding(self) -> None:
         ok_beside, sc_b, _ = evaluate_spatial_relation([395, 345, 463, 520], [110, 340, 380, 525], "beside")
@@ -337,6 +368,181 @@ class FineGrainedApiSecurityTests(unittest.TestCase):
         )
         self.assertEqual(r_ok.status_code, 200)
         self.assertEqual(r_ok.json()["overall_outcome"], "strong_match")
+
+    def test_vision_worker_internal_rpc_auth_and_endpoints(self) -> None:
+        fg_store = ObservationStore(self.tmp_path / "vw.sqlite3")
+        vw_app = create_vision_worker_app(store=fg_store, engine=_StubEngine(), internal_token="tok-secret-123")
+        vw_client = TestClient(vw_app, base_url="http://127.0.0.1:8780", client=("127.0.0.1", 50001))
+
+        # Missing or wrong bearer token rejected 401
+        self.assertEqual(vw_client.get("/internal/health").status_code, 401)
+        self.assertEqual(vw_client.get("/internal/health", headers={"Authorization": "Bearer wrong"}).status_code, 401)
+
+        hdrs = {"Authorization": "Bearer tok-secret-123"}
+        r_h = vw_client.get("/internal/health", headers=hdrs)
+        self.assertEqual(r_h.status_code, 200)
+        self.assertEqual(r_h.json()["service"], "vision-worker")
+
+        r_s = vw_client.post(
+            "/internal/search/fine-grained",
+            headers=hdrs,
+            json={"query": "black laptop", "camera_ids": ["CAM-1"], "limit": 5},
+        )
+        self.assertEqual(r_s.status_code, 200)
+        self.assertEqual(r_s.json()["overall_outcome"], "strong_match")
+
+    def test_stage12_worker_fine_grained_hook_and_recording_isolation(self) -> None:
+        class _FakeJobStore:
+            def __init__(self) -> None:
+                self.finished = []
+                self.claimed = False
+
+            def claim_job(self, worker_id, finalized_only=False):
+                if self.claimed:
+                    return None
+                self.claimed = True
+                return {"job_id": "j1", "video_id": "vid_rec_1", "source_sha256": "a" * 64}
+
+            def heartbeat_job(self, job_id, worker_id):
+                return True
+
+            def finish_job(self, job_id, status, **kwargs):
+                self.finished.append((job_id, status, kwargs))
+                return True
+
+        # 1. Fine-grained hook executes automatically on new recording
+        called = []
+        s1 = _FakeJobStore()
+        res1 = process_next(
+            s1,
+            indexer=lambda vid, **kw: {"status": "complete", "sampling_complete": True, "video": {"frame_count": 24, "fps": 24}},
+            fine_grained=True,
+            fg_indexer=lambda vid, **kw: called.append(vid) or {"observations_indexed": 5},
+        )
+        self.assertEqual(res1["status"], "ready")
+        self.assertEqual(res1["fine_grained_status"], "ready")
+        self.assertEqual(called, ["vid_rec_1"])
+
+        # 2. Fine-grained AI failure MUST NOT fail recording publication
+        s2 = _FakeJobStore()
+        res2 = process_next(
+            s2,
+            indexer=lambda vid, **kw: {"status": "complete", "sampling_complete": True, "video": {"frame_count": 24, "fps": 24}},
+            fine_grained=True,
+            fg_indexer=lambda vid, **kw: (_ for _ in ()).throw(RuntimeError("Simulated CUDA OOM")),
+        )
+        self.assertEqual(res2["status"], "ready")
+        self.assertEqual(res2["fine_grained_status"], "degraded_error")
+
+
+@unittest.skipUnless(
+    __import__("os").getenv("GROUP8_TEST_POSTGRES") == "1",
+    "Set GROUP8_TEST_POSTGRES=1 for isolated PostgreSQL 0011 runtime tests",
+)
+class PostgresFineGrainedPersistenceTests(unittest.TestCase):
+    def setUp(self) -> None:
+        import uuid
+        import psycopg
+        from psycopg import sql
+        from src.pg_config import connection_parameters, migrate, open_database
+        from src.fine_grained.pg_store import PostgresObservationStore
+
+        self.schema = "fg_test_" + uuid.uuid4().hex
+        with psycopg.connect(**connection_parameters()) as conn:
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema)))
+        self.addCleanup(self._drop_schema)
+        with open_database(schema=self.schema) as conn:
+            conn.execute("""CREATE TABLE video_recordings (
+                video_id TEXT PRIMARY KEY, local_video_path TEXT NOT NULL, camera_id TEXT NOT NULL,
+                fps DOUBLE PRECISION NOT NULL, duration_seconds DOUBLE PRECISION NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
+            conn.execute("""CREATE TABLE scenes (id BIGSERIAL PRIMARY KEY, video_id TEXT NOT NULL,
+                camera_id TEXT NOT NULL, start_seconds NUMERIC NOT NULL, end_seconds NUMERIC NOT NULL,
+                description TEXT NOT NULL, embedding_model TEXT NOT NULL, embedding vector(384) NOT NULL)""")
+            conn.execute("""CREATE TABLE frame_candidates (id BIGSERIAL PRIMARY KEY,
+                video_id TEXT REFERENCES video_recordings(video_id), timestamp_seconds NUMERIC, frame_path TEXT)""")
+            conn.execute("""CREATE TABLE temporal_window_index (video_id TEXT REFERENCES video_recordings(video_id),
+                scene_id BIGINT REFERENCES scenes(id))""")
+        migrate(schema=self.schema)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.pg_store = PostgresObservationStore(
+            connect=lambda **kw: open_database(schema=self.schema, **kw),
+            schema=self.schema,
+            artifacts_root=Path(self.tmp.name),
+        )
+
+    def _drop_schema(self) -> None:
+        import psycopg
+        from psycopg import sql
+        from src.pg_config import connection_parameters
+        with psycopg.connect(**connection_parameters()) as conn:
+            conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.schema)))
+
+    def test_postgres_observations_rbac_audit_and_durable_jobs(self) -> None:
+        from src.fine_grained.observation_store import IndexedObservation
+
+        vec = np.linspace(0.01, 0.512, 512, dtype=np.float32)
+        obs = IndexedObservation(
+            observation_id="pg_obs_1", camera_id="CAM-PG-1", video_id="vid_pg_1", source_sha256="b" * 64,
+            source_video_path="clip.mp4", frame_idx=12, timestamp_s=2.0, duration_s=12.0, track_id=3,
+            category="backpack", detector_confidence=0.87, detector_model="yolo11s-960",
+            bbox_xyxy=[10.0, 20.0, 120.0, 180.0], crop_path="crop.jpg",
+            quality={"quality_tier": "high"}, attributes={"primary_color": "black"},
+            ocr_spans=[{"text": "SEN 403", "confidence": 0.96}],
+            spatial_relations=[{"relation": "on", "anchor_category": "chair", "score": 0.85}],
+            semantic_embedding=vec.tolist(), semantic_model="openclip-b32",
+        )
+        # Idempotent upsert twice -> still 1 observation
+        self.pg_store.upsert_observation(obs)
+        self.pg_store.upsert_observation(obs)
+        self.pg_store.upsert_frame_embedding(
+            frame_id="pg_fr_1", camera_id="CAM-PG-1", video_id="vid_pg_1", source_sha256="b" * 64,
+            source_video_path="clip.mp4", frame_idx=12, timestamp_s=2.0, duration_s=12.0,
+            frame_path="frame.jpg", tile_id="full", tile_bbox_xyxy=[0, 0, 1280, 720],
+            semantic_model="openclip-b32", semantic_vec=vec,
+        )
+        self.pg_store.upsert_track_history({
+            "video_id": "vid_pg_1", "camera_id": "CAM-PG-1", "track_id": 3, "category": "backpack",
+            "observation_count": 5, "first_seen_s": 0.0, "last_seen_s": 10.0,
+            "net_displacement_px": 120.0, "status": "moved",
+            "events": [{"event_type": "moved", "start_seconds": 2.0, "end_seconds": 6.0, "displacement_px": 120.0, "confidence": 0.9, "uncertainty_note": "observed"}],
+            "gap_warnings": [],
+        })
+        self.assertEqual(self.pg_store.stats(), {"observations": 1, "frame_tiles": 1, "tracks": 1, "videos": 1})
+
+        # Fail-closed C-01 RBAC check in PostgreSQL!
+        self.assertEqual(self.pg_store.load_observations(camera_ids=[]), [])
+        self.assertEqual(self.pg_store.load_frames(camera_ids=[]), [])
+        loaded = self.pg_store.load_observations(camera_ids=["CAM-PG-1"], start_seconds=1.0, end_seconds=5.0)
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0]["ocr_flat_text"], "SEN 403")
+        self.assertTrue(np.allclose(loaded[0]["semantic_vec"], vec, atol=1e-5))
+
+        # Audit log persistence in fg_security_audit_logs
+        self.pg_store.record_audit_log(
+            actor_user_id="u-inv", actor_role="investigator", action="fine_grained_search",
+            outcome="denied_camera_scope", camera_scope=[], detail={"requested_camera": "CAM-PG-2"},
+        )
+        logs = self.pg_store.tail_audit_logs(limit=5)
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0]["camera_scope"], [])
+        self.assertEqual(logs[0]["outcome"], "denied_camera_scope")
+
+        # Durable retry-safe job queue in fg_inference_jobs
+        j = self.pg_store.enqueue_fg_job(
+            job_type="index_recording", video_id="vid_pg_1", camera_id="CAM-PG-1",
+            source_sha256="b" * 64, payload={"source_video_path": "clip.mp4"}, max_attempts=2,
+        )
+        c1 = self.pg_store.claim_fg_job("w1")
+        self.assertEqual(c1["job_id"], j["job_id"])
+        self.assertEqual(c1["attempt_count"], 1)
+        # Transient failure schedules automatic retry
+        self.assertTrue(self.pg_store.finish_fg_job(j["job_id"], "w1", status="failed", error_message="transient"))
+        c2 = self.pg_store.claim_fg_job("w2")
+        self.assertEqual(c2["attempt_count"], 2)
+        self.assertTrue(self.pg_store.finish_fg_job(j["job_id"], "w2", status="ready", result={"observations": 1}))
+        self.assertIsNone(self.pg_store.claim_fg_job("w3"))
 
 
 if __name__ == "__main__":

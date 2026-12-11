@@ -92,6 +92,65 @@ def evaluate_spatial_relation(
     return False, 0.0, diag
 
 
+def evaluate_carrying_co_motion(
+    obs_bbox_xyxy: Sequence[float],
+    track_history: dict[str, Any] | None,
+    frame_person_boxes: Sequence[Sequence[float]] = (),
+    *,
+    stationary_min_obs: int = 3,
+    stationary_min_span_s: float = 4.0,
+    stationary_max_disp_px: float = 15.0,
+) -> tuple[str, float, list[str], list[str]]:
+    """Validate active carrying/transport queries against observable track trajectory & person proximity.
+
+    Grounds dynamic carrying verbs in physical motion rather than single-frame VLM proximity:
+    - If an object track is demonstrably stationary across multiple seconds (>=3 observations,
+      >=4.0 s span, <15 px net displacement), active carrying is physically contradicted.
+    - If an object track moves (>=20 px displacement or status=='moved') alongside an adjacent
+      person box, co-motion evidence is positively confirmed.
+    - For brief tracks (<3 observations or <4.0 s, e.g. rapid walk-through), motion cannot be
+      disproved and the verdict stays neutral ('unobservable_brief_track') to preserve recall.
+    """
+    ox1, oy1, ox2, oy2 = [float(v) for v in obs_bbox_xyxy]
+    obj_scale = max(ox2 - ox1, oy2 - oy1, 1.0)
+    near_person = False
+    for pbox in frame_person_boxes:
+        px1, py1, px2, py2 = [float(v) for v in pbox]
+        dx = max(0.0, max(ox1 - px2, px1 - ox2))
+        dy = max(0.0, max(oy1 - py2, py1 - oy2))
+        if bbox_iou(obs_bbox_xyxy, pbox) > 0.0 or math.hypot(dx, dy) <= max(80.0, 0.85 * obj_scale):
+            near_person = True
+            break
+
+    if not track_history:
+        return ("unobservable_no_track", 0.5, ["person_adjacent"] if near_person else [], [])
+
+    obs_count = int(track_history.get("observation_count", 1))
+    first_s = float(track_history.get("first_seen_s", 0.0))
+    last_s = float(track_history.get("last_seen_s", first_s))
+    span_s = max(0.0, last_s - first_s)
+    net_disp = float(track_history.get("net_displacement_px", 0.0))
+    status = str(track_history.get("status", "")).lower()
+
+    if obs_count >= stationary_min_obs and span_s >= stationary_min_span_s and status == "stationary" and net_disp < stationary_max_disp_px:
+        return (
+            "contradicted_stationary",
+            0.0,
+            [],
+            [f"stationary_object_contradicts_carrying(obs={obs_count}, span={span_s:.1f}s, disp={net_disp:.1f}px)"],
+        )
+
+    if (status == "moved" or net_disp >= 20.0) and near_person:
+        return (
+            "co_motion_verified",
+            1.0,
+            [f"co_motion_verified(disp={net_disp:.1f}px, person_adjacent=True)"],
+            [],
+        )
+
+    return ("unobservable_brief_track", 0.5, ["person_adjacent"] if near_person else [], [])
+
+
 def extract_frame_spatial_relations(
     observations: Sequence[dict[str, Any]],
     frame_width: int = 1280,

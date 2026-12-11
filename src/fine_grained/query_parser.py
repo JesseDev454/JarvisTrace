@@ -12,7 +12,7 @@ CATEGORY_SYNONYMS: dict[str, tuple[str, ...]] = {
     "bottle": ("water bottle", "bottle", "bottles", "flask", "thermos"),
     "backpack": ("backpack", "backpacks", "rucksack", "knapsack", "school bag"),
     "handbag": ("handbag", "handbags", "shoulder bag", "tote bag", "purse", "messenger bag", "bag"),
-    "suitcase": ("suitcase", "suitcases", "luggage", "wheeled suitcase", "trolley bag", "rolling bag"),
+    "suitcase": ("suitcase", "suitcases", "luggage", "wheeled suitcase", "trolley bag", "rolling bag", "handled case", "carrying case", "briefcase", "hard case"),
     "phone": ("cell phone", "mobile phone", "smartphone", "iphone", "phone", "phones"),
     "charger": ("charger", "power adapter", "charging brick", "laptop charger", "usb charger"),
     "power bank": ("power bank", "powerbank", "portable charger", "battery pack"),
@@ -66,6 +66,10 @@ TEMPORAL_PATTERNS: list[tuple[str, str]] = [
     (r"\b(?:last recorded appearance|last appeared|last seen|latest appearance)\b", "last_appeared"),
 ]
 
+CARRYING_ACTION_PATTERN = re.compile(
+    r"\b(?:carrying|holding|wheeling|pulling|dragging|walking\s+with|transporting)\b"
+)
+
 
 @dataclass
 class ParsedQuery:
@@ -79,6 +83,7 @@ class ParsedQuery:
     ocr_terms: list[str] = field(default_factory=list)
     spatial_relation: dict[str, str] | None = None
     temporal_intent: str | None = None
+    action_intent: str | None = None
     complexity: str = "category"
     requires_fine_detail: bool = False
     requires_ocr: bool = False
@@ -95,6 +100,7 @@ class ParsedQuery:
             "ocr_terms": self.ocr_terms,
             "spatial_relation": self.spatial_relation,
             "temporal_intent": self.temporal_intent,
+            "action_intent": self.action_intent,
             "complexity": self.complexity,
             "requires_fine_detail": self.requires_fine_detail,
             "requires_ocr": self.requires_ocr,
@@ -197,12 +203,13 @@ def parse_query(query: str) -> ParsedQuery:
                 spatial = {"subject": c1, "relation": rel, "anchor": c2}
                 break
 
-    # Temporal intent
+    # Temporal intent & active carrying/transport intent
     temporal: str | None = None
     for pat, intent in TEMPORAL_PATTERNS:
         if re.search(pat, lower):
             temporal = intent
             break
+    action_intent: str | None = "carrying" if CARRYING_ACTION_PATTERN.search(lower) else None
 
     requires_ocr = bool(ocr_terms)
     requires_fine = bool(markings or part_attrs or ocr_terms or len(primary_colors) >= 1)
@@ -230,6 +237,7 @@ def parse_query(query: str) -> ParsedQuery:
         ocr_terms=ocr_terms,
         spatial_relation=spatial,
         temporal_intent=temporal,
+        action_intent=action_intent,
         complexity=complexity,
         requires_fine_detail=requires_fine,
         requires_ocr=requires_ocr,

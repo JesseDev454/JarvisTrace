@@ -1,4 +1,6 @@
 # Single-GPU Vision Worker Container (CUDA 12.x/13.x compatible NVIDIA runtime)
+# Serves internal authenticated HTTP RPC (/internal/search/*, /internal/index/*, /internal/health)
+# AND runs the durable PostgreSQL fine-grained job consumer under one shared GPUResourceManager.
 FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -6,8 +8,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY requirements.txt ./
 RUN python3 -m pip install --no-cache-dir \
+    fastapi uvicorn[standard] pydantic \
     torch torchvision ultralytics open_clip_torch transformers accelerate \
-    sahi rapidfuzz qwen-vl-utils kornia psycopg[binary] pgvector redis rq psutil nvidia-ml-py
+    sahi rapidfuzz qwen-vl-utils kornia rapidocr-onnxruntime \
+    psycopg[binary] pgvector redis rq psutil nvidia-ml-py
 COPY src/ ./src/
 COPY config/ ./config/
-CMD ["python3", "-m", "src.stage12_worker", "--poll-seconds", "2"]
+EXPOSE 8780
+CMD ["python3", "-m", "uvicorn", "src.fine_grained.vision_worker_app:create_vision_worker_app", "--factory", "--host", "0.0.0.0", "--port", "8780"]

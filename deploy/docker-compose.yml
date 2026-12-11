@@ -61,6 +61,9 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       REDIS_URL: redis://redis:6379/0
       JARVISTRACE_MEDIAMTX_TOKEN: ${JARVISTRACE_MEDIAMTX_TOKEN:?Set JARVISTRACE_MEDIAMTX_TOKEN in .env}
+      JARVISTRACE_INTERNAL_WORKER_TOKEN: ${JARVISTRACE_INTERNAL_WORKER_TOKEN:?Set JARVISTRACE_INTERNAL_WORKER_TOKEN in .env}
+      JARVISTRACE_VISION_WORKER_URL: http://vision-worker:8780
+      JARVISTRACE_FG_BACKEND: postgres
       JARVISTRACE_STORAGE_ROOT: /data/managed
       JARVISTRACE_FG_DB: /data/fine_grained/observations.sqlite3
       HF_HUB_OFFLINE: "1"
@@ -69,9 +72,8 @@ services:
       - recordings_data:/recordings
       - managed_data:/data/managed
       - fg_index_data:/data/fine_grained
-      - model_cache:/root/.cache/huggingface:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/api/session', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/api/system/health', timeout=3)"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -95,12 +97,21 @@ services:
       DB_USER: ${DB_USER:-jarvistrace}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       REDIS_URL: redis://redis:6379/0
+      JARVISTRACE_INTERNAL_WORKER_TOKEN: ${JARVISTRACE_INTERNAL_WORKER_TOKEN:?Set JARVISTRACE_INTERNAL_WORKER_TOKEN in .env}
+      JARVISTRACE_FG_BACKEND: postgres
+      JARVISTRACE_VISION_JOB_LOOP: "1"
+      JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING: "1"
       JARVISTRACE_VRAM_BUDGET_MB: ${JARVISTRACE_VRAM_BUDGET_MB:-5800}
       JARVISTRACE_STORAGE_ROOT: /data/managed
       JARVISTRACE_FG_DB: /data/fine_grained/observations.sqlite3
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import os,urllib.request; req=urllib.request.Request('http://127.0.0.1:8780/internal/health',headers={'Authorization':'Bearer '+os.environ['JARVISTRACE_INTERNAL_WORKER_TOKEN']}); urllib.request.urlopen(req, timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     volumes:
       - managed_data:/data/managed
       - fg_index_data:/data/fine_grained

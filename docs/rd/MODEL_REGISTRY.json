@@ -1,6 +1,6 @@
 {
   "schema_version": "jarvistrace-model-registry-v1",
-  "updated_at_utc": "2026-12-11T21:49:02.905307+00:00",
+  "updated_at_utc": "2026-12-11T22:48:48.531401+00:00",
   "python_executable": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\.venv-vision\\Scripts\\python.exe",
   "models": [
     {
@@ -90,8 +90,12 @@
       "purpose": "Open-vocabulary real-time YOLO-World small detector candidate",
       "source": "https://github.com/ultralytics/assets/releases (ultralytics yolov8s-worldv2.pt)",
       "download_location": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\models\\yolov8s-worldv2.pt",
-      "status": "not_downloaded",
-      "offline_ready": false
+      "status": "installed",
+      "size_bytes": 25923032,
+      "checkpoint_hashes": {
+        "yolov8s-worldv2.pt": "9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792"
+      },
+      "offline_ready": true
     },
     {
       "model_id": "sam2.1-t-ultralytics",
@@ -117,9 +121,15 @@
       "trust_remote_code": false,
       "purpose": "Text-conditioned open-vocabulary object detection & region grounding",
       "source": "https://huggingface.co/IDEA-Research/grounding-dino-tiny",
-      "status": "failed",
-      "offline_ready": false,
-      "known_failures": "IncompleteSnapshotError: The cached snapshot for 'IDEA-Research/grounding-dino-tiny' (revision 'a2bb814dd30d776dcf7e30523b00659f4f141c71', commit a2bb814dd30d776dcf7e30523b00659f4f141c71) is incomplete: 2 file(s) are missing (.gitattributes, README.md). Outgoing traffic is disabled ('local_files_only=True'). Re-run the download with network access to complete the snapshot."
+      "status": "installed",
+      "download_location": "C:\\Users\\hp\\.cache\\huggingface\\hub\\models--IDEA-Research--grounding-dino-tiny\\snapshots\\a2bb814dd30d776dcf7e30523b00659f4f141c71",
+      "size_bytes": 1379667435,
+      "checkpoint_hashes": {
+        "config.json": "eec82c5ab66e16df12a9a212e68ac011779927c2536cf9078658e35d85f0c67a",
+        "model.safetensors": "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3",
+        "preprocessor_config.json": "8454179ba95e2ad22947835aad7b45862a601fc0055ab88bf1ee70892d3aea60"
+      },
+      "offline_ready": true
     },
     {
       "model_id": "owlv2-base-patch16-ensemble",
@@ -294,9 +304,15 @@
       "trust_remote_code": false,
       "purpose": "Instance-level visual appearance embedding for reference-image and track re-association",
       "source": "https://huggingface.co/facebook/dinov2-small",
-      "status": "failed",
-      "offline_ready": false,
-      "known_failures": "IncompleteSnapshotError: The cached snapshot for 'facebook/dinov2-small' (revision 'ed25f3a31f01632728cabb09d1542f84ab7b0056', commit ed25f3a31f01632728cabb09d1542f84ab7b0056) is incomplete: 1 file(s) are missing (model.safetensors). Outgoing traffic is disabled ('local_files_only=True'). Re-run the download with network access to complete the snapshot."
+      "status": "installed",
+      "download_location": "C:\\Users\\hp\\.cache\\huggingface\\hub\\models--facebook--dinov2-small\\snapshots\\ed25f3a31f01632728cabb09d1542f84ab7b0056",
+      "size_bytes": 88255495,
+      "checkpoint_hashes": {
+        "config.json": "1809f83e3bdb1609a501a610ad4a742f4fd8ae44d72ca4aa0df52d1f2ac8628d",
+        "model.safetensors": "ae1e99fcefd534ed978cdeb8326f08030c96e28b7a81ffcbc98a857c84d14be1",
+        "preprocessor_config.json": "14e780d86fa1861f8751f868d7f45425b5feb55c38ca26f152ca5097ab30f828"
+      },
+      "offline_ready": true
     },
     {
       "model_id": "dinov3-vits16",
@@ -344,43 +360,6 @@
       "status": "blocked_gated_access",
       "offline_ready": false,
       "known_failures": "Gated HuggingFace repository requiring manual human license agreement and HF token."
-    },
-    {
-      "model_id": "rapidocr-ppocrv4-onnx",
-      "source": "https://github.com/PaddlePaddle/PaddleOCR (via rapidocr-onnxruntime==1.4.4)",
-      "revision": "PP-OCRv4 (rapidocr-onnxruntime 1.4.4)",
-      "category": "ocr",
-      "license_code": "Apache-2.0",
-      "license_weights": "Apache-2.0",
-      "commercial_status": "permitted",
-      "purpose": "CPU/ONNX official PP-OCRv4 text detection and recognition",
-      "download_location": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\.venv-vision\\Lib\\site-packages\\rapidocr_onnxruntime\\models",
-      "size_bytes": 16189007,
-      "checkpoint_hashes": {
-        "ch_PP-OCRv4_det_infer.onnx": "d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9",
-        "ch_PP-OCRv4_rec_infer.onnx": "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b",
-        "ch_ppocr_mobile_v2.0_cls_infer.onnx": "e47acedf663230f8863ff1ab0e64dd2d82b838fceb5957146dab185a89d6215c"
-      },
-      "status": "installed",
-      "offline_ready": true
-    },
-    {
-      "model_id": "lightglue-aliked",
-      "source": "https://github.com/cvg/LightGlue",
-      "revision": "5a650c44 (aliked-n16 + aliked_lightglue_v0-1_arxiv)",
-      "category": "local_feature_matching",
-      "license_code": "Apache-2.0 (LightGlue) / BSD-3-Clause (ALIKED)",
-      "license_weights": "Apache-2.0 / BSD-3-Clause",
-      "commercial_status": "permitted",
-      "purpose": "Learned keypoint + transformer geometric local feature matching for instance verification",
-      "download_location": "C:\\Users\\hp\\.cache\\torch\\hub\\checkpoints",
-      "size_bytes": 50370918,
-      "checkpoint_hashes": {
-        "aliked-n16.pth": "5be8704840ed662d9d8c561bf7279c222092674e7eb05fd0feab94899e9d82f2",
-        "aliked_lightglue_v0-1_arxiv.pth": "d975e965b105311a6143194852297dff4f02aea5cc2e10cecfed966ca0e22503"
-      },
-      "status": "installed",
-      "offline_ready": true
     }
   ]
 }

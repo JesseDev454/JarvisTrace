@@ -200,7 +200,7 @@ class GPUResourceManager:
                 tracked_est = sum(e.estimated_vram_mb for e in self._loaded.values())
                 used = max(allocated, tracked_est)
                 free_hw = self.free_device_mb()
-                if (used + needed_mb <= self.vram_budget_mb) and (free_hw >= min(needed_mb + 256.0, self.vram_budget_mb)):
+                if (used + needed_mb <= self.vram_budget_mb) and (free_hw >= min(needed_mb + 768.0, self.vram_budget_mb)):
                     return True
                 victim = next(
                     (mid for mid, entry in self._loaded.items() if not entry.pinned and mid not in exclude),

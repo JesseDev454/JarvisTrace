@@ -19,11 +19,25 @@ def _default_indexer(video_id, *, max_frames=300, expected_source_sha256=None):
                            output_root=Path('outputs/stage10'),expected_source_sha256=expected_source_sha256)
 
 
-def process_next(store=None, *, indexer=None, worker_id=None, semantic_frames=False, segment_processor=None):
+def process_next(
+    store=None,
+    *,
+    indexer=None,
+    worker_id=None,
+    semantic_frames=False,
+    segment_processor=None,
+    fine_grained=None,
+    fg_indexer=None,
+):
     """Claim and process one durable job; dependency injection keeps queue logic testable."""
     store=store or PostgresWorkspaceStore()
     indexer=indexer or _default_indexer
     worker_id=worker_id or f"{socket.gethostname()}-{os.getpid()}-{time.monotonic_ns()}"
+    enable_fg = (
+        bool(fine_grained)
+        if fine_grained is not None
+        else os.environ.get("JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING") == "1"
+    )
     job=(store.claim_job(worker_id,finalized_only=True) if segment_processor is not None
          else store.claim_job(worker_id))
     if not job:
@@ -72,10 +86,26 @@ def process_next(store=None, *, indexer=None, worker_id=None, semantic_frames=Fa
                     crop_metadata['crop_revision']=REVISION
             except Exception:
                 logging.exception('Crop evidence unavailable for job %s',job['job_id'])
+        fg_status = None
+        if enable_fg:
+            # Fine-grained indexing is strictly isolated so AI failures never block recording or playback
+            try:
+                if fg_indexer is not None:
+                    fg_indexer(job['video_id'], expected_source_sha256=job['source_sha256'])
+                else:
+                    from src.fine_grained.worker_integration import index_recording_fine_grained
+                    index_recording_fine_grained(job['video_id'], expected_source_sha256=job['source_sha256'])
+                fg_status = 'ready'
+            except Exception:
+                logging.exception('Fine-grained indexing degraded for job %s; recording remains ready', job['job_id'])
+                fg_status = 'degraded_error'
         result_status='ready' if report.get('sampling_complete') else 'partial'
         if not store.finish_job(job['job_id'],result_status,worker_id=worker_id,coverage_end_seconds=coverage_end,**crop_metadata):
             return dict(job_id=job['job_id'],video_id=job['video_id'],status='lease_lost')
-        return dict(job_id=job['job_id'],video_id=job['video_id'],status=result_status,coverage_end_seconds=coverage_end)
+        out = dict(job_id=job['job_id'],video_id=job['video_id'],status=result_status,coverage_end_seconds=coverage_end)
+        if fg_status is not None:
+            out['fine_grained_status'] = fg_status
+        return out
     except Exception as exc:
         if segment_processor is not None:
             from src.continuous_segments import emit
@@ -113,6 +143,8 @@ def main():
     parser.add_argument('--max-jobs',type=int)
     parser.add_argument('--semantic-frames',action='store_true',
                         help='Also build the offline full-frame profile for a single queued job')
+    parser.add_argument('--fine-grained',action='store_true',
+                        help='Also index newly recorded CCTV segments into the fine-grained observation store')
     parser.add_argument('--continuous-segments',action='store_true',
                         help='Opt in to finalized-segment tracking and atomic index publication')
     parser.add_argument('--weights',type=Path)
@@ -140,9 +172,11 @@ def main():
                          poll_seconds=args.poll_seconds,max_jobs=args.max_jobs,prewarm=args.prewarm_models)
         elif args.once:
             with workstation_slot():
-                result=process_next(semantic_frames=args.semantic_frames)
+                result=process_next(semantic_frames=args.semantic_frames, fine_grained=args.fine_grained or None)
             print('idle' if result is None else f"{result['status']}: {result['job_id']} ({result['video_id']})")
         else:
+            if args.fine_grained:
+                os.environ['JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING'] = '1'
             with workstation_slot():
                 run_worker(poll_seconds=args.poll_seconds,max_jobs=args.max_jobs)
     except Exception as exc:

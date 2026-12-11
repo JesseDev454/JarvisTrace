@@ -27,6 +27,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.fine_grained.gpu_manager import get_gpu_manager, read_nvml_stats
 from src.fine_grained.observation_store import ObservationStore
 from src.fine_grained.query_parser import parse_query
+from src.fine_grained.vision_rpc import RemoteVisionEngineClient
+from src.fine_grained.worker_integration import (
+    GPUPrioritySlot,
+    build_default_hybrid_engine,
+    open_observation_store,
+)
 
 MAX_REF_IMAGE_BYTES = 10 * 1024 * 1024
 
@@ -53,10 +59,11 @@ class SlidingWindowRateLimiter:
 
 
 class AuditLogger:
-    """Append-only structured security audit logger without credential or footage leakage."""
+    """Append-only structured security audit logger (PostgreSQL fg_security_audit_logs + JSONL)."""
 
-    def __init__(self, log_path: Path) -> None:
-        self.log_path = log_path
+    def __init__(self, log_path: Path, *, pg_store: Any | None = None) -> None:
+        self.log_path = Path(log_path)
+        self.pg_store = pg_store
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
 
@@ -70,6 +77,18 @@ class AuditLogger:
         camera_scope: list[str] | None = None,
         detail: dict[str, Any] | None = None,
     ) -> None:
+        if self.pg_store is not None and hasattr(self.pg_store, "record_audit_log"):
+            try:
+                self.pg_store.record_audit_log(
+                    actor_user_id=actor_user_id,
+                    actor_role=actor_role,
+                    action=action,
+                    outcome=outcome,
+                    camera_scope=camera_scope,
+                    detail=detail,
+                )
+            except Exception:
+                pass
         entry = {
             "occurred_at_utc": datetime.now(timezone.utc).isoformat(),
             "actor_user_id": actor_user_id,
@@ -85,6 +104,13 @@ class AuditLogger:
                 f.write(line)
 
     def tail(self, limit: int = 100) -> list[dict[str, Any]]:
+        if self.pg_store is not None and hasattr(self.pg_store, "tail_audit_logs"):
+            try:
+                rows = self.pg_store.tail_audit_logs(limit=limit)
+                if rows:
+                    return rows
+            except Exception:
+                pass
         if not self.log_path.is_file():
             return []
         with self._lock:
@@ -118,12 +144,26 @@ def build_fine_grained_router(
     fg_db_path: Path | None = None,
     audit_log_path: Path | None = None,
     rate_limit_per_min: int = 30,
+    vision_worker_url: str | None = None,
+    pg_store: Any | None = None,
 ) -> APIRouter:
     """Create the authenticated fine-grained retrieval, reference-image, health & audit router."""
     router = APIRouter()
     root = Path(__file__).resolve().parents[2]
     db_path = fg_db_path or Path(os.environ.get("JARVISTRACE_FG_DB", str(root / "outputs" / "fine_grained" / "observations.sqlite3")))
-    audit = AuditLogger(audit_log_path or (db_path.parent / "security_audit.jsonl"))
+    worker_url = (
+        vision_worker_url
+        if vision_worker_url is not None
+        else os.environ.get("JARVISTRACE_VISION_WORKER_URL", "").strip()
+    )
+    active_pg_store = pg_store
+    if active_pg_store is None and os.environ.get("JARVISTRACE_FG_BACKEND", "").strip().lower() == "postgres":
+        try:
+            active_pg_store = open_observation_store(db_path=db_path, backend="postgres")
+        except Exception:
+            active_pg_store = None
+
+    audit = AuditLogger(audit_log_path or (db_path.parent / "security_audit.jsonl"), pg_store=active_pg_store)
     limiter = SlidingWindowRateLimiter(max_requests=rate_limit_per_min, window_seconds=60.0)
     _engine_lock = threading.Lock()
     _engine_holder: dict[str, Any] = {"engine": None}
@@ -133,32 +173,14 @@ def build_fine_grained_router(
             return engine_factory()
         with _engine_lock:
             if _engine_holder["engine"] is None:
-                from src.eval_lab.adapters.attributes_ocr import OpenCVAttributeAdapter
-                from src.eval_lab.adapters.detectors import UltralyticsDetectorAdapter
-                from src.eval_lab.adapters.embeddings import OpenCLIPAdapter, Qwen3VLRerankerAdapter
-                from src.eval_lab.adapters.matching_seg_track import OpenCVLocalMatcher
-                from src.fine_grained.hybrid_engine import HybridCCTVRetrievalEngine
-
-                store = ObservationStore(db_path)
-                weights = root / "models" / "yolo11s.pt"
-                if not weights.is_file():
-                    weights = root / "scene-search-prototype" / "yolo11n.pt"
-                det = UltralyticsDetectorAdapter("yolo11s-960", weights, open_vocab=False, imgsz=960)
-                emb = OpenCLIPAdapter("ViT-B-32", "laion2b_s34b_b79k")
-                reranker = Qwen3VLRerankerAdapter(
-                    repo_id="Qwen/Qwen3-VL-2B-Instruct",
-                    revision="89644892e4d85e24eaac8bacfd4f463576704203",
-                    model_id="qwen3-vl-2b-instruct-logit-reranker",
-                    local_files_only=True,
-                )
-                _engine_holder["engine"] = HybridCCTVRetrievalEngine(
-                    store,
-                    detector=det,
-                    embedder=emb,
-                    attribute_extractor=OpenCVAttributeAdapter(),
-                    reranker=reranker,
-                    local_matcher=OpenCVLocalMatcher("sift"),
-                )
+                if worker_url:
+                    _engine_holder["engine"] = RemoteVisionEngineClient(
+                        worker_url,
+                        internal_token=os.environ.get("JARVISTRACE_INTERNAL_WORKER_TOKEN", ""),
+                    )
+                else:
+                    store = active_pg_store or open_observation_store(db_path=db_path)
+                    _engine_holder["engine"] = build_default_hybrid_engine(store)
             return _engine_holder["engine"]
 
     def _resolve_scope(user: dict[str, Any], requested_camera: str | None) -> list[str] | None:
@@ -186,13 +208,27 @@ def build_fine_grained_router(
             return payload
         if user.get("role") != "administrator":
             return payload
+        if worker_url and engine_factory is None:
+            try:
+                remote = _get_engine().health()
+                payload.update({k: v for k, v in remote.items() if k not in {"status", "timestamp_utc"}})
+                payload["execution_mode"] = "remote_vision_worker"
+                return payload
+            except HTTPException as exc:
+                payload["execution_mode"] = "remote_vision_worker_degraded"
+                payload["vision_worker_error"] = exc.detail
+                return payload
         mgr = get_gpu_manager()
         nvml = read_nvml_stats()
         disk = shutil.disk_usage(db_path.parent if db_path.parent.exists() else root)
-        idx_stats = ObservationStore(db_path).stats() if db_path.is_file() else {
-            "observations": 0, "frame_tiles": 0, "tracks": 0, "videos": 0
-        }
+        if active_pg_store is not None:
+            idx_stats = active_pg_store.stats()
+        elif db_path.is_file():
+            idx_stats = ObservationStore(db_path).stats()
+        else:
+            idx_stats = {"observations": 0, "frame_tiles": 0, "tracks": 0, "videos": 0}
         payload.update({
+            "execution_mode": "in_process",
             "offline_mode": os.environ.get("HF_HUB_OFFLINE") == "1",
             "gpu_manager": mgr.status(),
             "gpu_nvml": nvml,
@@ -226,16 +262,17 @@ def build_fine_grained_router(
 
         video_scope = [body.video_id] if body.video_id else None
         eng = _get_engine()
-        result = eng.search_text(
-            body.query,
-            camera_ids=cam_scope,
-            video_ids=video_scope,
-            start_seconds=body.start_seconds,
-            end_seconds=body.end_seconds,
-            limit=body.limit,
-            use_reranker=body.use_reranker,
-            enable_deep_fallback=body.enable_deep_fallback,
-        )
+        with GPUPrioritySlot(high_priority=True):
+            result = eng.search_text(
+                body.query,
+                camera_ids=cam_scope,
+                video_ids=video_scope,
+                start_seconds=body.start_seconds,
+                end_seconds=body.end_seconds,
+                limit=body.limit,
+                use_reranker=body.use_reranker,
+                enable_deep_fallback=body.enable_deep_fallback,
+            )
         audit.record(
             actor_user_id=actor_id,
             actor_role=actor_role,
@@ -292,7 +329,8 @@ def build_fine_grained_router(
 
         eng = _get_engine()
         video_scope = [video_id] if video_id else None
-        result = eng.search_reference_image(rgb, camera_ids=cam_scope, video_ids=video_scope, limit=limit)
+        with GPUPrioritySlot(high_priority=True):
+            result = eng.search_reference_image(rgb, camera_ids=cam_scope, video_ids=video_scope, limit=limit)
         audit.record(
             actor_user_id=actor_id,
             actor_role=actor_role,

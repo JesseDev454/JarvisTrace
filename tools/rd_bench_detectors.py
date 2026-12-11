@@ -59,13 +59,19 @@ def _load_controlled_eval_frames() -> tuple[list[tuple[str, str, np.ndarray]], l
     return images, gts
 
 
+UNFAMILIAR_PORTABLE_PROMPTS: tuple[str, ...] = (
+    "book", "notebook", "textbook", "charger", "wallet", "power bank", "earbud case",
+)
+
+
 def _load_real_cctv_probe_frames() -> list[tuple[str, np.ndarray]]:
-    """Load representative real CCTV frames from G507 and JT-V01..03 for open-vocab speed & proposal coverage."""
+    """Load representative real CCTV frames from G507, JT-V01..03, and CAP-03 for open-vocab speed & proposal coverage."""
     probes: list[tuple[str, Path, float]] = [
         ("g507_clip_c_16s", REPO_DATA / "datasets/mevid/G507/evaluation/fresh_positive_candidate/clips/fresh_g507_c_case_b12c0cad8249_f2/video.mp4", 16.0),
         ("jt_v01_20s", REPO_DATA / "outputs/stage-6-5-3-2/validation/clips/JT-V01.mp4", 20.0),
         ("jt_v02_14s", REPO_DATA / "outputs/stage-6-5-3-2/validation/clips/JT-V02.mp4", 14.0),
         ("jt_v03_10s", REPO_DATA / "outputs/stage-6-5-3-2/validation/clips/JT-V03.mp4", 10.0),
+        ("cap_03_2s", REPO_DATA / "datasets/cap/CAP-03.mp4", 2.0),
     ]
     out: list[tuple[str, np.ndarray]] = []
     for name, path, sec in probes:
@@ -154,10 +160,12 @@ def benchmark_detector(
             adapter.base.load()
         record["load_seconds"] = round(time.perf_counter() - t_load0, 3)
 
-        # Warmup pass on first image
+        # Cold first-pass inference latency (separate from warm passes)
+        t_cold0 = time.perf_counter()
         _ = adapter.detect(ctrl_images[0][2], prompts=DEFAULT_PORTABLE_PROMPTS, conf_threshold=0.20)
+        record["cold_first_infer_ms"] = round((time.perf_counter() - t_cold0) * 1000.0, 2)
 
-        # Controlled fine-grained evaluation
+        # Controlled fine-grained evaluation (warm)
         preds: list[dict[str, Any]] = []
         lat_ctrl_ms: list[float] = []
         with gpu_telemetry_scope(f"{name}_ctrl") as tel_ctrl:
@@ -173,6 +181,35 @@ def benchmark_detector(
                         "bbox_xyxy": list(d.bbox_xyxy),
                     })
 
+        # Unfamiliar non-COCO portable-object targeted prompt evaluation (books, notebooks, chargers, wallets, power banks, earbud cases)
+        unfam_gts = [g for g in ctrl_gts if g["label"] in {"book", "notebook", "textbook", "charger", "wallet", "power bank", "earbud case"}]
+        unfam_preds: list[dict[str, Any]] = []
+        for vid, cond, rgb in ctrl_images:
+            u_dets = adapter.detect(rgb, prompts=UNFAMILIAR_PORTABLE_PROMPTS, conf_threshold=0.18)
+            for d in u_dets:
+                unfam_preds.append({
+                    "image_id": vid,
+                    "label": d.label,
+                    "confidence": d.confidence,
+                    "bbox_xyxy": list(d.bbox_xyxy),
+                })
+        m_unfam_matched = compute_detection_metrics(unfam_preds, unfam_gts, iou_threshold=0.40, match_labels=True)
+        m_unfam_loc = compute_detection_metrics(unfam_preds, unfam_gts, iou_threshold=0.40, match_labels=False)
+        unfam_by_cat: dict[str, dict[str, Any]] = {}
+        for cat in ("book", "notebook", "textbook", "charger", "wallet", "power bank", "earbud case"):
+            c_gts = [g for g in unfam_gts if g["label"] == cat]
+            if not c_gts:
+                continue
+            cm = compute_detection_metrics(unfam_preds, c_gts, iou_threshold=0.40, match_labels=True)
+            cl = compute_detection_metrics(unfam_preds, c_gts, iou_threshold=0.40, match_labels=False)
+            unfam_by_cat[cat] = {
+                "gt_count": len(c_gts),
+                "label_matched_tp": cm["tp"],
+                "label_matched_recall": cm["recall"],
+                "loc_agnostic_tp": cl["tp"],
+                "loc_agnostic_recall": cl["recall"],
+            }
+
         # Evaluate both label-matched and class-agnostic localization (important because COCO calls notebook/textbook "book")
         m_matched = compute_detection_metrics(preds, ctrl_gts, iou_threshold=0.45, match_labels=True)
         m_agnostic = compute_detection_metrics(preds, ctrl_gts, iou_threshold=0.45, match_labels=False)
@@ -182,7 +219,7 @@ def benchmark_detector(
         distant_preds = [p for p in preds if p["image_id"] == "ctrl_03_lowlight_distant_blur"]
         m_distant = compute_detection_metrics(distant_preds, distant_gts, iou_threshold=0.40, match_labels=False)
 
-        # Real CCTV probe frames
+        # Real CCTV probe frames (general + unfamiliar portable objects)
         real_lat_ms: list[float] = []
         real_summary: dict[str, Any] = {}
         with gpu_telemetry_scope(f"{name}_real") as tel_real:
@@ -190,15 +227,24 @@ def benchmark_detector(
                 t0 = time.perf_counter()
                 dets = adapter.detect(rgb, prompts=DEFAULT_PORTABLE_PROMPTS, conf_threshold=0.20)
                 real_lat_ms.append((time.perf_counter() - t0) * 1000.0)
+                unfam_real_dets = adapter.detect(rgb, prompts=UNFAMILIAR_PORTABLE_PROMPTS, conf_threshold=0.22) if meta.get("open_vocab") else []
                 real_summary[rname] = {
                     "count": len(dets),
                     "labels": sorted({d.label for d in dets}),
                     "top_dets": [d.to_dict() for d in sorted(dets, key=lambda x: -x.confidence)[:8]],
+                    "unfamiliar_portable_count": len(unfam_real_dets),
+                    "unfamiliar_portable_top": [d.to_dict() for d in sorted(unfam_real_dets, key=lambda x: -x.confidence)[:5]],
                 }
 
         record["status"] = "completed"
         record["controlled_metrics_label_matched"] = m_matched
         record["controlled_metrics_localization_agnostic"] = m_agnostic
+        record["controlled_unfamiliar_portable_metrics"] = {
+            "gt_count": len(unfam_gts),
+            "label_matched": m_unfam_matched,
+            "localization_agnostic": m_unfam_loc,
+            "by_category": unfam_by_cat,
+        }
         record["controlled_lowlight_distant_metrics"] = m_distant
         record["controlled_latency"] = latency_percentiles(lat_ctrl_ms)
         record["real_cctv_latency"] = latency_percentiles(real_lat_ms)

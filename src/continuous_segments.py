@@ -239,11 +239,28 @@ class SegmentProcessor:
                                     observation_report=history, connection=connection):
                 raise LeaseLost('Processing lease expired before publication')
         committed_at = datetime.now(timezone.utc).isoformat()
+        fg_status = None
+        if os.environ.get('JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING') == '1':
+            try:
+                from src.fine_grained.worker_integration import index_recording_fine_grained
+                fg_rep = index_recording_fine_grained(
+                    video_id,
+                    source_video_path=source,
+                    camera_id=recording['camera_id'],
+                    expected_source_sha256=job['source_sha256'],
+                    sample_every_seconds=float(os.environ.get('JARVISTRACE_FG_SAMPLE_SECONDS', '2.0')),
+                )
+                fg_status = f"ready:{fg_rep.get('observations_indexed', 0)}obs"
+                emit('fine_grained_segment_indexed', video_id=video_id, observations=fg_rep.get('observations_indexed', 0))
+            except Exception as exc:
+                fg_status = f"degraded:{type(exc).__name__}"
+                emit('fine_grained_segment_error', video_id=video_id, error_type=type(exc).__name__)
         gpu = {}
         if self.device != 'cpu':
             gpu = dict(cuda_allocated_bytes=torch.cuda.memory_allocated(int(self.device)),
                        cuda_reserved_bytes=torch.cuda.memory_reserved(int(self.device)))
         return dict(status='ready',committed_at=committed_at,
+                    **({'fine_grained_status': fg_status} if fg_status is not None else {}),
                     transaction_seconds=perf_counter()-transaction_started,detector_reused=reused_detector,
                     decode_seconds=tracked['decode_seconds'], worker_decode_paths_attempted=2+int(crop_setting),
                     fallback_verification_pass=fallback_pass, peak_pending_frames=frames.peak_pending_frames,

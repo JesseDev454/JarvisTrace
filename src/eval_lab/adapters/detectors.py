@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 from typing import Any, Sequence
 
 import numpy as np
@@ -11,6 +12,29 @@ import torch
 from src.eval_lab.interfaces import Detection
 from src.eval_lab.metrics import bbox_iou
 from src.fine_grained.gpu_manager import release_gpu_memory
+
+
+def _resolve_local_hf_snapshot(repo_id: str, revision: str | None) -> str | None:
+    """Resolve an already-cached local HuggingFace snapshot directory without touching network.
+
+    Allows offline loading when another agent/session populated the snapshot blobs directly
+    even if refs/main or non-essential repo metadata files are absent.
+    """
+    if not revision:
+        return None
+    cache_root = Path(
+        os.environ.get("HF_HUB_CACHE")
+        or (Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub")
+    )
+    snap = cache_root / f"models--{repo_id.replace('/', '--')}" / "snapshots" / revision
+    if not snap.is_dir():
+        return None
+    has_config = (snap / "config.json").is_file()
+    has_weights = any(
+        f.is_file() and f.suffix in {".safetensors", ".bin"} and f.stat().st_size > 1_000_000
+        for f in snap.iterdir()
+    )
+    return str(snap) if (has_config and has_weights) else None
 
 DEFAULT_PORTABLE_PROMPTS: tuple[str, ...] = (
     "backpack", "handbag", "suitcase", "laptop", "cell phone", "bottle",
@@ -143,12 +167,19 @@ class GroundingDINODetectorAdapter:
         if self._model is not None:
             return
         from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
-        self._processor = AutoProcessor.from_pretrained(
-            self.repo_id, revision=self.revision, local_files_only=self.local_files_only
-        )
-        self._model = AutoModelForZeroShotObjectDetection.from_pretrained(
-            self.repo_id, revision=self.revision, local_files_only=self.local_files_only
-        ).to(self.device)
+        local_snap = _resolve_local_hf_snapshot(self.repo_id, self.revision)
+        if local_snap is not None:
+            self._processor = AutoProcessor.from_pretrained(local_snap, local_files_only=True)
+            self._model = AutoModelForZeroShotObjectDetection.from_pretrained(
+                local_snap, local_files_only=True
+            ).to(self.device)
+        else:
+            self._processor = AutoProcessor.from_pretrained(
+                self.repo_id, revision=self.revision, local_files_only=self.local_files_only
+            )
+            self._model = AutoModelForZeroShotObjectDetection.from_pretrained(
+                self.repo_id, revision=self.revision, local_files_only=self.local_files_only
+            ).to(self.device)
         self._model.eval()
 
     def unload(self) -> None:
@@ -215,12 +246,17 @@ class OWLv2DetectorAdapter:
         if self._model is not None:
             return
         from transformers import Owlv2ForObjectDetection, Owlv2Processor
-        self._processor = Owlv2Processor.from_pretrained(
-            self.repo_id, revision=self.revision, local_files_only=self.local_files_only
-        )
-        self._model = Owlv2ForObjectDetection.from_pretrained(
-            self.repo_id, revision=self.revision, local_files_only=self.local_files_only
-        ).to(self.device)
+        local_snap = _resolve_local_hf_snapshot(self.repo_id, self.revision)
+        if local_snap is not None:
+            self._processor = Owlv2Processor.from_pretrained(local_snap, local_files_only=True)
+            self._model = Owlv2ForObjectDetection.from_pretrained(local_snap, local_files_only=True).to(self.device)
+        else:
+            self._processor = Owlv2Processor.from_pretrained(
+                self.repo_id, revision=self.revision, local_files_only=self.local_files_only
+            )
+            self._model = Owlv2ForObjectDetection.from_pretrained(
+                self.repo_id, revision=self.revision, local_files_only=self.local_files_only
+            ).to(self.device)
         self._model.eval()
 
     def unload(self) -> None:

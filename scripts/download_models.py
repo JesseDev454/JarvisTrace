@@ -10,6 +10,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -308,6 +309,22 @@ def acquire_ultralytics(entry: dict[str, Any], skip_download: bool = False) -> d
     return rec
 
 
+def _find_verified_local_hf_snapshot(repo_id: str, revision: str) -> Path | None:
+    """Locate an already-cached local HF snapshot directory with valid >1 MB weight files."""
+    cache_root = Path(
+        os.environ.get("HF_HUB_CACHE")
+        or (Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface")) / "hub")
+    )
+    snap = cache_root / f"models--{repo_id.replace('/', '--')}" / "snapshots" / revision
+    if not snap.is_dir():
+        return None
+    has_weights = any(
+        f.is_file() and f.suffix in {".safetensors", ".bin", ".pt", ".onnx"} and f.stat().st_size > 1_000_000
+        for f in snap.rglob("*")
+    )
+    return snap if (has_weights and (snap / "config.json").is_file()) else None
+
+
 def acquire_hf(entry: dict[str, Any], skip_download: bool = False) -> dict[str, Any]:
     from huggingface_hub import snapshot_download
     from huggingface_hub.errors import GatedRepoError, HfHubHTTPError
@@ -316,7 +333,7 @@ def acquire_hf(entry: dict[str, Any], skip_download: bool = False) -> dict[str, 
     rec["source"] = f"https://huggingface.co/{entry['repo_id']}"
     if entry.get("gated"):
         try:
-            snap = Path(
+            snap = _find_verified_local_hf_snapshot(entry["repo_id"], entry["revision"]) or Path(
                 snapshot_download(
                     repo_id=entry["repo_id"],
                     revision=entry["revision"],
@@ -342,15 +359,19 @@ def acquire_hf(entry: dict[str, Any], skip_download: bool = False) -> dict[str, 
             "*.msgpack", "*.h5", "*.ot", "flax_model*", "tf_model*", "rust_model*",
             "pytorch_model.bin", "sam2.1_hiera_tiny.pt",
         ]
-        snap = Path(
-            snapshot_download(
-                repo_id=entry["repo_id"],
-                revision=entry["revision"],
-                local_files_only=skip_download,
-                ignore_patterns=ignore_patterns,
-                allow_patterns=allow_patterns,
+        local_snap = _find_verified_local_hf_snapshot(entry["repo_id"], entry["revision"])
+        if local_snap is not None:
+            snap = local_snap
+        else:
+            snap = Path(
+                snapshot_download(
+                    repo_id=entry["repo_id"],
+                    revision=entry["revision"],
+                    local_files_only=skip_download,
+                    ignore_patterns=ignore_patterns,
+                    allow_patterns=allow_patterns,
+                )
             )
-        )
         size_bytes = sum(f.stat().st_size for f in snap.rglob("*") if f.is_file())
         has_weights = any(
             f.is_file() and f.suffix in {".safetensors", ".bin", ".pt", ".onnx"} and f.stat().st_size > 1_000_000

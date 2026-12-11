@@ -1,0 +1,24 @@
+[Unit]
+Description=JARVIS Trace Single-GPU Vision Indexing Worker
+After=network-online.target postgresql.service jarvistrace-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jarvistrace
+Group=jarvistrace
+WorkingDirectory=/opt/jarvistrace
+EnvironmentFile=/etc/jarvistrace/jarvistrace.env
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+Environment=JARVISTRACE_VRAM_BUDGET_MB=5800
+ExecStart=/opt/jarvistrace/.venv/bin/python -m src.stage12_worker --poll-seconds 2
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/jarvistrace /var/log/jarvistrace
+
+[Install]
+WantedBy=multi-user.target

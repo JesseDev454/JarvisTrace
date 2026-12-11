@@ -1,0 +1,17 @@
+:80 {
+    encode zstd gzip
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    reverse_proxy backend:8770 {
+        flush_interval -1
+        transport http {
+            read_timeout 120s
+        }
+    }
+}

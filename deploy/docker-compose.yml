@@ -1,0 +1,164 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-jarvistrace}
+      POSTGRES_USER: ${DB_USER:-jarvistrace}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-jarvistrace} -d ${DB_NAME:-jarvistrace}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks:
+      - internal
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - internal
+
+  mediamtx:
+    image: bluenviron/mediamtx:1.21.3
+    restart: unless-stopped
+    volumes:
+      - ../config/mediamtx/mediamtx.yml:/mediamtx.yml:ro
+      - recordings_data:/recordings
+    environment:
+      MTX_LOGLEVEL: info
+      JARVISTRACE_MEDIAMTX_TOKEN: ${JARVISTRACE_MEDIAMTX_TOKEN:?Set JARVISTRACE_MEDIAMTX_TOKEN in .env}
+    networks:
+      - internal
+      - cctv_lan
+
+  backend:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-jarvistrace}
+      DB_USER: ${DB_USER:-jarvistrace}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      REDIS_URL: redis://redis:6379/0
+      JARVISTRACE_MEDIAMTX_TOKEN: ${JARVISTRACE_MEDIAMTX_TOKEN:?Set JARVISTRACE_MEDIAMTX_TOKEN in .env}
+      JARVISTRACE_STORAGE_ROOT: /data/managed
+      JARVISTRACE_FG_DB: /data/fine_grained/observations.sqlite3
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    volumes:
+      - recordings_data:/recordings
+      - managed_data:/data/managed
+      - fg_index_data:/data/fine_grained
+      - model_cache:/root/.cache/huggingface:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/api/session', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+  vision-worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.vision-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-jarvistrace}
+      DB_USER: ${DB_USER:-jarvistrace}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      REDIS_URL: redis://redis:6379/0
+      JARVISTRACE_VRAM_BUDGET_MB: ${JARVISTRACE_VRAM_BUDGET_MB:-5800}
+      JARVISTRACE_STORAGE_ROOT: /data/managed
+      JARVISTRACE_FG_DB: /data/fine_grained/observations.sqlite3
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
+    volumes:
+      - managed_data:/data/managed
+      - fg_index_data:/data/fine_grained
+      - model_cache:/root/.cache/huggingface
+      - ../models:/app/models:ro
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    networks:
+      - internal
+
+  ocr-worker:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.ocr-worker
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      OMP_NUM_THREADS: "4"
+    volumes:
+      - fg_index_data:/data/fine_grained
+    networks:
+      - internal
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${JARVISTRACE_BIND_HOST:-127.0.0.1}:${JARVISTRACE_HTTP_PORT:-8770}:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - internal
+
+volumes:
+  pg_data:
+  redis_data:
+  recordings_data:
+  managed_data:
+  fg_index_data:
+  model_cache:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    driver: bridge
+  cctv_lan:
+    driver: bridge

@@ -1,0 +1,23 @@
+[Unit]
+Description=JARVIS Trace FastAPI & Search Service
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=jarvistrace
+Group=jarvistrace
+WorkingDirectory=/opt/jarvistrace
+EnvironmentFile=/etc/jarvistrace/jarvistrace.env
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+ExecStart=/opt/jarvistrace/.venv/bin/python -m src.stage12 --port 8770
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/jarvistrace /var/log/jarvistrace
+
+[Install]
+WantedBy=multi-user.target

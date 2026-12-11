@@ -1,0 +1,13 @@
+# Single-GPU Vision Worker Container (CUDA 12.x/13.x compatible NVIDIA runtime)
+FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.12 python3-pip ffmpeg libgl1 libglib2.0-0 git && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY requirements.txt ./
+RUN python3 -m pip install --no-cache-dir \
+    torch torchvision ultralytics open_clip_torch transformers accelerate \
+    sahi rapidfuzz qwen-vl-utils kornia psycopg[binary] pgvector redis rq psutil nvidia-ml-py
+COPY src/ ./src/
+COPY config/ ./config/
+CMD ["python3", "-m", "src.stage12_worker", "--poll-seconds", "2"]

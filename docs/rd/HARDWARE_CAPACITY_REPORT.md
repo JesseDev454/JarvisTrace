@@ -1,5 +1,7 @@
 # JARVIS Trace — Measured Capacity Planning & Commercial Hardware Sizing Report (Section 17)
 
+> **12 December 2026 · current status** 8,188 MiB board shared with other workloads. Full reranking reported zero free CUDA memory during a stalled mixed run. Workload attribution and sustained capacity remain open. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 Machine-readable benchmark evidence: [`outputs/rd_benchmarks/r13_capacity_planning.json`](file:///C:/Users/hp/Documents/ChatGPT/jarvistrace-rd/outputs/rd_benchmarks/r13_capacity_planning.json) and [`outputs/rd_benchmarks/r8_r9_hybrid_e2e.json`](file:///C:/Users/hp/Documents/ChatGPT/jarvistrace-rd/outputs/rd_benchmarks/r8_r9_hybrid_e2e.json).
 
 > [!IMPORTANT]

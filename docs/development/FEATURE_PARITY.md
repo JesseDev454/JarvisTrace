@@ -65,3 +65,7 @@ Production now provides camera configuration, scoped recording filters and playb
 ## Phase 7.1
 
 The existing player verifies optical observation and representative image timestamps against decoded source presentation time. Recorded and indexed gaps have distinct interval calculations. The advanced timeline, protected timeline previews and automatic cross-recording navigation remain future work.
+
+## Gate B · isolated R&D · 12 December 2026
+
+Native simulated RTSP to fine-grained search and playback verified in isolation. Physical CCTV and complete container stack pending. [Handover](../rd/GATE_B_HANDOVER.md).

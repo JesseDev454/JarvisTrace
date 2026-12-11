@@ -1,6 +1,6 @@
 {
   "schema_version": "jarvistrace-model-registry-v1",
-  "updated_at_utc": "2026-12-11T22:48:48.531401+00:00",
+  "updated_at_utc": "2026-12-11T23:26:28.839475+00:00",
   "python_executable": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\.venv-vision\\Scripts\\python.exe",
   "models": [
     {
@@ -64,8 +64,20 @@
       "purpose": "Real-time promptable open-vocabulary detection + instance segmentation (YOLOE-11 Small)",
       "source": "https://github.com/ultralytics/assets/releases (ultralytics yoloe-11s-seg.pt)",
       "download_location": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\models\\yoloe-11s-seg.pt",
-      "status": "not_downloaded",
-      "offline_ready": false
+      "status": "integrity_verified",
+      "offline_ready": false,
+      "checkpoint_hashes": {
+        "yoloe-11s-seg.pt": "8e439445c87338b79d9ce21dec109f4621e26df67e94d26ea1a98c1e64dce3e3"
+      },
+      "size_bytes": 27803986,
+      "gate_b": {
+        "release": "v8.4.0",
+        "integrity": "GitHub release asset digest matched",
+        "offline_inference": "checkpoint default vocabulary only",
+        "benchmark": "fixed_vocab.json",
+        "prompted": "pending text encoder weights",
+        "deployment": false
+      }
     },
     {
       "model_id": "yoloe-26s-seg",
@@ -77,8 +89,20 @@
       "purpose": "Next-generation promptable open-vocabulary detection + segmentation (YOLOE-26 Small)",
       "source": "https://github.com/ultralytics/assets/releases (ultralytics yoloe-26s-seg.pt)",
       "download_location": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\models\\yoloe-26s-seg.pt",
-      "status": "not_downloaded",
-      "offline_ready": false
+      "status": "integrity_verified",
+      "offline_ready": false,
+      "checkpoint_hashes": {
+        "yoloe-26s-seg.pt": "48f24206bc8680d60cbbfa296b0140da849669b9515058b72f5a945142df0654"
+      },
+      "size_bytes": 31072171,
+      "gate_b": {
+        "release": "v8.4.0",
+        "integrity": "GitHub release asset digest matched",
+        "offline_inference": "checkpoint default vocabulary only",
+        "benchmark": "fixed_vocab.json",
+        "prompted": "pending text encoder weights",
+        "deployment": false
+      }
     },
     {
       "model_id": "yolov8s-worldv2",
@@ -90,12 +114,20 @@
       "purpose": "Open-vocabulary real-time YOLO-World small detector candidate",
       "source": "https://github.com/ultralytics/assets/releases (ultralytics yolov8s-worldv2.pt)",
       "download_location": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\models\\yolov8s-worldv2.pt",
-      "status": "installed",
+      "status": "integrity_verified",
       "size_bytes": 25923032,
       "checkpoint_hashes": {
         "yolov8s-worldv2.pt": "9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792"
       },
-      "offline_ready": true
+      "offline_ready": false,
+      "gate_b": {
+        "release": "v8.4.0",
+        "integrity": "GitHub release asset digest matched",
+        "offline_inference": "checkpoint default vocabulary only",
+        "benchmark": "fixed_vocab.json",
+        "prompted": "pending text encoder weights",
+        "deployment": false
+      }
     },
     {
       "model_id": "sam2.1-t-ultralytics",
@@ -107,8 +139,12 @@
       "purpose": "SAM 2.1 Tiny checkpoint for rapid box-prompted mask extraction",
       "source": "https://github.com/ultralytics/assets/releases (ultralytics sam2.1_t.pt)",
       "download_location": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\models\\sam2.1_t.pt",
-      "status": "not_downloaded",
-      "offline_ready": false
+      "status": "download_incomplete",
+      "offline_ready": false,
+      "gate_b": {
+        "error": "ReadTimeout",
+        "deployment": false
+      }
     },
     {
       "model_id": "grounding-dino-tiny",
@@ -123,13 +159,24 @@
       "source": "https://huggingface.co/IDEA-Research/grounding-dino-tiny",
       "status": "installed",
       "download_location": "C:\\Users\\hp\\.cache\\huggingface\\hub\\models--IDEA-Research--grounding-dino-tiny\\snapshots\\a2bb814dd30d776dcf7e30523b00659f4f141c71",
-      "size_bytes": 1379667435,
+      "size_bytes": 690305545,
       "checkpoint_hashes": {
+        "added_tokens.json": "909e96cb32d92ce728a01bc99850cbba26196d74115c17ebeb019275412588f2",
         "config.json": "eec82c5ab66e16df12a9a212e68ac011779927c2536cf9078658e35d85f0c67a",
         "model.safetensors": "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3",
-        "preprocessor_config.json": "8454179ba95e2ad22947835aad7b45862a601fc0055ab88bf1ee70892d3aea60"
+        "preprocessor_config.json": "8454179ba95e2ad22947835aad7b45862a601fc0055ab88bf1ee70892d3aea60",
+        "special_tokens_map.json": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+        "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+        "tokenizer_config.json": "d40ab645b68211910b9170d22433d43186a6ec8ee6fd10ba170524b25bf4fb56",
+        "vocab.txt": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
       },
-      "offline_ready": true
+      "offline_ready": true,
+      "gate_b": {
+        "integrity": "Hugging Face pinned metadata matched",
+        "offline_inference": true,
+        "benchmark": "detectors.json",
+        "deployment": "no promotion"
+      }
     },
     {
       "model_id": "owlv2-base-patch16-ensemble",
@@ -142,9 +189,12 @@
       "trust_remote_code": false,
       "purpose": "Open-vocabulary detection for uncommon portable objects & small-object tiles",
       "source": "https://huggingface.co/google/owlv2-base-patch16-ensemble",
-      "status": "failed",
+      "status": "download_incomplete",
       "offline_ready": false,
-      "known_failures": "LocalEntryNotFoundError: Cannot find an appropriate cached snapshot folder for the specified revision on the local disk and outgoing traffic has been disabled. To enable repo look-ups and downloads online, pass 'local_files_only=False' as input."
+      "gate_b": {
+        "error": "ReadTimeout",
+        "deployment": false
+      }
     },
     {
       "model_id": "omdet-turbo-swin-tiny",
@@ -157,9 +207,12 @@
       "trust_remote_code": false,
       "purpose": "Real-time open-vocabulary detector candidate",
       "source": "https://huggingface.co/omlab/omdet-turbo-swin-tiny-hf",
-      "status": "failed",
+      "status": "download_incomplete",
       "offline_ready": false,
-      "known_failures": "LocalEntryNotFoundError: Cannot find an appropriate cached snapshot folder for the specified revision on the local disk and outgoing traffic has been disabled. To enable repo look-ups and downloads online, pass 'local_files_only=False' as input."
+      "gate_b": {
+        "error": "ReadTimeout",
+        "deployment": false
+      }
     },
     {
       "model_id": "openclip-vit-b-32-laion2b",
@@ -208,9 +261,12 @@
       "trust_remote_code": false,
       "purpose": "Sigmoid-calibrated fine-grained semantic embedding at 384px",
       "source": "https://huggingface.co/google/siglip2-base-patch16-384",
-      "status": "failed",
+      "status": "download_incomplete",
       "offline_ready": false,
-      "known_failures": "LocalEntryNotFoundError: Cannot find an appropriate cached snapshot folder for the specified revision on the local disk and outgoing traffic has been disabled. To enable repo look-ups and downloads online, pass 'local_files_only=False' as input."
+      "gate_b": {
+        "error": "ReadTimeout",
+        "deployment": false
+      }
     },
     {
       "model_id": "siglip2-base-patch16-512",
@@ -223,9 +279,12 @@
       "trust_remote_code": false,
       "purpose": "High-resolution 512px sigmoid-calibrated fine-grained semantic embedding",
       "source": "https://huggingface.co/google/siglip2-base-patch16-512",
-      "status": "failed",
+      "status": "download_incomplete",
       "offline_ready": false,
-      "known_failures": "LocalEntryNotFoundError: Cannot find an appropriate cached snapshot folder for the specified revision on the local disk and outgoing traffic has been disabled. To enable repo look-ups and downloads online, pass 'local_files_only=False' as input."
+      "gate_b": {
+        "error": "ReadTimeout",
+        "deployment": false
+      }
     },
     {
       "model_id": "qwen3-vl-embedding-2b",
@@ -238,9 +297,12 @@
       "trust_remote_code": false,
       "purpose": "Multimodal instruction-aware VLM embedding model (2B)",
       "source": "https://huggingface.co/Qwen/Qwen3-VL-Embedding-2B",
-      "status": "failed",
+      "status": "download_incomplete",
       "offline_ready": false,
-      "known_failures": "LocalEntryNotFoundError: Cannot find an appropriate cached snapshot folder for the specified revision on the local disk and outgoing traffic has been disabled. To enable repo look-ups and downloads online, pass 'local_files_only=False' as input."
+      "gate_b": {
+        "error": "ReadTimeout",
+        "deployment": false
+      }
     },
     {
       "model_id": "qwen3-vl-reranker-2b",
@@ -253,9 +315,12 @@
       "trust_remote_code": false,
       "purpose": "Query-conditioned cross-modal reranker with calibrated yes/no relevance logits",
       "source": "https://huggingface.co/Qwen/Qwen3-VL-Reranker-2B",
-      "status": "failed",
+      "status": "download_incomplete",
       "offline_ready": false,
-      "known_failures": "LocalEntryNotFoundError: Cannot find an appropriate cached snapshot folder for the specified revision on the local disk and outgoing traffic has been disabled. To enable repo look-ups and downloads online, pass 'local_files_only=False' as input."
+      "gate_b": {
+        "error": "ReadTimeout",
+        "deployment": false
+      }
     },
     {
       "model_id": "qwen3-vl-2b-instruct",
@@ -289,9 +354,12 @@
       "trust_remote_code": false,
       "purpose": "Lightweight region captioning, dense OD & attribute grounding candidate",
       "source": "https://huggingface.co/microsoft/Florence-2-base",
-      "status": "failed",
+      "status": "download_incomplete",
       "offline_ready": false,
-      "known_failures": "LocalEntryNotFoundError: Cannot find an appropriate cached snapshot folder for the specified revision on the local disk and outgoing traffic has been disabled. To enable repo look-ups and downloads online, pass 'local_files_only=False' as input."
+      "gate_b": {
+        "error": "ReadTimeout",
+        "deployment": false
+      }
     },
     {
       "model_id": "dinov2-small",
@@ -306,13 +374,19 @@
       "source": "https://huggingface.co/facebook/dinov2-small",
       "status": "installed",
       "download_location": "C:\\Users\\hp\\.cache\\huggingface\\hub\\models--facebook--dinov2-small\\snapshots\\ed25f3a31f01632728cabb09d1542f84ab7b0056",
-      "size_bytes": 88255495,
+      "size_bytes": 88250943,
       "checkpoint_hashes": {
         "config.json": "1809f83e3bdb1609a501a610ad4a742f4fd8ae44d72ca4aa0df52d1f2ac8628d",
         "model.safetensors": "ae1e99fcefd534ed978cdeb8326f08030c96e28b7a81ffcbc98a857c84d14be1",
         "preprocessor_config.json": "14e780d86fa1861f8751f868d7f45425b5feb55c38ca26f152ca5097ab30f828"
       },
-      "offline_ready": true
+      "offline_ready": true,
+      "gate_b": {
+        "integrity": "Hugging Face pinned metadata matched",
+        "offline_inference": true,
+        "benchmark": "reference.json",
+        "deployment": "no promotion"
+      }
     },
     {
       "model_id": "dinov3-vits16",
@@ -341,9 +415,12 @@
       "trust_remote_code": false,
       "purpose": "Promptable object mask segmentation for spatial overlap & background-free crop extraction",
       "source": "https://huggingface.co/facebook/sam2.1-hiera-tiny",
-      "status": "failed",
+      "status": "download_incomplete",
       "offline_ready": false,
-      "known_failures": "LocalEntryNotFoundError: Cannot find an appropriate cached snapshot folder for the specified revision on the local disk and outgoing traffic has been disabled. To enable repo look-ups and downloads online, pass 'local_files_only=False' as input."
+      "gate_b": {
+        "error": "ReadTimeout",
+        "deployment": false
+      }
     },
     {
       "model_id": "sam3",

@@ -1,5 +1,7 @@
 # JARVIS Trace — On-Premises Ubuntu Linux GPU Server Guide (Deployment C)
 
+> **12 December 2026 · current status** No native Linux runtime acceptance. Do not reuse the Windows PowerShell hook or consider Compose validation complete. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 Designed for deployment alongside an organization's existing IP cameras or NVR/DVR infrastructure on a dedicated on-premises Ubuntu 22.04/24.04 LTS server with an NVIDIA GPU (no cloud upload of CCTV footage).
 
 ## 1. Network Architecture & Isolation

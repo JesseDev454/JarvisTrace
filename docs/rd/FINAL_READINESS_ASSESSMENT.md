@@ -1,5 +1,7 @@
 # JARVIS Trace — Final Readiness Assessment (Milestone R14 & Section 24)
 
+> **12 December 2026 · current status** Level 4 retained. The native automatic smoke passed. Gate B remains incomplete. No Level 5, 6, 7 or external deployment approval. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 ## 1. Honest Readiness Classification (Aligned With Independent QA Audit)
 
 ### **Demonstrated Classification: LEVEL 4 ACHIEVED (Controlled Integrated Candidate, Post-Audit Gate A Remediated) / LEVEL 5 PARTIAL (Research Harness Validated on Existing Authorized CCTV; Full Level 5 Held Pending Live Worker Wiring, Temporal Action Gating, and Physical Fine-Grained Recording)**

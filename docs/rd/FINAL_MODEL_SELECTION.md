@@ -1,5 +1,7 @@
 # JARVIS Trace — Final Production Model Stack Selection (Milestones R3–R10)
 
+> **12 December 2026 · current status** Keep YOLO11s-960 and OpenCLIP as the existing R&D baseline. No general deployment selection for tiled DINO, YOLOE, DINOv2, LightGlue or alternate language models. The full reranker remains unverified under contention. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 Every production component below was selected strictly on measured accuracy, negative-query false acceptance rate (NegFAR), latency, RTX 4060 8 GB VRAM footprint, offline reliability, and license compatibility.
 
 ## 1. Selected Candidate Production Stack (Verified Offline on RTX 4060 8 GB)

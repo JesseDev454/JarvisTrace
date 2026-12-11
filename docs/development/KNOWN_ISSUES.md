@@ -66,3 +66,7 @@ Administration has no web API for camera removal, account editing or deleting, r
 ## Phase 7.1
 
 VFR upload and MediaMTX import remain unsupported. Legacy evidence is rejected when stored times disagree with actual source PTS. Complex edit lists and physical browser devices remain unverified. Large history payloads, verified source copies and on-demand decode costs are Phase 8 work.
+
+## Gate B · isolated R&D · 12 December 2026
+
+M-02 has bounded native evidence. Full Linux Compose, prompted detector dependencies, full mixed-load reranking, retention, cross-process GPU admission and B1 physical sessions remain open. No unconditional Level 5. [Handover](../rd/GATE_B_HANDOVER.md).

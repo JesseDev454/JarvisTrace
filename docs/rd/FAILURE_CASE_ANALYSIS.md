@@ -1,5 +1,7 @@
 # JARVIS Trace — Failure Case Analysis & Corrective Engineering Log (Milestones R3–R9)
 
+> **12 December 2026 · current status** A broad category match, secondary colour leakage, a 407.89 px association jump and unverified candidates beyond rank five explain the reconstructed carrying error. See the paired source-frame analysis and no-VLM regression below. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 Every genuine failure mode observed during benchmarking is documented candidly below alongside root cause, visual/quantitative evidence, implemented mitigations, and remaining fundamental boundaries.
 
 ## 1. Real Authorized CCTV Failure Modes

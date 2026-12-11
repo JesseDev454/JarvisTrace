@@ -1,5 +1,7 @@
 # JARVIS Trace — Independent Verification & Adversarial QA Audit Report (Section 19)
 
+> **12 December 2026 · current status** A separate read-only reviewer audited 384b82d. Follow-up tests verified fail-closed scopes, disabled worker write route, secret rejection, camera revocation, lease fencing and transactional rollback. No external signoff. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 - **Audit Date (UTC):** 2026-12-11
 - **Auditor Role:** Independent Adversarial QA & Verification Engineer (Read-Only Direct Disk Inspection — Zero Files Modified)
 - **Candidate Target:** `C:\Users\hp\Documents\ChatGPT\jarvistrace-rd` (branch `rd/jarvistrace-fine-grained-retrieval`)

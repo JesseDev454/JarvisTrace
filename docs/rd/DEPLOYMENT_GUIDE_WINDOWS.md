@@ -1,5 +1,7 @@
 # JARVIS Trace — Native Windows Deployment Guide (Deployment A)
 
+> **12 December 2026 · current status** Use an isolated migrated database, managed storage and a unique private service token. Pass -StartVisionWorker -EnableFineGrained explicitly and provide the MediaMTX binary and hook token. Run the standard Stage 12 consumer separately for legacy indexing. The live harness exercised native processes directly, not unattended service installation. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 Target hardware: HP Victus 16 (Intel Core i7-13620H, NVIDIA RTX 4060 Laptop GPU 8 GB VRAM, 40 GB DDR5 RAM, NVMe SSD, Windows 10/11). Retained as the primary reliable fallback for academic demonstrations and single-workstation pilots.
 
 ## 1. Prerequisites

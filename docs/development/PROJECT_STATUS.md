@@ -59,3 +59,7 @@ Administration and settings integration passed bounded production verification f
 ## Phase 7.1
 
 The user approved Stage 6.5.5 and Phase 6 is closed at 80ebb87. Stage 7.1 verified recorded versus indexed coverage, seek correlation and source-bound optical evidence. The user approved Stage 7.1 at b9c7968. See the [report](PHASE_REPORTS/PHASE_07_1.md).
+
+## Gate B · isolated R&D · 12 December 2026
+
+Level 4 retained. The native automatic smoke passed. Gate B remains incomplete. No Level 5, 6, 7 or external deployment approval. [Handover](../rd/GATE_B_HANDOVER.md).

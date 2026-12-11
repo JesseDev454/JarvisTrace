@@ -1,5 +1,7 @@
 # JARVIS Trace — Remaining Blockers & External Gates (Section 2 & Section 22)
 
+> **12 December 2026 · current status** M-02 has bounded native evidence. Full Linux Compose, prompted detector dependencies, full mixed-load reranking, retention, cross-process GPU admission and B1 physical sessions remain open. No unconditional Level 5. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 This register explicitly separates **genuine external blockers** (requiring broadband access, human license approval, physical recording, infrastructure startup, or organizational sign-off) from completed autonomous engineering work. No blocker has been concealed or worked around destructively.
 
 | ID | Category | Blocker Description | Impact on Readiness | Resolution Owner & Exact Unblock Procedure |

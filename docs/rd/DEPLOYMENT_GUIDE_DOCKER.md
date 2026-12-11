@@ -1,5 +1,7 @@
 # JARVIS Trace — Docker Compose Deployment Guide (Deployment B)
 
+> **12 December 2026 · current status** Hold full deployment. On fresh PostgreSQL only, bootstrap.sql creates pgvector and the prerequisite tables. Then migrate through 0012. Only Compose PostgreSQL and a separate GPU passthrough probe ran. The native hook needs a Linux transport and local-only gateway validation. Do not expose the API or worker directly. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 Location of Compose bundle: [`deploy/docker-compose.yml`](file:///C:/Users/hp/Documents/ChatGPT/jarvistrace-rd/deploy/docker-compose.yml).
 
 ## 1. Service Topology & GPU Contention Prevention

@@ -87,3 +87,7 @@ Administrative screens share the approved shell and reuse existing scoped endpoi
 ## Phase 7.1
 
 Use offset-bearing capture intervals for a camera clock, recording-relative browser bounds for playback, and verified source PTS for optical evidence. Reconcile stored frame ordinals against the decoded stream before exposing tagged observations. The UI merges overlap for coverage and does not merge recording identities.
+
+## Gate B · isolated R&D · 12 December 2026
+
+Registration queues work in PostgreSQL. Vision claims and publishes behind a lease. Keep the original 0011 and apply additive 0012. Internal RPC permits scoped reads only. [Handover](../rd/GATE_B_HANDOVER.md).

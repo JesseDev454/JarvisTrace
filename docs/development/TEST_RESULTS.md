@@ -139,3 +139,7 @@ Stage 6.5.5 passed the build, 48 Chromium/Firefox checks with two expected skips
 ## Phase 7.1
 
 Stage 7.1 passed the production build, 50 Chromium and Firefox tests with two expected skips, and 280 PostgreSQL and MediaMTX-enabled tests with 93 subtests and three legacy skips. Baseline setup and FFprobe failures were retained in the review logs. Independently decoded source frames verified the real browser seek, crop and manual boundary cases.
+
+## Gate B · isolated R&D · 12 December 2026
+
+287 passed, 93 subtests passed, 3 missing-fixture skips. Playwright 64 passed, 2 skips. 9/9 fault cases. Native simulated RTSP passed with a 16.3 s recovery search delay. [Handover](../rd/GATE_B_HANDOVER.md).

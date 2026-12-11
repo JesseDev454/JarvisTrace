@@ -1,5 +1,7 @@
 # JARVIS Trace — GPU Resource Management & Optimization Report (Milestones R10 & Section 12)
 
+> **12 December 2026 · current status** Reserve is 768 MiB by default with board and CUDA checks where available. Priority is nonpreemptive between jobs. The search overlapping worker recovery took 16.30 seconds. No evidence that changing reserve alone solves latency. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 Machine-readable telemetry source: [`outputs/rd_benchmarks/r10_optimization.json`](file:///C:/Users/hp/Documents/ChatGPT/jarvistrace-rd/outputs/rd_benchmarks/r10_optimization.json) and [`outputs/rd_benchmarks/r13_fault_injection.json`](file:///C:/Users/hp/Documents/ChatGPT/jarvistrace-rd/outputs/rd_benchmarks/r13_fault_injection.json).
 Implementation: [`src/fine_grained/gpu_manager.py`](file:///C:/Users/hp/Documents/ChatGPT/jarvistrace-rd/src/fine_grained/gpu_manager.py).
 

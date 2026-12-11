@@ -1,5 +1,7 @@
 # JARVIS Trace — Model Installation Manifest (Milestone R1)
 
+> **12 December 2026 · current status** DINO Tiny and DINOv2 passed pinned integrity and offline inference. Both YOLOE models and YOLO-World passed asset hash checks and default-vocabulary inference. Text conditioning remains blocked. Eight HF transfers timed out. Preserve .gateb.part files. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 Machine-readable registry with exact SHA-256 checkpoint digests: [`docs/rd/MODEL_REGISTRY.json`](file:///C:/Users/hp/Documents/ChatGPT/jarvistrace-rd/docs/rd/MODEL_REGISTRY.json).
 Reproducible acquisition command: `python scripts/download_models.py` (supports `--only <model_id...>` and `--skip-download`).
 

@@ -1,5 +1,7 @@
 # JARVIS Trace — Consolidated Model & Pipeline Benchmark Results (Milestones R3–R13)
 
+> **12 December 2026 · current status** On ten unfamiliar synthetic targets Grounding DINO matched 6 with 70 unmatched predictions. Tiling matched 8 with 249 unmatched. LightGlue+ALIKED reached 7/7 top one with three erroneous geometric verifications. These are controlled diagnostics only. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
+
 All numbers in this report come verbatim from reproducible machine-readable JSON outputs under [`outputs/rd_benchmarks/`](file:///C:/Users/hp/Documents/ChatGPT/jarvistrace-rd/outputs/rd_benchmarks/).
 **Hardware:** HP Victus 16, Intel Core i7-13620H, NVIDIA GeForce RTX 4060 Laptop GPU (8,188 MiB VRAM), 39.7 GB DDR5 RAM, Windows, CUDA 13.0 (`torch 2.14.0+cu130`), offline mode (`HF_HUB_OFFLINE=1`).
 

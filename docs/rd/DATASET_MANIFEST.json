@@ -1,0 +1,154 @@
+{
+  "schema_version": "jarvistrace-dataset-manifest-v1",
+  "generated_at_utc": "2026-12-11T20:16:14.516500+00:00",
+  "datasets": [
+    {
+      "dataset_id": "mevid_g507_round2",
+      "dataset_type": "real_authorized_cctv",
+      "split": "development_calibration",
+      "manifest_path": "C:\\Users\\hp\\Documents\\group8-visual-asset-retrieval\\datasets\\mevid\\G507\\evaluation\\validation_round2\\annotations.confirmed.json",
+      "clip_count": 6,
+      "verified_queries": 5,
+      "supports": [
+        "category_bags",
+        "color_dark",
+        "bench_spatial",
+        "negative_rejection"
+      ],
+      "does_not_support": [
+        "stickers",
+        "book_titles",
+        "ocr",
+        "small_electronics",
+        "reference_image_matching"
+      ]
+    },
+    {
+      "dataset_id": "mevid_g507_abc_disjoint",
+      "dataset_type": "real_authorized_cctv",
+      "split": "held_out_real_cctv",
+      "manifest_path": "C:\\Users\\hp\\Documents\\group8-visual-asset-retrieval\\outputs\\stage13\\provisional_abc_01\\annotations.verified.json",
+      "clip_count": 3,
+      "verified_queries": 4,
+      "supports": [
+        "category_shoulder_bag",
+        "attribute_orange_shirt",
+        "negative_rejection"
+      ],
+      "does_not_support": [
+        "stickers",
+        "book_titles",
+        "ocr",
+        "small_electronics"
+      ]
+    },
+    {
+      "dataset_id": "jt_reserved_validation",
+      "dataset_type": "real_authorized_mixed_cctv_charades",
+      "split": "held_out_real_video",
+      "manifest_path": "C:\\Users\\hp\\Documents\\group8-visual-asset-retrieval\\outputs\\stage-6-5-3-2\\untouched-validation\\annotations.verified.json",
+      "clip_count": 3,
+      "verified_queries": 4,
+      "supports": [
+        "backpack",
+        "negative_wrong_color_laptop",
+        "negative_suitcase",
+        "negative_out_of_vocab_guitar",
+        "supplemental_bottle_laptop_phone_fan_clock_helmet"
+      ],
+      "does_not_support": [
+        "stickers",
+        "book_titles",
+        "ocr"
+      ]
+    },
+    {
+      "dataset_id": "visym_cap_external",
+      "dataset_type": "real_authorized_staged_high_angle",
+      "license": "CC-BY-4.0",
+      "split": "supplemental_real_video",
+      "clip_count": 3,
+      "clips": [
+        {
+          "video_id": "CAP-01",
+          "path": "C:\\Users\\hp\\Documents\\group8-visual-asset-retrieval\\datasets\\cap\\CAP-01.mp4",
+          "size_bytes": 22561742,
+          "sha256": "55057dae6e8485cbb0ee7e0954492c21ba8989c0c2c2830c7988c688c45f47df"
+        },
+        {
+          "video_id": "CAP-02",
+          "path": "C:\\Users\\hp\\Documents\\group8-visual-asset-retrieval\\datasets\\cap\\CAP-02.mp4",
+          "size_bytes": 11278770,
+          "sha256": "efc92de62a9be483a9f9226dc7c0294346afc32cf078e4f125e333cef0ec9d1b"
+        },
+        {
+          "video_id": "CAP-03",
+          "path": "C:\\Users\\hp\\Documents\\group8-visual-asset-retrieval\\datasets\\cap\\CAP-03.mp4",
+          "size_bytes": 15545523,
+          "sha256": "624a5c30e6df9535ba7c48d5d59a5f2e1861e0e576de751c4dd79cf1fb5efc5c"
+        }
+      ],
+      "supports": [
+        "laptop",
+        "phone",
+        "backpack"
+      ],
+      "does_not_support": [
+        "verified_clip_negatives",
+        "stickers",
+        "ocr"
+      ]
+    },
+    {
+      "dataset_id": "caviar_left_bag",
+      "dataset_type": "real_authorized_cctv_tracking",
+      "split": "temporal_tracking_eval",
+      "clip_count": 2,
+      "clips": [
+        {
+          "video_id": "LeftBag",
+          "path": "C:\\Users\\hp\\Documents\\group8-visual-asset-retrieval\\datasets\\caviar\\LeftBag.mpg",
+          "size_bytes": 17201025,
+          "sha256": "baad171270fbc260a9b8487a99c3069522b989d36d0aac0c1cda733793651600"
+        },
+        {
+          "video_id": "LeftBag_PickedUp",
+          "path": "C:\\Users\\hp\\Documents\\group8-visual-asset-retrieval\\datasets\\caviar\\LeftBag_PickedUp.mpg",
+          "size_bytes": 15941701,
+          "sha256": "5ae67ccf8dff20531dca1bb39a98e3eea522d0d7486d0fd18eb13c465d6eed55"
+        }
+      ],
+      "supports": [
+        "stationary_object",
+        "abandoned_bag",
+        "picked_up_bag",
+        "temporal_movement_boundaries"
+      ],
+      "does_not_support": [
+        "ocr",
+        "stickers",
+        "fine_grained_electronics"
+      ]
+    },
+    {
+      "dataset_id": "controlled_fine_grained_portable_objects_v1",
+      "dataset_type": "controlled_synthetic_engineering_fixture",
+      "split": "controlled_benchmark_separate_from_real_cctv",
+      "manifest_path": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\datasets_rd\\controlled_fine_grained\\controlled_manifest.json",
+      "clip_count": 4,
+      "reference_photo_count": 7,
+      "queries": 25,
+      "supports": [
+        "category_open_vocab",
+        "fine_grained_color_parts",
+        "stickers_red_circle_nasa",
+        "ocr_book_titles_and_SEN403",
+        "reference_image_distractor_separation",
+        "grounded_spatial_relations",
+        "temporal_movement_and_placement",
+        "low_light_blur_compression_quality_gating",
+        "negative_and_wrong_attribute_abstention"
+      ]
+    }
+  ]
+}

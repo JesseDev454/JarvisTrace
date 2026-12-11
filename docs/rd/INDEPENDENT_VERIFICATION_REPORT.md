@@ -1,0 +1,90 @@
+# JARVIS Trace — Independent Verification & Adversarial QA Audit Report (Section 19)
+
+- **Audit Date (UTC):** 2026-12-11
+- **Auditor Role:** Independent Adversarial QA & Verification Engineer (Read-Only Direct Disk Inspection — Zero Files Modified)
+- **Candidate Target:** `C:\Users\hp\Documents\ChatGPT\jarvistrace-rd` (branch `rd/jarvistrace-fine-grained-retrieval`)
+- **Frozen Baseline Target:** `C:\Users\hp\Documents\group8-visual-asset-retrieval` (`main` at `d426083`, `codex/phase-4-2-relevance-retention` at `1e3c821`)
+
+> [!NOTE]
+> Sections 1–5 below preserve the Independent QA Verification Engineer's adversarial audit report **verbatim** as recorded prior to remediation. Section 6 records the verified post-audit remediation status of every Gate A defect (`C-01`, `M-01`, `M-03`–`M-07`, `m-01`–`m-10`) and explicitly lists the remaining open Gate B & Gate C items (`M-02`, `B1–B8`).
+
+---
+
+## 1. Executive Verdict (Initial Adversarial Audit)
+
+### **Initial Audit Verdict: CONDITIONAL FAIL (HOLD MERGE / REMEDIATE 1 CRITICAL & 7 MAJOR FINDINGS BEFORE SIGN-OFF)**
+
+The R&D candidate demonstrates **genuine, non-mocked, offline model execution** with authentic baseline isolation, zero biometric/facial-recognition code, zero RTSP credential leaks, verified original-footage SHA-256 provenance across all 16 indexed benchmark clips, and a large real-CCTV retrieval improvement in the standalone benchmark harness (`R@1: 0.40 -> 1.00`, `NegFAR: 1.000 -> 0.125` on 12 authorized clips).
+
+However, direct adversarial inspection of source code, raw benchmark JSONs, SQLite databases, model checkpoints, Docker definitions, and visual audit images uncovered **1 Critical security defect**, **7 Major defects/discrepancies**, and **10 Minor discrepancies** that invalidated an unconditional **LEVEL 5** sign-off:
+
+- **Critical Security Defect (`C-01`):** `ObservationStore.load_observations()` and `load_frames()` treated an empty authorized camera list (`camera_ids=[]`) as unconstrained (`if camera_ids:`), causing investigators with **zero** assigned cameras to bypass RBAC and retrieve observations/frames from **all** cameras.
+- **Production Integration Disconnects (`M-01`, `M-02`):** `GPUResourceManager` was not wired into live search or indexing; `stage12_worker.py` does not index into `ObservationStore`; `api_router.py` runs YOLO + OpenCLIP + Qwen3-VL in-process inside the `backend` container while `deploy/docker-compose.yml` isolates the GPU and `../models` mount exclusively to `vision-worker` (and `Dockerfile.backend` lacks PyTorch/Transformers/Ultralytics); Alembic migration `0011` PostgreSQL tables are unused by runtime code.
+- **Metric & Reporting Discrepancies (`M-05`, `M-06`):** `HARDWARE_CAPACITY_REPORT.md` conflated aggregate single-camera-equivalent speed (`1.915x`) with 2-stream sustainability even though raw `r13_capacity_planning.json` marks `2 streams @ 0.5 FPS` as **`sustainable_for_requested_streams: false`** (`33.41 s` wall > `32.0 s` per-camera window = `0.958x` realtime); R4 and R9 reported warm maxima (`893 ms`, `1,763 ms`) alongside all-query medians (`835 ms`, `1,418 ms`) while omitting raw JSON all-query P95s (`5,756 ms` in R4, `14,163 ms` in R9).
+- **Broken Visual Audit Artifact (`M-07`) & Missing 4.25 GB Weight Digest (`M-04`):** `r6_distractor_instance_matching.png` showed `SIFT RANSAC inliers=0 | verified=False` with degenerate `(0,0)` corner lines on **both** the true pair and distractor pair (plus clipped headers); `MODEL_REGISTRY.json` omitted the SHA-256 digest of `Qwen3-VL-2B-Instruct/model.safetensors` (`4.255 GB`) due to a `2 GiB` cutoff in `scripts/download_models.py`.
+
+### **Independent Readiness Classification Assessment**
+- **Initially Claimed:** `LEVEL 5 (with Explicit Fine-Grained Real-Footage Scope Boundary)`
+- **Independent Audit Classification:** **LEVEL 3 PASSED / LEVEL 4 CONDITIONAL (Research Harness Only; Integrated Application Blocked by C-01, M-01, M-02; Real-CCTV Level 5 Overstated)**
+  - **Why Level 5 was overstated:** (1) Active RBAC camera-scope bypass (`C-01`); (2) fine-grained worker/GPU-manager/Docker wiring not end-to-end connected in the live app (`M-01`, `M-02`); (3) real-CCTV positive sample size is `N=5` and `G507_ABC_q09` was fixed *on* that same 5-query set without an independent post-fix held-out test split; (4) real-CCTV `NegFAR = 12.5%` (`1/8`, 95% CI `[0.0%, 37.5%]`) misses the Section 10 `<= 5%` gate; and (5) real CCTV contains `0` OCR observations, `0` sticker/marking tests, `0` reference-image tests, and `0` open-vocab detector evaluations (controlled synthetic E2E used oracle GT boxes `controlled_fixture_gt_boxes`).
+  - **Levels 6 & 7:** Correctly assessed as **NOT ACHIEVED** (honestly gated on `B1–B8`).
+
+---
+
+## 2. Check-by-Check Audit Table (Initial Audit Ground Truth)
+
+| # | Audit Scope | Initial Verdict | Exact Ground-Truth Evidence Observed on Disk |
+| :---: | --- | :---: | --- |
+| **1** | **Frozen Checkpoint & Baseline Isolation** | **PASS** | `main` = `d4260835a28626eff17cbcd678cb62cf5d1ff634` (`d426083`); `codex/phase-4-2-relevance-retention` = `1e3c8216a3c28d9cc255abd551cbbf295c4304fd` (`1e3c821`). Baseline working tree had **0** files modified on/after 2026-12-10. Candidate `C:\Users\hp\Documents\ChatGPT\jarvistrace-rd` is an isolated git worktree on `rd/jarvistrace-fine-grained-retrieval`. |
+| **2** | **Code Integrity, Anti-Mocking & Security** | **FAIL** *(1 Critical, 3 Major, 1 Minor)* | **Anti-mocking / Ethics / Credentials: PASS** — Zero mocked production search responses, zero hardcoded query/result lookups, zero facial recognition/biometrics, zero RTSP credential leaks, explicit non-probability disclaimers. **Security & Integration: FAIL** — `C-01` empty `camera_ids=[]` RBAC bypass; `M-01` `GPUResourceManager` not wired; `M-02` Docker/worker/PG gaps; `M-03` missing 403 audit log on `reference_image_search` & unauthenticated `/api/system/health`; `m-01` time filters ignored in `fine-grained` mode. |
+| **3** | **Model Files & Checkpoint SHA-256 Integrity** | **PASS WITH FINDINGS** *(1 Major, 2 Minor)* | Exact file existence, size, and SHA-256 verified for `yolo11n.pt`, `yolo11s.pt`, `yolo11m.pt`, `rapidocr-ppocrv4-onnx` (3 ONNX), `lightglue-aliked` (2 `.pth`), `openclip-vit-b-32-laion2b`. Gated `dinov3-vits16` and `sam3` NOT bypassed. `openclip-vit-l-14` accurately marked `incomplete_no_weights`. **Findings:** `M-04` `Qwen3-VL-2B-Instruct/model.safetensors` (`4.255 GB`) omitted from `checkpoint_hashes`; `m-02` stale `.yoloe-11s-seg.pt.*.part`; `m-03` `grounding-dino-tiny/model.safetensors` exact-matches official LFS SHA-256 `1a2412ef...`. |
+| **4** | **Benchmark Claims vs Raw JSON Cross-Check** | **FAIL** *(2 Major, 4 Minor)* | Core accuracy, VRAM, CER, IoU, and fault-injection (`9/9`) match raw JSONs. **Discrepancies:** `M-05` 2-stream `0.5 FPS` sustainability overstated; `M-06` warm maxima reported as P95 while omitting all-query P95s (`5,756 ms` / `14,163 ms`); `m-04` R3 controlled recall was class-agnostic; `m-05` R7 merged rows reported P50/P50 under P50/P95; `m-06` R4 `floor_0255` VRAM inherited. |
+| **5** | **SQLite Provenance & Visual Audit Inspection** | **FAIL** *(1 Major, 2 Minor)* | **SQLite: PASS** — `real_cctv_hybrid.sqlite3` (`2,563` obs, `1,010` tiles, `249` tracks, `12/12` SHA-256 video matches, `2,563/2,563` valid crops, `0` invalid boxes); `controlled_hybrid.sqlite3` (`273` obs, `240` tiles, `22` tracks, `4/4` SHA-256 matches, `273/273` valid crops, `108` OCR rows). **`M-07` FAIL:** `r6_distractor_instance_matching.png` showed `0` inliers on both panels with `(0,0)` lines & clipped titles; `m-08` `r3` banner mentioned `handbag` outside top-8; `m-09` demo MP4 showed synthetic GT boxes without explicit synthetic banner. |
+| **6** | **Deliverables Completeness (Section 21)** | **PASS** | **28 / 28** pre-audit Section 21 docs present (now **29 / 29** with this report), plus `requirements-rd-lock.txt`, `scripts/download_models.py`, `deploy/` packages, and `migrations/versions/0011_fine_grained_retrieval.py`. |
+| **7** | **Honesty of Readiness Classification** | **OVERSTATED** | Blockers `B1–B8` & Level 6/7 refusals honest, but Level 5 was premature before closing `C-01`, `M-01`, `M-02`, real `NegFAR = 12.5%`, and untouched real fine-grained test set. |
+
+---
+
+## 3. Defects & Discrepancies Register (From Initial Audit)
+
+- **`C-01` (Critical):** Empty `camera_ids=[]` RBAC bypass in `observation_store.py:263,310` & `AuditLogger` logging `["all_authorized"]` on `[]`.
+- **`M-01` (Major):** `GPUResourceManager` not wired into `HybridCCTVRetrievalEngine`.
+- **`M-02` (Major):** Live `stage12_worker.py` does not index into `ObservationStore`; Docker Compose `backend` vs `vision-worker` runtime split and unused Alembic `0011` PostgreSQL tables.
+- **`M-03` (Major):** Missing `denied_camera_scope` audit log in `/api/search/reference-image`; unauthenticated `/api/system/health` exposed internal GPU/disk/index telemetry.
+- **`M-04` (Major):** `Qwen3-VL-2B-Instruct/model.safetensors` (`4.255 GB`) omitted from `MODEL_REGISTRY.json` `checkpoint_hashes` due to `2 GiB` cutoff.
+- **`M-05` (Major):** `HARDWARE_CAPACITY_REPORT.md` misrepresented `2 streams @ 0.5 FPS` (`0.958x` per-workload realtime, `sustainable_for_requested_streams: false`).
+- **`M-06` (Major):** R4 & R9 reports presented warm maxima as P95 and omitted raw JSON all-query P95 latencies (`5,756 ms` / `14,163 ms`).
+- **`M-07` (Major):** `r6_distractor_instance_matching.png` rendered `0` SIFT inliers with degenerate `(0,0)` lines & clipped banners.
+- **`m-01`–`m-10` (Minor):** Time filters missing in `FineGrainedSearchRequest`; stale `.part` file in `models/`; `grounding-dino-tiny` exact SHA-256 note; R3 class-agnostic label; R7 P50/P95 merged-row fix; R4 VRAM footnote; capacity docstring; `r3` visual banner; demo MP4 synthetic disclosure; uncommitted worktree & `MASTER_EXECUTION_PLAN.md` script filename.
+
+---
+
+## 4. Raw JSON vs Report Cross-Check Summary
+
+Every numeric claim across `r3_detectors.json`, `r4_retrieval.json`, `r5_attributes_ocr.json`, `r6_instance_matching.json`, `r7_tracking_seg.json`, `r8_r9_hybrid_e2e.json`, `r9_real_cctv_postfix.json`, `r10_optimization.json`, `r13_fault_injection.json`, and `r13_capacity_planning.json` was checked directly against raw JSON values. Core retrieval, attribute, OCR, instance-matching, tracking, FP16/LRU optimization, and `9/9` fault-injection counts matched raw disk evidence; the three reporting discrepancies (`M-05`, `M-06`, `m-04`/`m-05`/`m-06`) were flagged and corrected in Section 6.
+
+---
+
+## 5. Mandatory Sign-Off Gates
+
+- **Gate A (Required for Clean Level 4 Integrated Candidate):** Close `C-01`, `M-01`, `M-03`, `M-04`, `M-05`, `M-06`, `M-07`, and `m-01`–`m-10` with automated regression verification.
+- **Gate B (Required for Unconditional Level 5):** Close `M-02` (live worker ingestion + Docker/PG runtime alignment), implement temporal co-motion action gating for `NegFAR <= 5%` on an untouched held-out real test split, and execute physical fine-grained CCTV recording (`B1`).
+- **Gate C (Required for Level 6 & Level 7):** Complete `B2`, `B4` (7-day live soak), `B5` (live Docker + PG migration drill), `B6` (Ultralytics AGPL-3.0 commercial license decision), `B7` (org/IP/NDPA sign-off), and `B8` (UI visual approval).
+
+---
+
+## 6. Post-Audit Gate A Remediation & Re-Verification Log
+
+Following receipt of the Independent QA Audit above, every **Gate A** defect was remediated and re-verified directly on disk prior to committing the final R&D milestone checkpoint:
+
+| Finding ID | Status | Exact Remediation Applied & Direct Verification Evidence |
+| :---: | :---: | --- |
+| **`C-01` (Critical)** | **FIXED & VERIFIED** | Updated `ObservationStore.load_observations()`, `load_frames()`, and `load_track_histories()` to return `[]`/`{}` immediately when `camera_ids == []` or `video_ids == []` (and converted `_connect()` to a closing context manager fixing Windows SQLite handle leaks). Updated `api_router.py:_resolve_scope()` to raise `403` when `allowed == []` and fixed `AuditLogger.record()` to log `camera_scope: []` verbatim. Verified by 2 new regression tests (`test_observation_store_empty_camera_scope_blocks_all_rows` and `test_zero_camera_investigator_denied_and_reference_denial_audited`). |
+| **`M-01` (Major)** | **FIXED & VERIFIED** | Wired `GPUResourceManager` (`get_gpu_manager()`) into `HybridCCTVRetrievalEngine` via `_acquire_adapter(...)` for `detector`, `embedder`, `appearance_encoder`, and `reranker` with explicit `unload_fn` callbacks. |
+| **`M-03` (Major)** | **FIXED & VERIFIED** | Added `denied_camera_scope` audit logging on `403` in `/api/search/reference-image`; restricted `/api/system/health` detailed GPU/disk/index telemetry exclusively to authenticated `administrator` sessions (unauthenticated callers receive minimal `{"status": "ok", "timestamp_utc": ...}`). Verified via automated API tests. |
+| **`M-04` (Major)** | **FIXED & VERIFIED** | Removed the `2 GiB` SHA-256 skip cutoff in `scripts/download_models.py` and regenerated `docs/rd/MODEL_REGISTRY.json`; `qwen3-vl-2b-instruct` now contains the verified SHA-256 digest for the full `4,255,140,312`-byte `model.safetensors` checkpoint. |
+| **`M-05` (Major)** | **FIXED & VERIFIED** | Updated `docs/rd/HARDWARE_CAPACITY_REPORT.md` to display per-workload realtime ratios (`1.997x` for 1 cam, `0.958x` for 2 cams, `0.490x` for 4 cams at `0.5 FPS`) and explicitly mark `2 streams @ 0.5 FPS` as **`NO (backlog grows)`** matching `r13_capacity_planning.json`. |
+| **`M-06` (Major)** | **FIXED & VERIFIED** | Updated `docs/rd/MODEL_BENCHMARK_RESULTS.md` and `FINAL_READINESS_ASSESSMENT.md` to report **both** all-query P50/P95 (`835 / 5,756 ms` in R4; `1,418 / 14,163 ms` in R9 post-fix) and true warm-only P50/P95 (`833 / 873 ms` in R4; `1,413 / 1,725 ms` in R9 post-fix). |
+| **`M-07` (Major)** | **FIXED & VERIFIED** | Regenerated `r6_distractor_instance_matching.png` on paired red textbooks (`Intro to Algorithms` vs `Operating Systems`) drawing only verified RANSAC homography inliers on a 960 px unclipped canvas — visually verified `55` green inliers (`verified=True`) vs `8` sparse red lines (`verified=False`) with zero `(0,0)` artifacts. |
+| **`m-01`–`m-10` (Minor)** | **FIXED & VERIFIED** | Added `start_seconds`/`end_seconds` filtering to `ObservationStore` & `FineGrainedSearchRequest`; deleted stale `models/.yoloe-11s-seg.pt.*.part`; replaced `Dockerfile.ocr-worker` sleep stub with `rq worker jarvistrace-ocr`; corrected `grounding-dino-tiny` cache diagnosis, R3 class-agnostic label, R7 merged-row P95s, R4 VRAM footnote, capacity docstring, `r3` visual banner, synthetic demo MP4 banner, `MASTER_EXECUTION_PLAN.md` script name, and aligned `FINAL_READINESS_ASSESSMENT.md` honestly to **LEVEL 4 Achieved / LEVEL 5 Partial**. |
+| **`M-02` (Major — Gate B)** | **OPEN (DOCUMENTED HONESTLY)** | Live `stage12_worker.py` fine-grained ingestion hook, Docker `backend -> vision-worker` Redis/RQ RPC bridge, and runtime PostgreSQL `0011` persistence remain explicitly tracked as **Gate B** prerequisites before unconditional Level 5 / Level 6 sign-off. |

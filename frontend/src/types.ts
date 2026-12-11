@@ -38,6 +38,13 @@ export interface Evidence {
   end_seconds?: number;
 }
 
+export type MatchOutcome =
+  | 'strong_match'
+  | 'possible_match'
+  | 'partial_match'
+  | 'insufficient_visual_detail'
+  | 'no_reliable_match';
+
 export interface Candidate {
   video_id: string;
   camera_id: string;
@@ -48,13 +55,46 @@ export interface Candidate {
   playback_url?: string | null;
   playback_status?: string;
   channels?: Record<string, { rank: number; rrf_contribution: number; evidence: Evidence[] }>;
+  match_outcome?: MatchOutcome;
+  evidence_hits?: string[];
+  contradictions?: string[];
+  bbox_xyxy?: number[];
+  quality_tier?: string;
+}
+
+export interface FineGrainedCandidate {
+  video_id: string;
+  camera_id: string;
+  source_sha256: string;
+  start_seconds?: number;
+  end_seconds?: number;
+  timestamp_s?: number;
+  best_timestamp_s?: number;
+  composite_score: number;
+  match_outcome: MatchOutcome;
+  accepted: boolean;
+  category?: string;
+  bbox_xyxy?: number[];
+  evidence_hits?: string[];
+  contradictions?: string[];
+  quality?: { quality_tier?: string };
+}
+
+export interface FineGrainedSearchResponse {
+  query?: string;
+  overall_outcome: MatchOutcome;
+  accepted_count: number;
+  accepted_results: FineGrainedCandidate[];
+  all_candidates: FineGrainedCandidate[];
+  latency_ms: number;
+  disclaimer: string;
 }
 
 export interface SearchResponse {
   query: string;
   mode: string;
   results: Candidate[];
-  result_status: 'matches' | 'no_strong_match' | 'no_candidates' | 'footage_unavailable';
+  result_status: 'matches' | 'no_strong_match' | 'no_candidates' | 'footage_unavailable' | 'insufficient_visual_detail' | 'no_reliable_match';
   raw_window_counts: Record<string, number>;
   accepted_window_counts: Record<string, number>;
   candidate_counts: { visual: number; text: number };

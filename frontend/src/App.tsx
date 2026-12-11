@@ -6,7 +6,7 @@ import { ApiError, captureDay, displayZone, SESSION_EXPIRED, setDisplayZone, for
 import { AccountMenu, Brand, Feedback, Icon } from './foundation';
 import { AccountPage, AdminHeading, CamerasPage, ImportPage, ProcessingPage, RecordingsPage, SettingsPage, UsersPage, type AdminScreen } from './administration';
 import './administration.css';
-import type { Camera, Candidate, EvaluationSummary, Job, Recording, Role, SearchResponse, User } from './types';
+import type { Camera, Candidate, EvaluationSummary, FineGrainedSearchResponse, Job, MatchOutcome, Recording, Role, SearchResponse, User } from './types';
 
 type Screen = AdminScreen | 'search' | 'cameras' | 'camera' | 'about' | 'evaluation';
 type AuthMode = 'loading' | 'login' | 'setup';
@@ -19,11 +19,21 @@ function capturesInRange(row: Recording, from: string, to: string) {
   const day = captureDay(row.capture_start);
   return Boolean(day && (!from || day >= from) && (!to || day <= to));
 }
-const emptySearchCopy = {
+const emptySearchCopy: Record<EmptySearchStatus, [string, string]> = {
   unindexed: ['Insufficient indexed footage', 'Search can only review recordings that have been indexed. Choose another recording or try again after processing.'],
   no_strong_match: ['No strong match found', 'The indexed footage produced candidates, but none met the configured relevance check. This does not establish that the item was absent.'],
   no_candidates: ['No indexed candidates for this search', 'No indexed candidates matched this description and these filters. This does not establish that the item was absent.'],
   footage_unavailable: ['Matching footage is unavailable', 'The source recordings for these results are missing or have expired.'],
+  insufficient_visual_detail: ['Insufficient visual detail', 'Candidate objects were observed, but pixel resolution, blur, or lighting prevented verifying the requested fine-grained detail or text.'],
+  no_reliable_match: ['No reliable match found', 'No indexed observations cleared the calibrated multi-channel verification checks. This does not certify physical absence.'],
+};
+
+const outcomeLabels: Record<MatchOutcome, string> = {
+  strong_match: 'Strong match',
+  possible_match: 'Possible match',
+  partial_match: 'Partial match',
+  insufficient_visual_detail: 'Insufficient visual detail',
+  no_reliable_match: 'No reliable match',
 };
 
 interface SessionPayload { user: User | null; setup_required?: boolean }
@@ -146,7 +156,7 @@ function SearchPage({
   recordings, recordingsLoading, recordingsError, phase, results, selected, query, setQuery, camera, setCamera, videoId, setVideoId,
   startText, setStartText, endText, setEndText, error, setError, busy, onSearch, onClear, onSelect,
   playerError, clearPlayerError, onPlaybackError, emptyResultStatus, cameras, fromDay, toDay, setDates,
-  profile, setProfile, saved, onOpenCamera,
+  profile, setProfile, saved, onOpenCamera, onReferenceImageSearch,
 }: {
   recordings: Recording[]; recordingsLoading: boolean; recordingsError: string; phase: SearchPhase; results: Candidate[]; selected: Candidate | null;
   query: string; setQuery: (value: string) => void; camera: string; setCamera: (value: string) => void;
@@ -158,6 +168,7 @@ function SearchPage({
   fromDay: string; toDay: string; setDates: (from: string, to: string) => void;
   profile: string; setProfile: (value: string) => void;
   saved: SearchReturn | null; onOpenCamera: (state: SearchReturn) => void;
+  onReferenceImageSearch: (file: File) => void;
 }) {
   const cameraIds = useMemo(() => [...new Set([...cameras.map(row => row.camera_id), ...recordings.map(row => row.camera_id), ...(camera ? [camera] : [])])].sort(), [cameras, recordings, camera]);
   const cameraName = (id: string) => cameras.find(row => row.camera_id === id)?.name ?? 'Camera ' + id;
@@ -266,12 +277,21 @@ function SearchPage({
           </div>
           <label>Evidence source<select name="semanticProfile" value={profile} onChange={event => setProfile(event.target.value)}>
             <option value="">Workspace default</option>
+            <option value="fine-grained">Fine-grained hybrid · attributes, OCR, spatial &amp; VLM</option>
             <option value="frame">Offline index · full frames</option>
             <option value="object">Offline index · object crops</option>
             <option value="context">Offline index · context crops</option>
             <option value="frame,object,context">Offline index · combined</option>
             <option value="frame,object,context,track">Offline index · combined with tracks</option>
           </select></label>
+          <label>Reference object photo (optional visual hypothesis search)
+            <input type="file" aria-label="Reference object photo" accept="image/png,image/jpeg,image/webp" disabled={busy}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) onReferenceImageSearch(file);
+                event.currentTarget.value = '';
+              }} />
+          </label>
         </details>
       </form>
 
@@ -306,7 +326,7 @@ function SearchPage({
                 <article className={`result-card${active ? ' result-card-selected' : ''}`}>
                   <button className="result-select" onClick={() => onSelect(candidate)} aria-label={`${cameraName(candidate.camera_id)} from ${formatTime(candidate.start_seconds)} to ${formatTime(candidate.end_seconds)}, select possible match`} aria-pressed={active}>
                     {evidence?.evidence_url ? <img className="result-thumb" src={evidence.evidence_url} alt="" loading="lazy" /> : <span className="result-thumb result-thumb-placeholder" aria-hidden="true"><Icon name="camera" /></span>}
-                    <span className="result-copy"><strong>{cameraName(candidate.camera_id)}</strong><span>{formatTime(candidate.start_seconds)} – {formatTime(candidate.end_seconds)}</span><small>{recording ? recordingLabel(recording) : "Capture time unknown"}</small></span>
+                    <span className="result-copy"><strong>{cameraName(candidate.camera_id)}</strong><span>{formatTime(candidate.start_seconds)} – {formatTime(candidate.end_seconds)}{candidate.match_outcome ? ` · ${outcomeLabels[candidate.match_outcome]}` : ''}</span><small>{recording ? recordingLabel(recording) : "Capture time unknown"}</small></span>
                     <span className="result-open" aria-hidden="true">↗</span>
                   </button>
                 </article>
@@ -384,7 +404,7 @@ function SearchPage({
               {crop?.evidence_url ? <img src={crop.evidence_url} alt={crop.variant === "crop" ? "Object preview from the selected clip" : "Frame preview from the selected clip"} loading="lazy" /> : <div className="object-placeholder" aria-hidden="true">Frame evidence</div>}
               <div><p className="eyebrow">VISUAL EVIDENCE</p><h3>{crop?.variant === "crop" ? "Object preview" : "Frame evidence"}</h3><p>{crop?.timestamp_seconds === undefined ? "Review the recording for supporting footage." : "Sampled at " + formatTime(crop.timestamp_seconds) + " within the recording."}</p></div>
             </div>
-            <details className="evidence-details"><summary>Recording and match details</summary>{recordingById.get(selected.video_id)?.filename && <p>{recordingById.get(selected.video_id)?.filename}</p>}<ul>{selectedEvidence.map((item, index) => <li key={`${item.frame_index ?? item.timestamp_seconds}-${index}`}><strong>{item.variant === 'crop' ? 'Detector crop' : item.description ? 'Reviewed description' : 'Full-frame sample'}</strong><span>{item.timestamp_seconds !== undefined ? ` · ${formatTime(item.timestamp_seconds)}` : ''}</span>{item.description && <p>{item.description}</p>}</li>)}</ul></details>
+            <details className="evidence-details"><summary>Recording and match details</summary>{recordingById.get(selected.video_id)?.filename && <p>{recordingById.get(selected.video_id)?.filename}</p>}{selected.match_outcome && <p><strong>Outcome:</strong> {outcomeLabels[selected.match_outcome]}{selected.quality_tier ? ` · Visual quality: ${selected.quality_tier}` : ''}</p>}{selected.evidence_hits && selected.evidence_hits.length > 0 && <p><strong>Corroborated evidence:</strong> {selected.evidence_hits.join(', ')}</p>}<ul>{selectedEvidence.map((item, index) => <li key={`${item.frame_index ?? item.timestamp_seconds}-${index}`}><strong>{item.variant === 'crop' ? 'Detector crop' : item.description ? 'Reviewed description' : 'Full-frame sample'}</strong><span>{item.timestamp_seconds !== undefined ? ` · ${formatTime(item.timestamp_seconds)}` : ''}</span>{item.description && <p>{item.description}</p>}</li>)}</ul></details>
           </> : <div className="player-empty"><div className="player-placeholder-mark" aria-hidden="true">▶</div><p>Select a possible match to review its original recording.</p></div>}
         </section>
         <p className="ranking-note">Possible matches are ranked suggestions. A search result does not establish a recorded detection.</p>
@@ -580,6 +600,43 @@ function App() {
     if (start !== undefined) body.start_seconds = start;
     if (end !== undefined) body.end_seconds = end;
     try {
+      if (profile === 'fine-grained') {
+        const fgBody: Record<string, string | number | boolean> = { query: cleanQuery, limit: 10, use_reranker: true };
+        if (camera) fgBody.camera_id = camera;
+        if (videoId) fgBody.video_id = videoId;
+        const payload = await requestJSON<FineGrainedSearchResponse>('/api/search/fine-grained', {
+          method: 'POST', body: JSON.stringify(fgBody), signal: controller.signal,
+        });
+        if (controller.signal.aborted || requestId.current !== controller) return;
+        const mapped: Candidate[] = payload.accepted_results.map((item) => {
+          const rec = recordings.find((row) => row.video_id === item.video_id);
+          const startS = item.start_seconds ?? item.timestamp_s ?? item.best_timestamp_s ?? 0;
+          const endS = item.end_seconds ?? Math.min(rec?.duration_seconds ?? startS + 4, startS + 4);
+          return {
+            video_id: item.video_id,
+            camera_id: item.camera_id,
+            source_sha256: item.source_sha256,
+            start_seconds: startS,
+            end_seconds: endS,
+            rrf_score: item.composite_score,
+            playback_url: rec?.playback_url ?? null,
+            playback_status: rec?.playback_status,
+            match_outcome: item.match_outcome,
+            evidence_hits: item.evidence_hits,
+            contradictions: item.contradictions,
+            bbox_xyxy: item.bbox_xyxy,
+            quality_tier: item.quality?.quality_tier,
+          };
+        });
+        setResults(mapped);
+        setEmptyResultStatus(
+          payload.overall_outcome === 'insufficient_visual_detail'
+            ? 'insufficient_visual_detail'
+            : 'no_reliable_match',
+        );
+        setPhase(mapped.length ? 'results' : 'empty');
+        return;
+      }
       const payload = await requestJSON<SearchResponse>('/api/search', { method: 'POST', body: JSON.stringify(body), signal: controller.signal });
       if (controller.signal.aborted || requestId.current !== controller) return;
       setResults(payload.results);
@@ -597,6 +654,58 @@ function App() {
       }
       setPhase('error');
       setFormError(`Search did not complete. ${cause instanceof Error ? cause.message : 'Search service unavailable. Try again.'}`);
+    } finally {
+      if (requestId.current === controller) setSearchBusy(false);
+    }
+  }
+
+  async function submitReferenceImageSearch(file: File) {
+    setFormError('');
+    requestId.current?.abort();
+    setSavedSearch(null);
+    const controller = new AbortController(); requestId.current = controller;
+    setSearchBusy(true); setPhase('loading'); setResults([]); setSelected(null); setPlayerError(false);
+    const form = new FormData();
+    form.append('image', file);
+    if (camera) form.append('camera_id', camera);
+    if (videoId) form.append('video_id', videoId);
+    form.append('limit', '10');
+    try {
+      const payload = await requestJSON<FineGrainedSearchResponse>('/api/search/reference-image', {
+        method: 'POST', body: form, signal: controller.signal,
+      });
+      if (controller.signal.aborted || requestId.current !== controller) return;
+      const mapped: Candidate[] = payload.accepted_results.map((item) => {
+        const rec = recordings.find((row) => row.video_id === item.video_id);
+        const startS = item.start_seconds ?? item.timestamp_s ?? 0;
+        const endS = item.end_seconds ?? Math.min(rec?.duration_seconds ?? startS + 4, startS + 4);
+        return {
+          video_id: item.video_id,
+          camera_id: item.camera_id,
+          source_sha256: item.source_sha256,
+          start_seconds: startS,
+          end_seconds: endS,
+          rrf_score: item.composite_score,
+          playback_url: rec?.playback_url ?? null,
+          playback_status: rec?.playback_status,
+          match_outcome: item.match_outcome,
+          evidence_hits: item.evidence_hits ?? ['reference_image_visual_hypothesis'],
+          bbox_xyxy: item.bbox_xyxy,
+          quality_tier: item.quality?.quality_tier,
+        };
+      });
+      setResults(mapped);
+      setEmptyResultStatus('no_reliable_match');
+      setPhase(mapped.length ? 'results' : 'empty');
+    } catch (cause) {
+      if (controller.signal.aborted || requestId.current !== controller) return;
+      if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+        setPhase('restricted');
+        setFormError('Sign in with access to the selected camera or choose another camera.');
+        return;
+      }
+      setPhase('error');
+      setFormError(`Reference search did not complete. ${cause instanceof Error ? cause.message : 'Service unavailable.'}`);
     } finally {
       if (requestId.current === controller) setSearchBusy(false);
     }
@@ -685,7 +794,7 @@ function App() {
       saved={savedSearch} onOpenCamera={(state) => {
         setSavedSearch(state); cameraPosition.current = state.position; setCameraOrigin(null);
         window.location.hash = cameraLink(state.candidate.camera_id);
-      }} recordings={recordings} recordingsLoading={listLoading} recordingsError={listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} />}
+      }} recordings={recordings} recordingsLoading={listLoading} recordingsError={listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} onReferenceImageSearch={(file) => { void submitReferenceImageSearch(file); }} />}
     {managementScreens.includes(screen) && (!adminOnly.includes(screen) || isAdmin) && <main className="page-wrap jt-surveillance jt-admin">
       {screen === 'recordings' && <RecordingsPage recordings={recordings} cameras={cameras} state={listState} admin={isAdmin} onPlay={row => {
         setSavedSearch(null); setCameraOrigin(null);

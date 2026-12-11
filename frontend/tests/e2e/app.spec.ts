@@ -815,3 +815,96 @@ test('focuses appearance history without replacing the recording player', async 
   await expect(page.getByRole('combobox', { name: 'Recording', exact: true })).toBeVisible();
   await expect(player).toHaveAttribute('data-same-player', 'true');
 });
+
+test('supports fine-grained hybrid search, calibrated outcomes, abstention and reference photo upload', async ({ page }) => {
+  await page.route('**/api/search/fine-grained', async (route) => {
+    const body = route.request().postDataJSON() as { query?: string };
+    if (body?.query?.toLowerCase().includes('umbrella')) {
+      await route.fulfill({
+        json: {
+          query: body.query,
+          overall_outcome: 'no_reliable_match',
+          accepted_count: 0,
+          accepted_results: [],
+          all_candidates: [],
+          latency_ms: 42.1,
+          disclaimer: 'Uncalibrated signal.',
+        },
+      });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        query: body.query,
+        overall_outcome: 'strong_match',
+        accepted_count: 1,
+        accepted_results: [{
+          video_id: 'demo01',
+          camera_id: 'G507',
+          source_sha256: 'a'.repeat(64),
+          start_seconds: 2,
+          end_seconds: 6,
+          composite_score: 0.91,
+          match_outcome: 'strong_match',
+          accepted: true,
+          category: 'laptop',
+          evidence_hits: ['primary_color=black', 'marking=red circular sticker'],
+          quality: { quality_tier: 'high' },
+        }],
+        all_candidates: [],
+        latency_ms: 118.4,
+        disclaimer: 'Uncalibrated signal.',
+      },
+    });
+  });
+
+  await page.route('**/api/search/reference-image', async (route) => {
+    await route.fulfill({
+      json: {
+        overall_outcome: 'possible_match',
+        accepted_count: 1,
+        accepted_results: [{
+          video_id: 'demo01',
+          camera_id: 'G507',
+          source_sha256: 'a'.repeat(64),
+          timestamp_s: 4,
+          composite_score: 0.78,
+          match_outcome: 'possible_match',
+          accepted: true,
+          category: 'laptop',
+          evidence_hits: ['reference_image_visual_hypothesis'],
+          quality: { quality_tier: 'high' },
+        }],
+        all_candidates: [],
+        latency_ms: 95.0,
+        disclaimer: 'Hypothesis only.',
+      },
+    });
+  });
+
+  await page.getByText('Dates, clip time and search profile').click();
+  await page.locator('select[name="semanticProfile"]').selectOption('fine-grained');
+  await page.getByLabel('Describe what you are looking for').fill('black laptop with red circular sticker');
+  await page.getByRole('button', { name: 'Search footage' }).click();
+  const hit = page.getByRole('button', { name: /Waiting room.*select possible match/i });
+  await expect(hit).toContainText('Strong match');
+  await hit.click();
+  await page.getByText('Recording and match details').click();
+  await expect(page.getByText(/primary_color=black/i)).toBeVisible();
+
+  await page.getByLabel('Describe what you are looking for').fill('Find an umbrella');
+  await page.getByRole('button', { name: 'Search footage' }).click();
+  await expect(page.getByRole('heading', { name: 'No reliable match found' })).toBeVisible();
+
+  // Reference image upload
+  const pngBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  await page.getByLabel('Reference object photo').setInputFiles({
+    name: 'ref_laptop.png',
+    mimeType: 'image/png',
+    buffer: pngBytes,
+  });
+  await expect(page.getByRole('button', { name: /Waiting room.*select possible match/i })).toContainText('Possible match');
+});

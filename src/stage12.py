@@ -417,7 +417,8 @@ class EvidenceCatalog:
             return self.items.get(asset_id)
 
 
-def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=None,video_probe=None):
+def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=None,video_probe=None,
+               fine_grained_engine_factory=None,fine_grained_db_path=None,audit_log_path=None):
     supplied_catalog=catalog is not None
     managed_root=configured_path(storage_root or app_setting('JARVISTRACE_STORAGE_ROOT','scene-search-prototype/videos/managed'))
     allowed_roots=[Path(p).resolve() for p in (roots or [ROOT/'scene-search-prototype/videos'])]
@@ -1279,6 +1280,23 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         except (OSError, ValueError, Image.DecompressionBombError):
             raise HTTPException(409,'Evidence image changed or is missing') from None
         return Response(body, media_type='image/webp', headers={'Cache-Control':'private, no-store'})
+
+    from src.fine_grained.api_router import build_fine_grained_router
+
+    def _fg_allowed_cameras(user):
+        if user.get('role') == 'administrator':
+            return None
+        return list(user.get('cameras', []))
+
+    app.include_router(
+        build_fine_grained_router(
+            current_user_fn=current_user,
+            allowed_cameras_fn=_fg_allowed_cameras,
+            engine_factory=fine_grained_engine_factory,
+            fg_db_path=fine_grained_db_path,
+            audit_log_path=audit_log_path,
+        )
+    )
 
     return app
 

@@ -1,0 +1,343 @@
+"""Comprehensive unit and API integration tests for JARVIS Trace fine-grained retrieval (R8/R11/R13)."""
+from __future__ import annotations
+
+from io import BytesIO
+from pathlib import Path
+import tempfile
+import unittest
+
+from fastapi.testclient import TestClient
+import numpy as np
+from PIL import Image
+
+from src.eval_lab.adapters.attributes_ocr import OpenCVAttributeAdapter
+from src.eval_lab.metrics import bbox_iou, character_error_rate, compute_detection_metrics, compute_retrieval_metrics, RetrievalQueryEval
+from src.eval_lab.quality import assess_observation_quality, enhance_for_ocr_forensic
+from src.fine_grained.gpu_manager import GPUResourceManager
+from src.fine_grained.hybrid_engine import HybridCCTVRetrievalEngine
+from src.fine_grained.observation_store import ObservationStore
+from src.fine_grained.query_parser import parse_query
+from src.fine_grained.spatial_temporal import analyze_track_history, evaluate_spatial_relation
+from src.stage12 import PlaybackCatalog, create_app
+from tools.camera_compatibility_probe import redact_rtsp_url
+
+
+class _StubStore:
+    def __init__(self) -> None:
+        self.sessions = {
+            "admin_hash": {"id": "u-admin", "display_name": "Admin", "role": "administrator", "cameras": ["CAM-1", "CAM-2"]},
+            "inv_hash": {"id": "u-inv", "display_name": "Investigator", "role": "investigator", "cameras": ["CAM-1"]},
+            "zero_cam_hash": {"id": "u-zero", "display_name": "ZeroCam", "role": "investigator", "cameras": []},
+        }
+
+    def user_count(self): return 2
+    def session_user(self, token_hash):
+        for k, u in self.sessions.items():
+            if token_hash == k:
+                return dict(u)
+        return None
+    def allowed_cameras(self, user): return list(user.get("cameras", []))
+    def list_recordings(self, _cameras): return []
+    def list_cameras(self, _cameras): return []
+
+
+class _StubEngine:
+    def search_text(self, query, *, camera_ids=None, video_ids=None, start_seconds=None, end_seconds=None, limit=10, use_reranker=True, enable_deep_fallback=False):
+        parsed = parse_query(query)
+        if "umbrella" in query.lower():
+            return {
+                "query": query,
+                "parsed_query": parsed.to_dict(),
+                "overall_outcome": "no_reliable_match",
+                "accepted_count": 0,
+                "accepted_results": [],
+                "all_candidates": [],
+                "latency_ms": 12.5,
+                "disclaimer": "Uncalibrated ranking signal.",
+            }
+        cam = (camera_ids[0] if camera_ids else "CAM-1")
+        item = {
+            "video_id": "vid_001",
+            "camera_id": cam,
+            "source_sha256": "a" * 64,
+            "start_seconds": 0.0,
+            "end_seconds": 4.0,
+            "best_timestamp_s": 2.0,
+            "composite_score": 0.88,
+            "match_outcome": "strong_match",
+            "accepted": True,
+            "category": parsed.target_category or "laptop",
+            "bbox_xyxy": [100.0, 120.0, 320.0, 290.0],
+            "evidence_hits": ["primary_color=black", "marking=red circular sticker"],
+            "contradictions": [],
+            "quality": {"quality_tier": "high"},
+        }
+        return {
+            "query": query,
+            "parsed_query": parsed.to_dict(),
+            "overall_outcome": "strong_match",
+            "accepted_count": 1,
+            "accepted_results": [item],
+            "all_candidates": [item],
+            "latency_ms": 18.2,
+            "disclaimer": "Uncalibrated ranking signal.",
+        }
+
+    def search_reference_image(self, rgb, *, camera_ids=None, video_ids=None, limit=10):
+        cam = (camera_ids[0] if camera_ids else "CAM-1")
+        item = {
+            "video_id": "vid_001",
+            "camera_id": cam,
+            "source_sha256": "a" * 64,
+            "timestamp_s": 2.0,
+            "composite_score": 0.84,
+            "match_outcome": "strong_match",
+            "accepted": True,
+            "category": "laptop",
+            "bbox_xyxy": [100.0, 120.0, 320.0, 290.0],
+            "quality": {"quality_tier": "high"},
+        }
+        return {
+            "overall_outcome": "strong_match",
+            "accepted_count": 1,
+            "accepted_results": [item],
+            "all_candidates": [item],
+            "latency_ms": 24.0,
+            "disclaimer": "Visual similarity hypothesis only.",
+        }
+
+
+class FineGrainedCoreTests(unittest.TestCase):
+    def test_query_parser_handles_all_capabilities(self) -> None:
+        q1 = parse_query("Find a black laptop with a red circular sticker")
+        self.assertEqual(q1.target_category, "laptop")
+        self.assertIn("black", q1.primary_colors)
+        self.assertTrue(any(p["color"] == "red" and p["part"] == "sticker" for p in q1.part_attributes))
+        self.assertEqual(q1.complexity, "distinctive_feature")
+
+        q2 = parse_query("Find a notebook labeled SEN 403")
+        self.assertEqual(q2.target_category, "notebook")
+        self.assertTrue(any("SEN 403" in t for t in q2.ocr_terms))
+        self.assertTrue(q2.requires_ocr)
+
+        q3 = parse_query("Find a textbook titled Introduction to Algorithms")
+        self.assertEqual(q3.target_category, "textbook")
+        self.assertTrue(any("Introduction to Algorithms" in t for t in q3.ocr_terms))
+
+        q4 = parse_query("Find a bottle beside a laptop")
+        self.assertIsNotNone(q4.spatial_relation)
+        self.assertEqual(q4.spatial_relation["relation"], "beside")
+        self.assertEqual(q4.spatial_relation["anchor"], "laptop")
+
+        q5 = parse_query("Find when a backpack was placed on a chair")
+        self.assertEqual(q5.temporal_intent, "placed")
+        self.assertEqual(q5.spatial_relation["relation"], "on")
+        self.assertEqual(q5.spatial_relation["anchor"], "chair")
+
+        q6 = parse_query("A person in an orange shirt carrying a shoulder bag")
+        self.assertEqual(q6.target_category, "handbag")
+        self.assertEqual(q6.primary_colors, [])
+
+    def test_spatial_geometry_grounding(self) -> None:
+        ok_beside, sc_b, _ = evaluate_spatial_relation([395, 345, 463, 520], [110, 340, 380, 525], "beside")
+        self.assertTrue(ok_beside)
+        self.assertGreater(sc_b, 0.5)
+
+        ok_far, _, _ = evaluate_spatial_relation([1140, 345, 1208, 520], [110, 340, 380, 525], "beside")
+        self.assertFalse(ok_far)
+
+        ok_on, sc_on, _ = evaluate_spatial_relation([955, 295, 1130, 500], [920, 260, 1170, 650], "on")
+        self.assertTrue(ok_on)
+        self.assertGreater(sc_on, 0.7)
+
+    def test_temporal_history_detects_movement_and_flags_gaps(self) -> None:
+        obs = [
+            {"track_id": 3, "category": "bottle", "timestamp_s": 0.0, "bbox_xyxy": [395, 345, 463, 520], "spatial_relations": []},
+            {"track_id": 3, "category": "bottle", "timestamp_s": 4.0, "bbox_xyxy": [400, 345, 468, 520], "spatial_relations": []},
+            {"track_id": 3, "category": "bottle", "timestamp_s": 5.5, "bbox_xyxy": [770, 315, 838, 490], "spatial_relations": []},
+            {"track_id": 3, "category": "bottle", "timestamp_s": 7.0, "bbox_xyxy": [1140, 345, 1208, 520], "spatial_relations": []},
+            {"track_id": 3, "category": "bottle", "timestamp_s": 12.0, "bbox_xyxy": [1140, 345, 1208, 520], "spatial_relations": []},
+        ]
+        hist = analyze_track_history(obs, video_duration_s=12.0, video_id="v1", camera_id="c1", sample_interval_s=1.0)
+        self.assertEqual(hist["status"], "moved")
+        self.assertTrue(any(e["event_type"] == "moved" for e in hist["events"]))
+        self.assertTrue(len(hist["gap_warnings"]) >= 1)
+
+    def test_quality_gating_and_forensic_enhancement(self) -> None:
+        tiny_dark = np.full((18, 18, 3), 12, dtype=np.uint8)
+        q_bad = assess_observation_quality(tiny_dark)
+        self.assertEqual(q_bad.quality_tier, "insufficient_detail")
+        self.assertFalse(q_bad.can_resolve_text)
+
+        crisp = np.zeros((160, 220, 3), dtype=np.uint8)
+        crisp[:, ::4] = 220
+        q_good = assess_observation_quality(crisp)
+        self.assertTrue(q_good.can_resolve_text)
+        enh = enhance_for_ocr_forensic(crisp)
+        self.assertEqual(enh.shape, crisp.shape)
+
+    def test_gpu_resource_manager_eviction_and_oom_fallback(self) -> None:
+        mgr = GPUResourceManager(vram_budget_mb=1000.0, allow_cpu_fallback=True)
+        mgr.acquire("m1", lambda d: {"id": 1}, estimated_vram_mb=600.0, prefer_device="cuda:0")
+        mgr.acquire("m2", lambda d: {"id": 2}, estimated_vram_mb=600.0, prefer_device="cuda:0")
+        self.assertGreaterEqual(mgr.status()["eviction_count"], 1)
+
+        def _oom(dev):
+            if dev.startswith("cuda"):
+                raise RuntimeError("CUDA out of memory")
+            return {"fallback": dev}
+
+        res = mgr.acquire("m3", _oom, estimated_vram_mb=500.0, prefer_device="cuda:0")
+        self.assertEqual(res["fallback"], "cpu")
+
+    def test_metrics_and_rtsp_redaction(self) -> None:
+        self.assertAlmostEqual(bbox_iou([0, 0, 10, 10], [0, 0, 10, 10]), 1.0)
+        self.assertAlmostEqual(character_error_rate("SEN 403", "SEN 403"), 0.0)
+        self.assertGreater(character_error_rate("CSC 999", "SEN 403"), 0.5)
+        m = compute_retrieval_metrics([
+            RetrievalQueryEval("q1", "backpack", True, [1], 5, 2, 1, {"cat": "bag"}),
+            RetrievalQueryEval("q2", "umbrella", False, [], 5, 0, 0, {"cat": "neg"}),
+        ])
+        self.assertEqual(m["recall_at_1"], 1.0)
+        self.assertEqual(m["negative_query_far"], 0.0)
+        red = redact_rtsp_url("rtsp://admin:TopSecret123@10.0.0.12:554/stream1")
+        self.assertNotIn("TopSecret123", red)
+        self.assertNotIn("admin", red)
+
+
+class FineGrainedApiSecurityTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp_path = Path(self.tmp.name)
+        from src import stage12
+        self._orig_hash = stage12.session_token_hash
+        stage12.session_token_hash = lambda raw: raw
+        self.app = create_app(
+            catalog=PlaybackCatalog([], [self.tmp_path]),
+            store=_StubStore(),
+            roots=[self.tmp_path],
+            storage_root=self.tmp_path,
+            fine_grained_engine_factory=lambda: _StubEngine(),
+            fine_grained_db_path=self.tmp_path / "fg.sqlite3",
+            audit_log_path=self.tmp_path / "audit.jsonl",
+        )
+        self.client = TestClient(self.app, base_url="http://127.0.0.1:8770", client=("127.0.0.1", 50000))
+
+    def tearDown(self) -> None:
+        from src import stage12
+        stage12.session_token_hash = self._orig_hash
+        self.tmp.cleanup()
+
+    def test_health_endpoint_auth_scoping(self) -> None:
+        # Unauthenticated gets minimal liveness only (no hardware/disk/index disclosure)
+        r_anon = self.client.get("/api/system/health")
+        self.assertEqual(r_anon.status_code, 200)
+        anon_body = r_anon.json()
+        self.assertEqual(anon_body["status"], "ok")
+        self.assertNotIn("gpu_manager", anon_body)
+        self.assertNotIn("disk_free_gb", anon_body)
+
+        # Authenticated administrator receives full operational telemetry
+        self.client.cookies.set("jarvistrace_session", "admin_hash")
+        r_adm = self.client.get("/api/system/health")
+        self.assertEqual(r_adm.status_code, 200)
+        adm_body = r_adm.json()
+        self.assertIn("gpu_manager", adm_body)
+        self.assertIn("disk_free_gb", adm_body)
+
+    def test_observation_store_empty_camera_scope_blocks_all_rows(self) -> None:
+        from src.fine_grained.observation_store import IndexedObservation
+        store = ObservationStore(self.tmp_path / "rbac_test.sqlite3")
+        store.upsert_observation(IndexedObservation(
+            observation_id="obs_1", camera_id="CAM-1", video_id="vid_1", source_sha256="a" * 64,
+            source_video_path="v.mp4", frame_idx=0, timestamp_s=5.0, duration_s=10.0, track_id=1,
+            category="laptop", detector_confidence=0.9, detector_model="test", bbox_xyxy=[0, 0, 50, 50],
+            crop_path="c.jpg", quality={}, attributes={},
+        ))
+        store.upsert_frame_embedding(
+            frame_id="fr_1", camera_id="CAM-1", video_id="vid_1", source_sha256="a" * 64,
+            source_video_path="v.mp4", frame_idx=0, timestamp_s=5.0, duration_s=10.0,
+            frame_path="f.jpg", tile_id="full", tile_bbox_xyxy=[0, 0, 100, 100],
+            semantic_model="test", semantic_vec=np.ones((4,), dtype=np.float32),
+        )
+        # Empty list MUST return zero rows (never bypass RBAC!)
+        self.assertEqual(store.load_observations(camera_ids=[]), [])
+        self.assertEqual(store.load_frames(camera_ids=[]), [])
+        self.assertEqual(store.load_observations(video_ids=[]), [])
+        # Authorized camera + time window returns expected row; out-of-window returns []
+        self.assertEqual(len(store.load_observations(camera_ids=["CAM-1"], start_seconds=2.0, end_seconds=8.0)), 1)
+        self.assertEqual(store.load_observations(camera_ids=["CAM-1"], start_seconds=6.0, end_seconds=9.0), [])
+
+    def test_zero_camera_investigator_denied_and_reference_denial_audited(self) -> None:
+        # Investigator with zero assigned cameras MUST be blocked (C-01 regression)
+        self.client.cookies.set("jarvistrace_session", "zero_cam_hash")
+        r_zero = self.client.post("/api/search/fine-grained", json={"query": "Find a laptop"})
+        self.assertEqual(r_zero.status_code, 403)
+
+        # Reference-image unauthorized camera request MUST be denied AND audit-logged (M-03 regression)
+        self.client.cookies.set("jarvistrace_session", "inv_hash")
+        buf = BytesIO()
+        Image.new("RGB", (64, 64), (20, 20, 20)).save(buf, format="PNG")
+        r_ref_deny = self.client.post(
+            "/api/search/reference-image",
+            files={"image": ("ref.png", buf.getvalue(), "image/png")},
+            data={"camera_id": "CAM-2"},
+        )
+        self.assertEqual(r_ref_deny.status_code, 403)
+        self.client.cookies.set("jarvistrace_session", "admin_hash")
+        entries = self.client.get("/api/fine-grained/audit-logs").json()["entries"]
+        self.assertTrue(any(e["action"] == "reference_image_search" and e["outcome"] == "denied_camera_scope" and e["camera_scope"] == [] for e in entries))
+
+    def test_fine_grained_search_rbac_and_audit(self) -> None:
+        # Unauthenticated blocked
+        r_unauth = self.client.post("/api/search/fine-grained", json={"query": "black laptop"})
+        self.assertEqual(r_unauth.status_code, 401)
+
+        # Investigator authorized on CAM-1 succeeds
+        self.client.cookies.set("jarvistrace_session", "inv_hash")
+        r_ok = self.client.post("/api/search/fine-grained", json={"query": "black laptop with red circular sticker", "camera_id": "CAM-1"})
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertEqual(r_ok.json()["overall_outcome"], "strong_match")
+
+        # Negative query abstains cleanly
+        r_neg = self.client.post("/api/search/fine-grained", json={"query": "Find an umbrella", "camera_id": "CAM-1"})
+        self.assertEqual(r_neg.status_code, 200)
+        self.assertEqual(r_neg.json()["overall_outcome"], "no_reliable_match")
+        self.assertEqual(r_neg.json()["accepted_count"], 0)
+
+        # Investigator requesting unauthorized CAM-2 is denied (403)
+        r_forbid = self.client.post("/api/search/fine-grained", json={"query": "laptop", "camera_id": "CAM-2"})
+        self.assertEqual(r_forbid.status_code, 403)
+
+        # Investigator cannot read audit logs (403)
+        r_audit_inv = self.client.get("/api/fine-grained/audit-logs")
+        self.assertEqual(r_audit_inv.status_code, 403)
+
+        # Administrator can read audit logs and sees recorded search + denied attempt
+        self.client.cookies.set("jarvistrace_session", "admin_hash")
+        r_audit_adm = self.client.get("/api/fine-grained/audit-logs")
+        self.assertEqual(r_audit_adm.status_code, 200)
+        actions = [e["outcome"] for e in r_audit_adm.json()["entries"]]
+        self.assertIn("denied_camera_scope", actions)
+        self.assertIn("strong_match", actions)
+
+    def test_reference_image_upload_validation_and_search(self) -> None:
+        self.client.cookies.set("jarvistrace_session", "inv_hash")
+        # Invalid non-image bytes rejected 422
+        r_bad = self.client.post("/api/search/reference-image", files={"image": ("bad.png", b"not-an-image", "image/png")})
+        self.assertEqual(r_bad.status_code, 422)
+
+        # Valid PNG image succeeds
+        buf = BytesIO()
+        Image.new("RGB", (128, 128), (30, 32, 36)).save(buf, format="PNG")
+        r_ok = self.client.post(
+            "/api/search/reference-image",
+            files={"image": ("ref.png", buf.getvalue(), "image/png")},
+            data={"camera_id": "CAM-1"},
+        )
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertEqual(r_ok.json()["overall_outcome"], "strong_match")
+
+
+if __name__ == "__main__":
+    unittest.main()

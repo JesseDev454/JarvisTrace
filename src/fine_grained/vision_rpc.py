@@ -111,24 +111,3 @@ class RemoteVisionEngineClient:
                 "limit": int(limit),
             },
         )
-
-    def enqueue_or_index_recording(
-        self,
-        *,
-        video_id: str,
-        camera_id: str,
-        source_video_path: str,
-        source_sha256: str,
-        synchronous: bool = False,
-    ) -> dict[str, Any]:
-        return self._request_json(
-            "POST",
-            "/internal/index/recording",
-            {
-                "video_id": video_id,
-                "camera_id": camera_id,
-                "source_video_path": source_video_path,
-                "source_sha256": source_sha256,
-                "synchronous": bool(synchronous),
-            },
-        )

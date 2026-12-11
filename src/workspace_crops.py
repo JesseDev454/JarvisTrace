@@ -43,6 +43,8 @@ def detector():
     from ultralytics import YOLO
     from src.stage10 import _file_hash
     weights = ROOT / 'scene-search-prototype/yolo11n.pt'
+    if not weights.exists():
+        weights = ROOT / 'models/yolo11n.pt'  # Same SHA-256 check below
     if version('ultralytics') != '8.4.202' or _file_hash(weights) != WEIGHTS_SHA256:
         raise ValueError('Detector package or weights differ from the verified crop configuration')
     return YOLO(str(weights))

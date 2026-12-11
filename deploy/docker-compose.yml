@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:0.8.7-pg17
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-jarvistrace}
@@ -8,6 +8,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     volumes:
       - pg_data:/var/lib/postgresql/data
+      - ./bootstrap.sql:/docker-entrypoint-initdb.d/001-baseline.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-jarvistrace} -d ${DB_NAME:-jarvistrace}"]
       interval: 10s
@@ -62,6 +63,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       JARVISTRACE_MEDIAMTX_TOKEN: ${JARVISTRACE_MEDIAMTX_TOKEN:?Set JARVISTRACE_MEDIAMTX_TOKEN in .env}
       JARVISTRACE_INTERNAL_WORKER_TOKEN: ${JARVISTRACE_INTERNAL_WORKER_TOKEN:?Set JARVISTRACE_INTERNAL_WORKER_TOKEN in .env}
+      JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING: "1"
+      JARVISTRACE_MEDIAMTX_RECORDINGS_ROOT: /recordings
       JARVISTRACE_VISION_WORKER_URL: http://vision-worker:8780
       JARVISTRACE_FG_BACKEND: postgres
       JARVISTRACE_STORAGE_ROOT: /data/managed
@@ -99,6 +102,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       JARVISTRACE_INTERNAL_WORKER_TOKEN: ${JARVISTRACE_INTERNAL_WORKER_TOKEN:?Set JARVISTRACE_INTERNAL_WORKER_TOKEN in .env}
       JARVISTRACE_FG_BACKEND: postgres
+      JARVISTRACE_FG_ARTIFACTS: /data/fine_grained
       JARVISTRACE_VISION_JOB_LOOP: "1"
       JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING: "1"
       JARVISTRACE_VRAM_BUDGET_MB: ${JARVISTRACE_VRAM_BUDGET_MB:-5800}

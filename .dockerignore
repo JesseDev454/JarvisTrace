@@ -1,0 +1,11 @@
+**
+!requirements.txt
+!src/**
+!migrations/**
+!alembic.ini
+!config/**
+!frontend/**
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/.env*

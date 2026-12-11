@@ -6,7 +6,6 @@ C-01 RBAC scoping for empty ``camera_ids=[]`` / ``video_ids=[]``) backed by the 
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -51,6 +50,12 @@ class PostgresObservationStore:
             return None
         return np.frombuffer(raw, dtype=np.float32).copy()
 
+    @staticmethod
+    def _vector512(vec):
+        if vec is None or len(vec) != 512:
+            return None
+        return np.asarray(vec, dtype=np.float32)
+
     def upsert_observation(self, obs: IndexedObservation) -> None:
         ocr_flat = " ".join(
             str(s.get("text", "")).strip() for s in obs.ocr_spans if str(s.get("text", "")).strip()
@@ -63,13 +68,13 @@ class PostgresObservationStore:
                     frame_idx, timestamp_seconds, duration_seconds, track_id, category,
                     detector_confidence, detector_model, bbox_json, crop_path, mask_ref,
                     quality_json, attributes_json, ocr_flat_text, ocr_json, spatial_json,
-                    semantic_model, semantic_vec, appearance_model, appearance_vec
+                    semantic_model, semantic_vec, appearance_model, appearance_vec, embedding_512
                 ) VALUES (
                     %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s
+                    %s, %s, %s, %s, %s
                 )
                 ON CONFLICT(observation_id) DO UPDATE SET
                     category = EXCLUDED.category,
@@ -82,7 +87,7 @@ class PostgresObservationStore:
                     semantic_model = EXCLUDED.semantic_model,
                     semantic_vec = EXCLUDED.semantic_vec,
                     appearance_model = EXCLUDED.appearance_model,
-                    appearance_vec = EXCLUDED.appearance_vec
+                    appearance_vec = EXCLUDED.appearance_vec, embedding_512 = EXCLUDED.embedding_512
                 """,
                 (
                     obs.observation_id, obs.camera_id, obs.video_id, obs.source_sha256, obs.source_video_path,
@@ -92,7 +97,7 @@ class PostgresObservationStore:
                     json.dumps(obs.quality), json.dumps(obs.attributes), ocr_flat,
                     json.dumps(obs.ocr_spans), json.dumps(obs.spatial_relations),
                     obs.semantic_model, self._pack_vec(obs.semantic_embedding),
-                    obs.appearance_model, self._pack_vec(obs.appearance_embedding),
+                    obs.appearance_model, self._pack_vec(obs.appearance_embedding), self._vector512(obs.semantic_embedding),
                 ),
             )
 
@@ -119,16 +124,16 @@ class PostgresObservationStore:
                 INSERT INTO fg_frames (
                     frame_id, camera_id, video_id, source_sha256, source_video_path,
                     frame_idx, timestamp_seconds, duration_seconds, frame_path, tile_id,
-                    tile_bbox_json, semantic_model, semantic_vec
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    tile_bbox_json, semantic_model, semantic_vec, embedding_512
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(frame_id) DO UPDATE SET
                     semantic_model = EXCLUDED.semantic_model,
-                    semantic_vec = EXCLUDED.semantic_vec
+                    semantic_vec = EXCLUDED.semantic_vec, embedding_512 = EXCLUDED.embedding_512
                 """,
                 (
                     frame_id, camera_id, video_id, source_sha256, source_video_path,
                     int(frame_idx), float(timestamp_s), float(duration_s), frame_path, tile_id,
-                    json.dumps(tile_bbox_xyxy), semantic_model, self._pack_vec(semantic_vec),
+                    json.dumps(tile_bbox_xyxy), semantic_model, self._pack_vec(semantic_vec), self._vector512(semantic_vec),
                 ),
             )
 
@@ -387,14 +392,17 @@ class PostgresObservationStore:
 
     def claim_fg_job(self, worker_id: str, *, lease_seconds: int = 600) -> dict[str, Any] | None:
         """Atomically claim the next queued or lease-expired job using SKIP LOCKED."""
-        now = datetime.now(timezone.utc)
-        expires = now + timedelta(seconds=lease_seconds)
+        if lease_seconds <= 0:
+            raise ValueError("Invalid lease")
         with self._connect() as conn:
+            conn.execute("""UPDATE fg_inference_jobs SET status='failed', lease_owner=NULL,
+                lease_expires_at=NULL, error_message='Final lease expired', updated_at=clock_timestamp()
+                WHERE status='running' AND attempt_count >= max_attempts AND lease_expires_at <= clock_timestamp()""")
             row = conn.execute(
                 """
                 WITH candidate AS (
                     SELECT job_id FROM fg_inference_jobs
-                    WHERE (status = 'queued' OR (status = 'running' AND lease_expires_at < %s))
+                    WHERE (status = 'queued' OR (status = 'running' AND lease_expires_at <= clock_timestamp()))
                       AND attempt_count < max_attempts
                     ORDER BY priority ASC, created_at ASC
                     LIMIT 1
@@ -404,13 +412,13 @@ class PostgresObservationStore:
                 SET status = 'running',
                     attempt_count = j.attempt_count + 1,
                     lease_owner = %s,
-                    lease_expires_at = %s,
+                    lease_expires_at = clock_timestamp() + %s * interval '1 second',
                     updated_at = now()
                 FROM candidate
                 WHERE j.job_id = candidate.job_id
                 RETURNING j.*
                 """,
-                (now, worker_id, expires),
+                (worker_id, lease_seconds),
             ).fetchone()
         if row is None:
             return None
@@ -445,7 +453,7 @@ class PostgresObservationStore:
                         lease_expires_at = NULL,
                         error_message = %s,
                         updated_at = now()
-                    WHERE job_id = %s AND lease_owner = %s
+                    WHERE job_id = %s AND lease_owner = %s AND status='running' AND lease_expires_at > clock_timestamp()
                     RETURNING status
                     """,
                     (error_message, job_id, worker_id),
@@ -460,7 +468,7 @@ class PostgresObservationStore:
                         result_json = %s,
                         error_message = NULL,
                         updated_at = now()
-                    WHERE job_id = %s AND lease_owner = %s
+                    WHERE job_id = %s AND lease_owner = %s AND status='running' AND lease_expires_at > clock_timestamp()
                     RETURNING status
                     """,
                     (status, json.dumps(result or {}), job_id, worker_id),

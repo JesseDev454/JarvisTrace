@@ -19,7 +19,7 @@ from src.fine_grained.observation_store import ObservationStore
 
 logger = logging.getLogger(__name__)
 
-# Process-wide cooperative GPU coordinator: interactive search preempts background indexing
+# Process-wide cooperative GPU coordinator: interactive search goes first at job boundaries
 _GPU_COORD_LOCK = threading.RLock()
 _INTERACTIVE_WAITERS = 0
 _INTERACTIVE_COND = threading.Condition(_GPU_COORD_LOCK)
@@ -33,22 +33,27 @@ class GPUPrioritySlot:
 
     def __enter__(self) -> GPUPrioritySlot:
         global _INTERACTIVE_WAITERS
-        _GPU_COORD_LOCK.acquire()
-        if self.high_priority:
-            _INTERACTIVE_WAITERS += 1
-        else:
-            # Background indexing yields politely whenever an interactive search is queued
-            while _INTERACTIVE_WAITERS > 0:
-                _INTERACTIVE_COND.wait(timeout=0.5)
+        global _BUSY
+        with _INTERACTIVE_COND:
+            if self.high_priority:
+                _INTERACTIVE_WAITERS += 1
+                _INTERACTIVE_COND.notify_all()
+            try:
+                _INTERACTIVE_COND.wait_for(lambda: not _BUSY and (self.high_priority or not _INTERACTIVE_WAITERS))
+                _BUSY = True
+            finally:
+                if self.high_priority:
+                    _INTERACTIVE_WAITERS -= 1
         return self
 
     def __exit__(self, *_exc: Any) -> None:
-        global _INTERACTIVE_WAITERS
-        if self.high_priority:
-            _INTERACTIVE_WAITERS = max(0, _INTERACTIVE_WAITERS - 1)
-            if _INTERACTIVE_WAITERS == 0:
-                _INTERACTIVE_COND.notify_all()
-        _GPU_COORD_LOCK.release()
+        global _BUSY
+        with _INTERACTIVE_COND:
+            _BUSY = False
+            _INTERACTIVE_COND.notify_all()
+
+
+_BUSY = False
 
 
 def open_observation_store(
@@ -91,7 +96,7 @@ def build_default_hybrid_engine(
     root = Path(__file__).resolve().parents[2]
     weights = root / "models" / "yolo11s.pt"
     if not weights.is_file():
-        weights = root / "scene-search-prototype" / "yolo11n.pt"
+        raise FileNotFoundError("Required YOLO11s weights missing")
     det = UltralyticsDetectorAdapter("yolo11s-960", weights, open_vocab=False, imgsz=960)
     emb = OpenCLIPAdapter("ViT-B-32", "laion2b_s34b_b79k")
     reranker = Qwen3VLRerankerAdapter(
@@ -146,45 +151,49 @@ def index_recording_fine_grained(
         raise FileNotFoundError(f"Recording file missing on disk: {vpath}")
 
     store_obj = fg_store or open_observation_store()
-    eng = engine or build_default_hybrid_engine(store_obj, enable_ocr=enable_ocr)
-
-    # Record durable job lifecycle in PostgreSQL when available
-    job_rec = None
-    worker_id = f"fg-worker-{os.getpid()}"
-    if hasattr(store_obj, "enqueue_fg_job") and expected_source_sha256:
-        job_rec = store_obj.enqueue_fg_job(
-            job_type="index_recording",
-            video_id=video_id,
-            camera_id=str(cam),
+    if hasattr(store_obj, "enqueue_fg_job"):
+        if not expected_source_sha256:
+            raise ValueError("Digest required for durable processing")
+        return store_obj.enqueue_fg_job(
+            job_type="index_recording", video_id=video_id, camera_id=str(cam),
             source_sha256=expected_source_sha256,
-            payload={"source_video_path": str(vpath), "sample_every_seconds": sample_every_seconds},
+            payload={"sample_every_seconds": sample_every_seconds, "max_frames": max_frames},
         )
-        claimed = store_obj.claim_fg_job(worker_id)
-        if claimed is not None:
-            job_rec = claimed
+    eng = engine or build_default_hybrid_engine(store_obj, enable_ocr=enable_ocr)
+    with GPUPrioritySlot():
+        return eng.index_video(vpath, video_id=video_id, camera_id=str(cam),
+                               sample_every_seconds=sample_every_seconds, enable_tiles=True,
+                               enable_ocr=enable_ocr, max_frames=max_frames,
+                               expected_sha256=expected_source_sha256)
 
-    try:
-        with GPUPrioritySlot(high_priority=False):
-            report = eng.index_video(
-                vpath,
-                video_id=video_id,
-                camera_id=str(cam),
-                sample_every_seconds=sample_every_seconds,
-                enable_tiles=True,
-                enable_ocr=enable_ocr,
-                max_frames=max_frames,
-            )
-        if expected_source_sha256 and report.get("source_sha256") != expected_source_sha256:
-            raise ValueError(
-                f"Source SHA-256 mismatch for {video_id}: expected {expected_source_sha256[:12]}, got {report.get('source_sha256', '')[:12]}"
-            )
-        if job_rec and hasattr(store_obj, "finish_fg_job"):
-            store_obj.finish_fg_job(job_rec["job_id"], worker_id, status="ready", result=report)
+
+def publish_claim(store, engine, job, worker_id):
+    """One transaction publishes evidence and completion or neither, fenced by lease."""
+    import copy
+    from contextlib import nullcontext
+    from src.stage12 import configured_path, app_setting
+
+    with GPUPrioritySlot(), store._connect() as conn:
+        row = conn.execute("""SELECT v.local_video_path FROM video_recordings v
+            JOIN app_recordings a USING(video_id)
+            WHERE v.video_id=%s AND v.camera_id=%s AND a.source_sha256=%s
+            FOR KEY SHARE OF v,a""", (job["video_id"], job["camera_id"], job["source_sha256"])).fetchone()
+        if not row:
+            raise ValueError("Recording binding mismatch")
+        root = configured_path(app_setting("JARVISTRACE_STORAGE_ROOT","scene-search-prototype/videos/managed"))
+        path = Path(row["local_video_path"]).resolve(strict=True)
+        if not path.is_relative_to(root):
+            raise ValueError("Unmanaged recording")
+        writer = copy.copy(store)
+        writer._connect = lambda **kw: nullcontext(conn)
+        scoped = copy.copy(engine)
+        scoped.store = writer
+        payload = job["payload"]
+        report = scoped.index_video(path, video_id=job["video_id"], camera_id=job["camera_id"],
+            sample_every_seconds=float(payload.get("sample_every_seconds", 2.0)),
+            enable_tiles=True, enable_ocr=False, max_frames=int(payload.get("max_frames", 120)),
+            expected_sha256=job["source_sha256"])
+        if not report["frames_sampled"] or not writer.finish_fg_job(
+                job["job_id"], worker_id, status="ready", result=report):
+            raise RuntimeError("Empty index or expired lease")
         return report
-    except Exception as exc:
-        logger.exception("Fine-grained indexing failed for %s (%s)", video_id, type(exc).__name__)
-        if job_rec and hasattr(store_obj, "finish_fg_job"):
-            store_obj.finish_fg_job(
-                job_rec["job_id"], worker_id, status="failed", error_message=f"{type(exc).__name__}: {exc}"
-            )
-        raise

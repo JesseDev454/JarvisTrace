@@ -1284,8 +1284,6 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
     from src.fine_grained.api_router import build_fine_grained_router
 
     def _fg_allowed_cameras(user):
-        if user.get('role') == 'administrator':
-            return None
         return list(user.get('cameras', []))
 
     app.include_router(

@@ -8,7 +8,7 @@ param(
     [int]$VisionWorkerPort = 8780,
     [string]$MediaMTXPath = "",
     [switch]$StartVisionWorker = $false,
-    [switch]$EnableFineGrained = $true,
+    [switch]$EnableFineGrained = $false,
     [switch]$Offline = $true
 )
 $ErrorActionPreference = "Stop"
@@ -25,6 +25,9 @@ if ($Offline) {
     $env:YOLO_AUTOINSTALL = "false"
 }
 if ($EnableFineGrained) {
+    if (!$StartVisionWorker) { throw "EnableFineGrained requires StartVisionWorker" }
+    $env:JARVISTRACE_FG_BACKEND = "postgres"
+    $env:JARVISTRACE_VISION_JOB_LOOP = "1"
     $env:JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING = "1"
 }
 
@@ -48,6 +51,7 @@ $apiProc = Start-Process -FilePath $VenvPy -ArgumentList @("-m", "src.stage12", 
 
 $pids.api = $apiProc.Id
 if ($MediaMTXPath -and (Test-Path $MediaMTXPath)) {
+    $env:JARVISTRACE_MEDIAMTX_HOOK_PORT = "$Port"
     $mtxCfg = Join-Path $RepoRoot "config\mediamtx\mediamtx.yml"
     $mtxProc = Start-Process -FilePath $MediaMTXPath -ArgumentList @($mtxCfg) `
         -WorkingDirectory $RepoRoot -PassThru -WindowStyle Hidden

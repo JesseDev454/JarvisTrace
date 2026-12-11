@@ -3,7 +3,7 @@
 Runs inside the Docker ``vision-worker`` container (or standalone on Windows/Linux GPU hosts)
 so that:
 1. Only ONE process holds the NVIDIA CUDA context and ``GPUResourceManager`` budget (5,800 MiB).
-2. Interactive fine-grained search & reference-image requests preempt background indexing cleanly.
+2. Interactive fine-grained search & reference-image requests take priority at job boundaries.
 3. Durable PostgreSQL ``fg_inference_jobs`` are processed asynchronously with lease recovery and
    bounded retries without ever blocking or crashing live MediaMTX video recording.
 
@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 class InternalSearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     query: str = Field(..., min_length=1, max_length=1000)
-    camera_ids: list[str] | None = None
+    camera_ids: list[str] = Field(min_length=1)
     video_ids: list[str] | None = None
     start_seconds: float | None = Field(default=None, ge=0.0)
     end_seconds: float | None = Field(default=None, ge=0.0)
@@ -53,20 +53,9 @@ class InternalSearchRequest(BaseModel):
 class InternalReferenceImageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     image_png_b64: str = Field(..., min_length=16, max_length=20_000_000)
-    camera_ids: list[str] | None = None
+    camera_ids: list[str] = Field(min_length=1)
     video_ids: list[str] | None = None
     limit: int = Field(default=10, ge=1, le=50)
-
-
-class InternalIndexRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    video_id: str = Field(..., min_length=1, max_length=256)
-    camera_id: str = Field(..., min_length=1, max_length=128)
-    source_video_path: str = Field(..., min_length=1, max_length=1024)
-    source_sha256: str = Field(default="", max_length=128)
-    sample_every_seconds: float = Field(default=2.0, ge=0.25, le=30.0)
-    max_frames: int = Field(default=120, ge=1, le=1000)
-    synchronous: bool = False
 
 
 def create_vision_worker_app(
@@ -91,53 +80,48 @@ def create_vision_worker_app(
             return engine_holder["engine"]
 
     def _verify_internal_auth(request: Request) -> None:
-        if not token:
-            host = request.client.host if request.client else ""
-            if host not in {"127.0.0.1", "::1", "testclient"}:
-                raise HTTPException(403, "Internal worker token required for non-loopback requests")
-            return
+        if not token or token.startswith("CHANGE_ME"):
+            raise HTTPException(503, "Worker authentication unavailable")
         auth = request.headers.get("Authorization", "")
         if not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:], token):
             raise HTTPException(401, "Invalid internal vision-worker bearer token")
 
     def _job_loop() -> None:
-        worker_id = f"vision-worker-{os.getpid()}"
+        import uuid
+        worker_id = uuid.uuid4().hex
         while not stop_event.is_set():
             if not hasattr(fg_store, "claim_fg_job"):
                 stop_event.wait(5.0)
                 continue
+            job = None
             try:
                 job = fg_store.claim_fg_job(worker_id)
                 if job is None:
                     stop_event.wait(2.0)
                     continue
-                payload = job["payload"]
-                eng = _get_engine()
-                with GPUPrioritySlot(high_priority=False):
-                    report = eng.index_video(
-                        payload["source_video_path"],
-                        video_id=job["video_id"],
-                        camera_id=job["camera_id"],
-                        sample_every_seconds=float(payload.get("sample_every_seconds", 2.0)),
-                        enable_tiles=True,
-                        enable_ocr=bool(payload.get("enable_ocr", False)),
-                        max_frames=int(payload.get("max_frames", 120)),
-                    )
-                fg_store.finish_fg_job(job["job_id"], worker_id, status="ready", result=report)
+                from src.fine_grained.worker_integration import publish_claim
+                publish_claim(fg_store, _get_engine(), job, worker_id)
             except Exception as exc:
-                logger.exception("Background vision-worker job failed: %s", type(exc).__name__)
+                logger.error("Background vision-worker job %s failed: %s", job and job["job_id"], type(exc).__name__)
                 try:
-                    if "job" in locals() and job is not None:
+                    if job is not None:
                         fg_store.finish_fg_job(
-                            job["job_id"], worker_id, status="failed", error_message=f"{type(exc).__name__}: {exc}"
+                            job["job_id"], worker_id, status="failed", error_message=type(exc).__name__
                         )
-                except Exception:
-                    pass
+                except Exception as failure:
+                    logger.error("Lease recovery required: %s", type(failure).__name__)
                 stop_event.wait(2.0)
 
     if start_background_loop or os.environ.get("JARVISTRACE_VISION_JOB_LOOP") == "1":
         t = threading.Thread(target=_job_loop, name="fg-vision-job-loop", daemon=True)
-        t.start()
+        @app.on_event("startup")
+        def start():
+            t.start()
+
+        @app.on_event("shutdown")
+        def stop():
+            stop_event.set()
+            t.join(timeout=10)
 
     @app.get("/internal/health")
     def internal_health(request: Request) -> dict[str, Any]:
@@ -175,8 +159,10 @@ def create_vision_worker_app(
     def internal_reference_image(body: InternalReferenceImageRequest, request: Request) -> dict[str, Any]:
         _verify_internal_auth(request)
         try:
-            raw = base64.b64decode(body.image_png_b64)
+            raw = base64.b64decode(body.image_png_b64, validate=True)
             with Image.open(BytesIO(raw)) as im:
+                if im.width * im.height > 16000000:
+                    raise ValueError("Reference too large")
                 rgb = np.asarray(im.convert("RGB"))
         except Exception:
             raise HTTPException(422, "Invalid encoded reference image") from None
@@ -188,34 +174,5 @@ def create_vision_worker_app(
                 video_ids=body.video_ids,
                 limit=body.limit,
             )
-
-    @app.post("/internal/index/recording")
-    def internal_index_recording(body: InternalIndexRequest, request: Request) -> dict[str, Any]:
-        _verify_internal_auth(request)
-        if not body.synchronous and hasattr(fg_store, "enqueue_fg_job"):
-            queued = fg_store.enqueue_fg_job(
-                job_type="index_recording",
-                video_id=body.video_id,
-                camera_id=body.camera_id,
-                source_sha256=body.source_sha256,
-                payload={
-                    "source_video_path": body.source_video_path,
-                    "sample_every_seconds": body.sample_every_seconds,
-                    "max_frames": body.max_frames,
-                },
-            )
-            return {"mode": "queued", **queued}
-        eng = _get_engine()
-        with GPUPrioritySlot(high_priority=False):
-            report = eng.index_video(
-                body.source_video_path,
-                video_id=body.video_id,
-                camera_id=body.camera_id,
-                sample_every_seconds=body.sample_every_seconds,
-                enable_tiles=True,
-                enable_ocr=False,
-                max_frames=body.max_frames,
-            )
-        return {"mode": "synchronous", **report}
 
     return app

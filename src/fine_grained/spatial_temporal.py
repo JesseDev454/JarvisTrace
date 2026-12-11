@@ -92,11 +92,55 @@ def evaluate_spatial_relation(
     return False, 0.0, diag
 
 
+def paired_motion_samples(rows):
+    """Return observation IDs with aligned image displacement in adjacent samples.
+
+    Compare the same two recording-local tracks at both endpoints. Reject ambiguous
+    frame assignments, missing samples, stationary endpoints and opposite movement.
+    This supports a motion cue only, never ownership or identity.
+    """
+    from collections import defaultdict
+    frames = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        frames[row["video_id"]][row["frame_idx"]].append(row)
+    supported = set()
+    for by_frame in frames.values():
+        last = {}
+        for frame in sorted(by_frame):
+            current = {}
+            for row in by_frame[frame]:
+                key = (row["category"].lower(), row["track_id"])
+                current[key] = None if key in current else row
+            shared = [k for k, v in current.items() if v and last.get(k)]
+            def delta(k):
+                a, b = last[k]["bbox_xyxy"], current[k]["bbox_xyxy"]
+                return tuple((b[i]+b[i+2]-a[i]-a[i+2])/2 for i in (0,1))
+            for obj in shared:
+                if obj[0] == "person" or not 0 < current[obj]["timestamp_s"]-last[obj]["timestamp_s"] <= 2.5:
+                    continue
+                dx, dy = delta(obj)
+                if math.hypot(dx, dy) < 20:
+                    continue
+                for person in shared:
+                    if person[0] != "person":
+                        continue
+                    px, py = delta(person)
+                    if (dx*px + dy*py <= 0 or math.hypot(px-dx,py-dy) > 0.5*math.hypot(dx,dy)):
+                        continue
+                    if all(bbox_iou(group[obj]["bbox_xyxy"],group[person]["bbox_xyxy"]) > 0
+                           for group in (last, current)):
+                        supported.update(group[obj]["observation_id"] for group in (last,current))
+                        break
+            last = current
+    return supported
+
+
 def evaluate_carrying_co_motion(
     obs_bbox_xyxy: Sequence[float],
     track_history: dict[str, Any] | None,
     frame_person_boxes: Sequence[Sequence[float]] = (),
     *,
+    paired_motion: bool = False,
     stationary_min_obs: int = 3,
     stationary_min_span_s: float = 4.0,
     stationary_max_disp_px: float = 15.0,
@@ -106,8 +150,7 @@ def evaluate_carrying_co_motion(
     Grounds dynamic carrying verbs in physical motion rather than single-frame VLM proximity:
     - If an object track is demonstrably stationary across multiple seconds (>=3 observations,
       >=4.0 s span, <15 px net displacement), active carrying is physically contradicted.
-    - If an object track moves (>=20 px displacement or status=='moved') alongside an adjacent
-      person box, co-motion evidence is positively confirmed.
+    - Require aligned displacement of the object and person at both sample endpoints.
     - For brief tracks (<3 observations or <4.0 s, e.g. rapid walk-through), motion cannot be
       disproved and the verdict stays neutral ('unobservable_brief_track') to preserve recall.
     """
@@ -140,7 +183,7 @@ def evaluate_carrying_co_motion(
             [f"stationary_object_contradicts_carrying(obs={obs_count}, span={span_s:.1f}s, disp={net_disp:.1f}px)"],
         )
 
-    if (status == "moved" or net_disp >= 20.0) and near_person:
+    if paired_motion and near_person:
         return (
             "co_motion_verified",
             1.0,

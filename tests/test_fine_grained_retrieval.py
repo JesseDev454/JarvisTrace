@@ -145,6 +145,17 @@ class FineGrainedCoreTests(unittest.TestCase):
         self.assertEqual(q6.primary_colors, [])
         self.assertEqual(q6.action_intent, "carrying")
 
+    def test_motion_needs_same_two_tracks_and_aligned_samples(self):
+        from src.fine_grained.spatial_temporal import paired_motion_samples
+        def pair(i, px, video="A"):
+            return [dict(video_id=video,frame_idx=i,timestamp_s=i,category=cat,track_id=j,
+                         observation_id=str(i)+cat,bbox_xyxy=box)
+                    for j,(cat,box) in enumerate([("person",[px,0,px+120,180]),
+                                                ("bag",[50+i*30,30,70+i*30,55])])]
+        self.assertEqual(paired_motion_samples(pair(0,0)+pair(1,30)), {"0bag","1bag"})
+        for rows in (pair(1,0),pair(1,-30),pair(1,30,"B"),pair(4,120),pair(1,30)*2):
+            self.assertEqual(paired_motion_samples(pair(0,0)+rows),set())
+
     def test_carrying_co_motion_contradicts_stationary_and_confirms_moving(self) -> None:
         person_box = [100.0, 100.0, 260.0, 420.0]
         obj_box = [220.0, 310.0, 290.0, 400.0]
@@ -157,7 +168,8 @@ class FineGrainedCoreTests(unittest.TestCase):
 
         # 2. Moving object co-located with person -> verified
         mov_hist = {"observation_count": 10, "first_seen_s": 0.0, "last_seen_s": 20.0, "net_displacement_px": 240.0, "status": "moved"}
-        st2, sc2, hits2, contras2 = evaluate_carrying_co_motion(obj_box, mov_hist, [person_box])
+        self.assertNotEqual(evaluate_carrying_co_motion(obj_box,mov_hist,[person_box])[0], "co_motion_verified")
+        st2, sc2, hits2, contras2 = evaluate_carrying_co_motion(obj_box, mov_hist, [person_box],paired_motion=True)
         self.assertEqual(st2, "co_motion_verified")
         self.assertEqual(sc2, 1.0)
         self.assertEqual(contras2, [])
@@ -207,8 +219,36 @@ class FineGrainedCoreTests(unittest.TestCase):
         enh = enhance_for_ocr_forensic(crisp)
         self.assertEqual(enh.shape, crisp.shape)
 
+    def test_reserve_not_bypassed_when_no_victim(self):
+        mgr = GPUResourceManager(headroom_mb=768)
+        mgr.free_device_mb = lambda: 1024
+        mgr.current_allocated_mb = lambda: 0
+        self.assertFalse(mgr.ensure_headroom(257))
+        self.assertTrue(mgr.ensure_headroom(256))
+
+    def test_interactive_waiter_precedes_next_index(self):
+        import threading
+        from src.fine_grained import worker_integration as wi
+        order = []
+        def enter(high):
+            with wi.GPUPrioritySlot(high_priority=high):
+                order.append(high)
+        with wi.GPUPrioritySlot():
+            threads = [threading.Thread(target=enter,args=(v,)) for v in (False,True)]
+            for t in threads:
+                t.start()
+            with wi._INTERACTIVE_COND:
+                self.assertTrue(wi._INTERACTIVE_COND.wait_for(lambda:wi._INTERACTIVE_WAITERS == 1,2))
+            self.assertEqual(order,[])
+        for t in threads:
+            t.join(2)
+        self.assertEqual(order,[True,False])
+
     def test_gpu_resource_manager_eviction_and_oom_fallback(self) -> None:
         mgr = GPUResourceManager(vram_budget_mb=1000.0, allow_cpu_fallback=True)
+        # Simulate board capacity independently of active desktop workloads.
+        mgr.free_device_mb = lambda: 2000
+        mgr.current_allocated_mb = lambda: 0
         mgr.acquire("m1", lambda d: {"id": 1}, estimated_vram_mb=600.0, prefer_device="cuda:0")
         mgr.acquire("m2", lambda d: {"id": 2}, estimated_vram_mb=600.0, prefer_device="cuda:0")
         self.assertGreaterEqual(mgr.status()["eviction_count"], 1)
@@ -379,10 +419,15 @@ class FineGrainedApiSecurityTests(unittest.TestCase):
         self.assertEqual(vw_client.get("/internal/health", headers={"Authorization": "Bearer wrong"}).status_code, 401)
 
         hdrs = {"Authorization": "Bearer tok-secret-123"}
+        self.assertEqual(vw_client.post("/internal/index/recording", headers=hdrs, json={}).status_code, 404)
+        closed = create_vision_worker_app(store=fg_store, engine=_StubEngine(), internal_token="")
+        self.assertEqual(TestClient(closed).get("/internal/health").status_code, 503)
         r_h = vw_client.get("/internal/health", headers=hdrs)
         self.assertEqual(r_h.status_code, 200)
         self.assertEqual(r_h.json()["service"], "vision-worker")
 
+        for body in ({"query":"bag"}, {"query":"bag","camera_ids":[]}, {"query":"bag","camera_ids":None}):
+            self.assertEqual(vw_client.post("/internal/search/fine-grained", headers=hdrs,json=body).status_code,422)
         r_s = vw_client.post(
             "/internal/search/fine-grained",
             headers=hdrs,
@@ -543,6 +588,49 @@ class PostgresFineGrainedPersistenceTests(unittest.TestCase):
         self.assertEqual(c2["attempt_count"], 2)
         self.assertTrue(self.pg_store.finish_fg_job(j["job_id"], "w2", status="ready", result={"observations": 1}))
         self.assertIsNone(self.pg_store.claim_fg_job("w3"))
+
+
+    def test_expired_claim_duplicate_and_restart(self):
+        store = self.pg_store
+        args = dict(job_type="index_recording", video_id="clip", camera_id="cam",
+                    source_sha256="f"*64, max_attempts=2)
+        first = store.enqueue_fg_job(**args)
+        self.assertEqual(first, store.enqueue_fg_job(**args))
+        for owner in ("first", "restart"):
+            claim = store.claim_fg_job(owner)
+            self.assertEqual(claim["job_id"], first["job_id"])
+            self.assertIsNone(store.claim_fg_job("concurrent"))
+            with store._connect() as db:
+                db.execute("UPDATE fg_inference_jobs SET lease_expires_at=now()-interval '1 second'")
+            self.assertFalse(store.finish_fg_job(first["job_id"],owner,status="ready"))
+        self.assertIsNone(store.claim_fg_job("final"))
+        self.assertEqual(store.enqueue_fg_job(**args)["status"], "failed")
+
+    def test_publication_rolls_back_on_lease_loss(self):
+        from src.fine_grained.worker_integration import publish_claim
+        from unittest.mock import patch
+        import os
+        store = self.pg_store
+        path = Path(self.tmp.name)/"clip.mp4"
+        path.write_bytes(b"test")
+        with store._connect() as db:
+            db.execute("INSERT INTO video_recordings(video_id,local_video_path,camera_id,fps,duration_seconds) VALUES ('clip',%s,'cam',24,1)", (str(path),))
+            db.execute("INSERT INTO app_recordings(video_id,filename,source_type,source_sha256,status,coverage_end_seconds) VALUES ('clip','clip.mp4','upload',%s,'queued',0)", ("e"*64,))
+        store.enqueue_fg_job(job_type="index_recording", video_id="clip", camera_id="cam",source_sha256="e"*64)
+        job=store.claim_fg_job("owner")
+        class Fault:
+            def index_video(self, *args, **kwargs):
+                self.store.upsert_frame_embedding(frame_id="frame", camera_id="cam",video_id="clip",
+                    source_sha256="e"*64, source_video_path=str(path),frame_idx=0,timestamp_s=0,duration_s=1,
+                    frame_path="frame.jpg",tile_id="full",tile_bbox_xyxy=[0,0,10,10],
+                    semantic_model="test",semantic_vec=np.ones(512))
+                return {"frames_sampled":1}
+        with patch.dict(os.environ,JARVISTRACE_STORAGE_ROOT=self.tmp.name):
+            with self.assertRaisesRegex(RuntimeError,"expired lease"):
+                publish_claim(store,Fault(),job,"wrong")
+            self.assertEqual(store.stats()["frame_tiles"],0)
+            publish_claim(store,Fault(),job,"owner")
+            self.assertEqual(store.stats()["frame_tiles"],1)
 
 
 if __name__ == "__main__":

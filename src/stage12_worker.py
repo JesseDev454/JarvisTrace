@@ -91,11 +91,11 @@ def process_next(
             # Fine-grained indexing is strictly isolated so AI failures never block recording or playback
             try:
                 if fg_indexer is not None:
-                    fg_indexer(job['video_id'], expected_source_sha256=job['source_sha256'])
+                    fg_result = fg_indexer(job['video_id'], expected_source_sha256=job['source_sha256'])
                 else:
                     from src.fine_grained.worker_integration import index_recording_fine_grained
-                    index_recording_fine_grained(job['video_id'], expected_source_sha256=job['source_sha256'])
-                fg_status = 'ready'
+                    fg_result = index_recording_fine_grained(job['video_id'], expected_source_sha256=job['source_sha256'])
+                fg_status = (fg_result or {}).get('status', 'ready')
             except Exception:
                 logging.exception('Fine-grained indexing degraded for job %s; recording remains ready', job['job_id'])
                 fg_status = 'degraded_error'

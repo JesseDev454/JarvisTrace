@@ -30,6 +30,7 @@ from src.fine_grained.query_parser import CATEGORY_SYNONYMS, ParsedQuery, parse_
 from src.fine_grained.spatial_temporal import (
     analyze_track_history,
     evaluate_carrying_co_motion,
+    paired_motion_samples,
     extract_frame_spatial_relations,
 )
 
@@ -270,6 +271,8 @@ class HybridCCTVRetrievalEngine:
         model_key = f"{role}:{getattr(adapter, 'model_id', type(adapter).__name__)}"
 
         def _loader(_device: str) -> Any:
+            if hasattr(adapter, "device"):
+                adapter.device = _device
             adapter.load()
             return adapter
 
@@ -296,11 +299,17 @@ class HybridCCTVRetrievalEngine:
         enable_tiles: bool = True,
         enable_ocr: bool = True,
         max_frames: int = 120,
+        expected_sha256: str | None = None,
     ) -> dict[str, Any]:
         """Extract sampled frames, detect & track objects, score quality, embed, extract attributes & OCR."""
         t0 = time.perf_counter()
         vpath = Path(video_path).resolve(strict=True)
-        source_sha = hashlib.sha256(vpath.read_bytes()).hexdigest()
+        with vpath.open("rb") as stream:
+            source_sha = hashlib.file_digest(stream, "sha256").hexdigest()
+        if expected_sha256 and source_sha != expected_sha256:
+            raise ValueError("Source digest mismatch")
+        if not video_id or Path(video_id).name != video_id or video_id in {".", ".."}:
+            raise ValueError("Invalid recording ID")
 
         cap = cv2.VideoCapture(str(vpath))
         if not cap.isOpened():
@@ -342,6 +351,11 @@ class HybridCCTVRetrievalEngine:
                 sampled += 1
             frame_idx += 1
         cap.release()
+        if expected_sha256:
+            from src.playback_timing import verify_observation_path
+            if not sampled or not frame_count or frame_idx < frame_count - step_frames + 1:
+                raise ValueError("Incomplete sampling")
+            verify_observation_path(vpath, {i: t for i, t, _, _ in sampled_frames_meta})
         if duration_s <= 0.0 and sampled_frames_meta:
             duration_s = sampled_frames_meta[-1][1] + sample_every_seconds
 
@@ -403,7 +417,7 @@ class HybridCCTVRetrievalEngine:
                 best_tr = None
                 best_score = 0.0
                 for tr in active_tracks:
-                    if ts - tr["last_ts"] > max(4.0, sample_every_seconds * 4.0):
+                    if ts <= tr["last_ts"] or ts - tr["last_ts"] > max(4.0, sample_every_seconds * 4.0):
                         continue
                     if tr["category"].lower() != det.label.lower():
                         continue
@@ -565,9 +579,10 @@ class HybridCCTVRetrievalEngine:
             start_seconds=start_seconds,
             end_seconds=end_seconds,
         )
-        histories = self.store.load_track_histories(video_ids=video_ids)
+        histories = self.store.load_track_histories(video_ids=sorted({o["video_id"] for o in obs_rows}))
 
         # Pre-index same-frame person bounding boxes for grounded carrying co-motion checks
+        paired = paired_motion_samples(obs_rows) if parsed.action_intent == "carrying" else set()
         frame_persons: dict[tuple[str, int], list[list[float]]] = {}
         for o in obs_rows:
             if str(o.get("category", "")).lower() == "person":
@@ -616,7 +631,7 @@ class HybridCCTVRetrievalEngine:
             if parsed.action_intent == "carrying" and str(obs.get("category", "")).lower() != "person":
                 pboxes = frame_persons.get((obs["video_id"], int(obs["frame_idx"])), [])
                 co_status, _co_sc, co_hits, co_contras = evaluate_carrying_co_motion(
-                    obs["bbox_xyxy"], hist, pboxes
+                    obs["bbox_xyxy"], hist, pboxes, paired_motion=obs["observation_id"] in paired
                 )
 
             # Build transparent evidence breakdown (Section 11)
@@ -802,6 +817,10 @@ class HybridCCTVRetrievalEngine:
             if any(c.startswith("stationary_object_contradicts_carrying") for c in contras):
                 # Observable multi-second stationary trajectory cannot be overridden by a single-frame VLM logit or blur
                 outcome = "partial_match" if ch["category_score"] >= 0.60 else "no_reliable_match"
+            elif (parsed.action_intent == "carrying" and parsed.target_category
+                  and cand["source_channel"] == "object_observation" and ch["category_score"] <= 0.60):
+                # A related category and a nearby person cannot establish the requested object.
+                outcome = "partial_match" if ch["category_score"] else "no_reliable_match"
             elif (
                 parsed.action_intent == "carrying"
                 and cand["source_channel"] == "object_observation"

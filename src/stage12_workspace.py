@@ -268,6 +268,15 @@ class PostgresWorkspaceStore:
                 VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'queued')""",
                 (video_id,filename,source_type,source_sha256,capture_start,capture_timezone,coverage_start,coverage_start))
             conn.execute("INSERT INTO indexing_jobs(job_id,video_id) VALUES (%s,%s)", (job_id,video_id))
+            # Enqueue in the same transaction. Recording never waits for inference or RPC.
+            import os
+            if (os.getenv("JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING") == "1"
+                    and os.getenv("JARVISTRACE_FG_BACKEND") == "postgres"):
+                from src.fine_grained.pg_store import PostgresObservationStore
+                PostgresObservationStore(connect=lambda: nullcontext(conn)).enqueue_fg_job(
+                    job_type="index_recording", video_id=video_id, camera_id=camera_id,
+                    source_sha256=source_sha256,
+                    payload={"sample_every_seconds": float(os.getenv("JARVISTRACE_FG_SAMPLE_SECONDS", "2"))})
             if segment_event:
                 conn.execute("""INSERT INTO mediamtx_segment_events(event_id,camera_id,source_sha256,video_id,notified_at)
                     VALUES (%s,%s,%s,%s,%s)""",(segment_event[0],camera_id,source_sha256,video_id,segment_event[1] if len(segment_event)>1 else None))

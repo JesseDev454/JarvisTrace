@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import shutil
 import threading
+from contextlib import nullcontext
 import time
 from typing import Any, Callable
 
@@ -256,13 +257,13 @@ def build_fine_grained_router(
         except HTTPException:
             audit.record(
                 actor_user_id=actor_id, actor_role=actor_role, action="fine_grained_search",
-                outcome="denied_camera_scope", detail={"requested_camera": body.camera_id},
+                outcome="denied_camera_scope", camera_scope=[], detail={"requested_camera": body.camera_id},
             )
             raise
 
         video_scope = [body.video_id] if body.video_id else None
         eng = _get_engine()
-        with GPUPrioritySlot(high_priority=True):
+        with (nullcontext() if isinstance(eng, RemoteVisionEngineClient) else GPUPrioritySlot(high_priority=True)):
             result = eng.search_text(
                 body.query,
                 camera_ids=cam_scope,
@@ -285,7 +286,7 @@ def build_fine_grained_router(
                 "latency_ms": result["latency_ms"],
             },
         )
-        return result
+        return _public_result(result)
 
     @router.post("/api/search/reference-image")
     async def reference_image_search(
@@ -318,6 +319,8 @@ def build_fine_grained_router(
             raise HTTPException(422, "Reference image file is empty")
         try:
             with Image.open(BytesIO(raw)) as pil_im:
+                if pil_im.width * pil_im.height > 16000000:
+                    raise ValueError("Reference too large")
                 pil_im.verify()
             with Image.open(BytesIO(raw)) as pil_im:
                 rgb = np.asarray(pil_im.convert("RGB"))
@@ -329,7 +332,7 @@ def build_fine_grained_router(
 
         eng = _get_engine()
         video_scope = [video_id] if video_id else None
-        with GPUPrioritySlot(high_priority=True):
+        with (nullcontext() if isinstance(eng, RemoteVisionEngineClient) else GPUPrioritySlot(high_priority=True)):
             result = eng.search_reference_image(rgb, camera_ids=cam_scope, video_ids=video_scope, limit=limit)
         audit.record(
             actor_user_id=actor_id,
@@ -343,7 +346,7 @@ def build_fine_grained_router(
                 "latency_ms": result["latency_ms"],
             },
         )
-        return result
+        return _public_result(result)
 
     @router.get("/api/fine-grained/audit-logs")
     def get_audit_logs(request: Request, limit: int = 50) -> dict[str, Any]:
@@ -354,3 +357,11 @@ def build_fine_grained_router(
         return {"entries": audit.tail(bounded)}
 
     return router
+
+
+def _public_result(value):
+    if isinstance(value, list):
+        return [_public_result(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _public_result(v) for k, v in value.items() if not k.endswith("_path")}
+    return value

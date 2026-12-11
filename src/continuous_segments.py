@@ -250,8 +250,8 @@ class SegmentProcessor:
                     expected_source_sha256=job['source_sha256'],
                     sample_every_seconds=float(os.environ.get('JARVISTRACE_FG_SAMPLE_SECONDS', '2.0')),
                 )
-                fg_status = f"ready:{fg_rep.get('observations_indexed', 0)}obs"
-                emit('fine_grained_segment_indexed', video_id=video_id, observations=fg_rep.get('observations_indexed', 0))
+                fg_status = fg_rep.get("status", "ready")
+                emit('fine_grained_segment_' + fg_status, video_id=video_id, observations=fg_rep.get('observations_indexed', 0))
             except Exception as exc:
                 fg_status = f"degraded:{type(exc).__name__}"
                 emit('fine_grained_segment_error', video_id=video_id, error_type=type(exc).__name__)

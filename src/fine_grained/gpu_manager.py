@@ -149,9 +149,11 @@ class GPUResourceManager:
         vram_budget_mb: float = 5800.0,
         device_index: int = 0,
         allow_cpu_fallback: bool = True,
+        headroom_mb: float = 768.0,
     ) -> None:
         self.vram_budget_mb = float(vram_budget_mb)
         self.device_index = int(device_index)
+        self.headroom_mb = max(0.0, float(headroom_mb))
         self.allow_cpu_fallback = bool(allow_cpu_fallback)
         self._lock = threading.RLock()
         self._loaded: OrderedDict[str, LoadedModelEntry] = OrderedDict()
@@ -171,7 +173,11 @@ class GPUResourceManager:
             import torch
             if torch.cuda.is_available():
                 free, _ = torch.cuda.mem_get_info(self.device_index)
-                return free / (1024 ** 2)
+                free_mb = free / (1024 ** 2)
+                board = read_nvml_stats(self.device_index)
+                if board:
+                    free_mb = min(free_mb, board["nvml_total_mb"] - board["nvml_used_mb"])
+                return max(0, free_mb)
         except Exception:
             pass
         return self.vram_budget_mb
@@ -200,14 +206,14 @@ class GPUResourceManager:
                 tracked_est = sum(e.estimated_vram_mb for e in self._loaded.values())
                 used = max(allocated, tracked_est)
                 free_hw = self.free_device_mb()
-                if (used + needed_mb <= self.vram_budget_mb) and (free_hw >= min(needed_mb + 768.0, self.vram_budget_mb)):
+                if (used + needed_mb <= self.vram_budget_mb) and (free_hw >= needed_mb + self.headroom_mb):
                     return True
                 victim = next(
                     (mid for mid, entry in self._loaded.items() if not entry.pinned and mid not in exclude),
                     None,
                 )
                 if victim is None:
-                    return (used + needed_mb) <= self.vram_budget_mb
+                    return False
                 logger.info("Evicting GPU model '%s' to make room for %.1f MiB", victim, needed_mb)
                 self._evict_entry(victim)
 
@@ -306,6 +312,7 @@ class GPUResourceManager:
             return {
                 "vram_budget_mb": self.vram_budget_mb,
                 "current_allocated_mb": round(self.current_allocated_mb(), 2),
+                "headroom_mb": self.headroom_mb,
                 "free_device_mb": round(self.free_device_mb(), 2),
                 "eviction_count": self._eviction_count,
                 "loaded_models": [
@@ -330,5 +337,6 @@ def get_gpu_manager(vram_budget_mb: float = 5800.0) -> GPUResourceManager:
     global _GLOBAL_MANAGER
     with _GLOBAL_LOCK:
         if _GLOBAL_MANAGER is None:
-            _GLOBAL_MANAGER = GPUResourceManager(vram_budget_mb=vram_budget_mb)
+            import os
+            _GLOBAL_MANAGER = GPUResourceManager(vram_budget_mb=float(os.getenv("JARVISTRACE_VRAM_BUDGET_MB", vram_budget_mb)))
         return _GLOBAL_MANAGER

@@ -12,12 +12,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg libgl1 libglib2.0-0 curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt \
-    fastapi uvicorn psycopg[binary] pgvector sqlalchemy alembic redis rq rapidfuzz python-multipart
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cu130 -r requirements.txt \
+    fastapi uvicorn psycopg[binary,pool] python-dotenv pgvector sqlalchemy alembic redis rq rapidfuzz python-multipart
 COPY src/ ./src/
 COPY migrations/ ./migrations/
 COPY alembic.ini ./
 COPY config/ ./config/
 COPY --from=frontend-builder /web/dist ./frontend/dist
 EXPOSE 8770
-CMD ["sh", "-c", "python -m src.stage10 migrate && uvicorn src.stage12:create_app --factory --host 0.0.0.0 --port 8770"]
+CMD ["sh", "-c", "python -m src.stage10 migrate && exec uvicorn src.stage12:create_app --no-proxy-headers --factory --host 127.0.0.1 --port 8770"]

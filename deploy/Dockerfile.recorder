@@ -1,0 +1,6 @@
+FROM bluenviron/mediamtx:1.21.3 AS recorder
+FROM python:3.12-alpine
+COPY --from=recorder /mediamtx /mediamtx
+COPY segment_hook.py /segment_hook.py
+COPY mediamtx-linux.yml /mediamtx.yml
+ENTRYPOINT ["/mediamtx","/mediamtx.yml"]

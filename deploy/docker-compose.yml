@@ -32,19 +32,19 @@ services:
       - internal
 
   mediamtx:
-    image: bluenviron/mediamtx:1.21.3
+    build:
+      context: .
+      dockerfile: Dockerfile.recorder
     restart: unless-stopped
+    network_mode: service:backend
     volumes:
-      - ../config/mediamtx/mediamtx.yml:/mediamtx.yml:ro
       - recordings_data:/recordings
     environment:
-      MTX_LOGLEVEL: info
-      JARVISTRACE_MEDIAMTX_TOKEN: ${JARVISTRACE_MEDIAMTX_TOKEN:?Set JARVISTRACE_MEDIAMTX_TOKEN in .env}
-    networks:
-      - internal
-      - cctv_lan
+      JARVISTRACE_MEDIAMTX_TOKEN: ${JARVISTRACE_MEDIAMTX_TOKEN:?Set hook token}
 
   backend:
+    ports:
+      - "127.0.0.1:${JARVISTRACE_HTTP_PORT:-8770}:80"
     build:
       context: ..
       dockerfile: deploy/Dockerfile.backend
@@ -68,27 +68,83 @@ services:
       JARVISTRACE_VISION_WORKER_URL: http://vision-worker:8780
       JARVISTRACE_FG_BACKEND: postgres
       JARVISTRACE_STORAGE_ROOT: /data/managed
+      JARVISTRACE_FG_ARTIFACTS: /data/fine_grained
       JARVISTRACE_FG_DB: /data/fine_grained/observations.sqlite3
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
     volumes:
       - recordings_data:/recordings
+      - ${JARVISTRACE_HF_HUB:-model_cache}:/root/.cache/huggingface/hub:ro
+      - ../models:/app/models:ro
       - managed_data:/data/managed
       - fg_index_data:/data/fine_grained
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/api/system/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/', timeout=3)"]
       interval: 15s
       timeout: 5s
       retries: 5
     networks:
       - internal
 
+  finalizations:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    network_mode: service:backend
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - recordings_data:/recordings
+    environment:
+      JARVISTRACE_MEDIAMTX_TOKEN: ${JARVISTRACE_MEDIAMTX_TOKEN:?Set hook token}
+    command:
+      - python
+      - -c
+      - |
+        import os, time
+        from src.continuous_segments import replay_finalizations
+        while True:
+            replay_finalizations("/recordings/.notifications", os.environ["JARVISTRACE_MEDIAMTX_TOKEN"], 8770)
+            time.sleep(15)
+
+  legacy-indexer:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.backend
+    command: ["python", "-m", "src.stage12_worker", "--fine-grained"]
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-jarvistrace}
+      DB_USER: ${DB_USER:-jarvistrace}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      JARVISTRACE_FG_BACKEND: postgres
+      JARVISTRACE_STORAGE_ROOT: /data/managed
+      JARVISTRACE_FG_ARTIFACTS: /data/fine_grained
+      HF_HUB_OFFLINE: "1"
+      CUDA_VISIBLE_DEVICES: ""
+    volumes:
+      - managed_data:/data/managed
+      - fg_index_data:/data/fine_grained
+      - ${JARVISTRACE_HF_HUB:-model_cache}:/root/.cache/huggingface/hub:ro
+      - ../models:/app/models:ro
+    networks: [internal]
+
   vision-worker:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.vision-worker
     restart: unless-stopped
+    stop_grace_period: 30s
     depends_on:
+      backend:
+        condition: service_healthy
       postgres:
         condition: service_healthy
       redis:
@@ -102,11 +158,12 @@ services:
       REDIS_URL: redis://redis:6379/0
       JARVISTRACE_INTERNAL_WORKER_TOKEN: ${JARVISTRACE_INTERNAL_WORKER_TOKEN:?Set JARVISTRACE_INTERNAL_WORKER_TOKEN in .env}
       JARVISTRACE_FG_BACKEND: postgres
-      JARVISTRACE_FG_ARTIFACTS: /data/fine_grained
+      JARVISTRACE_WARM_CLIP: "1"
       JARVISTRACE_VISION_JOB_LOOP: "1"
       JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING: "1"
       JARVISTRACE_VRAM_BUDGET_MB: ${JARVISTRACE_VRAM_BUDGET_MB:-5800}
       JARVISTRACE_STORAGE_ROOT: /data/managed
+      JARVISTRACE_FG_ARTIFACTS: /data/fine_grained
       JARVISTRACE_FG_DB: /data/fine_grained/observations.sqlite3
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
@@ -119,7 +176,7 @@ services:
     volumes:
       - managed_data:/data/managed
       - fg_index_data:/data/fine_grained
-      - model_cache:/root/.cache/huggingface
+      - ${JARVISTRACE_HF_HUB:-model_cache}:/root/.cache/huggingface/hub:ro
       - ../models:/app/models:ro
     deploy:
       resources:
@@ -153,14 +210,11 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    ports:
-      - "${JARVISTRACE_BIND_HOST:-127.0.0.1}:${JARVISTRACE_HTTP_PORT:-8770}:80"
+    network_mode: service:backend
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    networks:
-      - internal
 
 volumes:
   pg_data:

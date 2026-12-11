@@ -1,0 +1,33 @@
+# Local simulation profile. Bind enabled listeners to loopback. RTSP publishing
+# uses TCP only so MediaMTX does not open wildcard UDP or multicast listeners.
+rtsp: yes
+rtspTransports: [tcp]
+rtspAddress: 127.0.0.1:8554
+rtmp: no
+hls: yes
+hlsAddress: 127.0.0.1:8888
+hlsVariant: fmp4
+webrtc: yes
+webrtcAddress: 127.0.0.1:8889
+webrtcLocalUDPAddress: 127.0.0.1:8189
+webrtcIPsFromInterfaces: no
+webrtcAdditionalHosts: [127.0.0.1]
+srt: no
+moq: no
+api: yes
+apiAddress: 127.0.0.1:9997
+
+pathDefaults:
+  record: yes
+  recordPath: /recordings/%path/%s-%f
+  recordFormat: fmp4
+  recordPartDuration: 1s
+  recordMaxPartSize: 50M
+  recordSegmentDuration: 60s
+  # Set a duration such as 168h to expire MediaMTX staging files only.
+  # Preserve failed ingest files until they have been reconciled.
+  recordDeleteAfter: 0s
+  runOnRecordSegmentComplete: python /segment_hook.py
+
+paths:
+  all_others: {}

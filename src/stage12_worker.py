@@ -19,6 +19,10 @@ def _default_indexer(video_id, *, max_frames=300, expected_source_sha256=None):
                            output_root=Path('outputs/stage10'),expected_source_sha256=expected_source_sha256)
 
 
+from src.fine_grained.admission import before_claim
+
+
+@before_claim
 def process_next(
     store=None,
     *,

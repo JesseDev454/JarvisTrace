@@ -23,6 +23,8 @@ import threading
 import time
 from typing import Any
 
+from contextlib import contextmanager
+from src.fine_grained.admission import admission, Busy
 from fastapi import FastAPI, HTTPException, Request
 import numpy as np
 from PIL import Image
@@ -86,6 +88,35 @@ def create_vision_worker_app(
         if not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:], token):
             raise HTTPException(401, "Invalid internal vision-worker bearer token")
 
+    queue = threading.BoundedSemaphore(4)
+    warm = {"state": "disabled"}
+
+    @contextmanager
+    def interactive():
+        if not queue.acquire(blocking=False):
+            raise HTTPException(503, "Inference busy", headers={"Retry-After": "2"})
+        try:
+            with admission(3), GPUPrioritySlot(high_priority=True):
+                yield _get_engine()
+        except Busy:
+            raise HTTPException(503, "Inference busy", headers={"Retry-After": "2"}) from None
+        finally:
+            queue.release()
+
+    if os.getenv("JARVISTRACE_WARM_CLIP") == "1":
+        @app.on_event("startup")
+        def prewarm():
+            started = time.monotonic()
+            try:
+                with admission(5), GPUPrioritySlot():
+                    eng = _get_engine()
+                    eng._acquire_adapter("embedder", eng.embedder, estimated_vram_mb=700.0)
+                    eng.embedder.encode_texts(["object"])
+                warm.update(state="ready")
+            except Exception as exc:
+                warm.update(state="deferred", reason=type(exc).__name__)
+            warm.update(seconds=time.monotonic() - started)
+
     def _job_loop() -> None:
         import uuid
         worker_id = uuid.uuid4().hex
@@ -95,12 +126,15 @@ def create_vision_worker_app(
                 continue
             job = None
             try:
-                job = fg_store.claim_fg_job(worker_id)
+                with admission():
+                    job = fg_store.claim_fg_job(worker_id)
+                    if job is not None:
+                        from src.fine_grained.worker_integration import publish_claim
+                        publish_claim(fg_store, _get_engine(), job, worker_id)
                 if job is None:
                     stop_event.wait(2.0)
-                    continue
-                from src.fine_grained.worker_integration import publish_claim
-                publish_claim(fg_store, _get_engine(), job, worker_id)
+            except Busy:
+                stop_event.wait(1.0)
             except Exception as exc:
                 logger.error("Background vision-worker job %s failed: %s", job and job["job_id"], type(exc).__name__)
                 try:
@@ -129,7 +163,7 @@ def create_vision_worker_app(
         root = Path(__file__).resolve().parents[2]
         disk = shutil.disk_usage(root)
         return {
-            "status": "ok",
+            "status": "ok", "warmup": dict(warm),
             "service": "vision-worker",
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "offline_mode": os.environ.get("HF_HUB_OFFLINE") == "1",
@@ -142,8 +176,7 @@ def create_vision_worker_app(
     @app.post("/internal/search/fine-grained")
     def internal_search(body: InternalSearchRequest, request: Request) -> dict[str, Any]:
         _verify_internal_auth(request)
-        eng = _get_engine()
-        with GPUPrioritySlot(high_priority=True):
+        with interactive() as eng:
             return eng.search_text(
                 body.query,
                 camera_ids=body.camera_ids,
@@ -166,8 +199,7 @@ def create_vision_worker_app(
                 rgb = np.asarray(im.convert("RGB"))
         except Exception:
             raise HTTPException(422, "Invalid encoded reference image") from None
-        eng = _get_engine()
-        with GPUPrioritySlot(high_priority=True):
+        with interactive() as eng:
             return eng.search_reference_image(
                 rgb,
                 camera_ids=body.camera_ids,

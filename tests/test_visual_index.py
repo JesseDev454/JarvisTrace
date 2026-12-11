@@ -308,6 +308,7 @@ paths:
             with patch('src.stage12.open_database', connect), patch.dict(os.environ, {
                 'JARVISTRACE_MEDIAMTX_TOKEN': 'isolated-segment-fixture-token',
                 'JARVISTRACE_MEDIAMTX_RECORDINGS_ROOT': str(root / 'staging'),
+                'JARVISTRACE_FG_ARTIFACTS': str(root / 'evidence'),
             }):
                 app = create_app(store=PostgresWorkspaceStore(connect), storage_root=root / 'managed')
                 with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 12345)) as client:
@@ -337,6 +338,16 @@ paths:
                     self.assertEqual([row['video_id'] for row in candidates], [recording['video_id']])
                     self.assertEqual(retention_candidates('OTHER', 1, connect=connect), [])
                     candidate=candidates[0]
+                    from src.fine_grained.pg_store import PostgresObservationStore
+                    import numpy as np
+                    fg = PostgresObservationStore(connect=connect, artifacts_root=root/'evidence')
+                    artifact = root/'evidence'/'crops_and_frames'/recording['video_id']/'frame.jpg'
+                    artifact.parent.mkdir(parents=True)
+                    artifact.write_bytes(b'disposable sample')
+                    fg.upsert_frame_embedding(frame_id='temporary', camera_id='LIVE', video_id=recording['video_id'],
+                        source_sha256=candidate['source_sha256'],source_video_path=candidate['local_video_path'],
+                        frame_idx=0,timestamp_s=0,duration_s=6,frame_path=str(artifact),tile_id='full',
+                        tile_bbox_xyxy=[0,0,96,64],semantic_model='fixture',semantic_vec=np.ones(512))
                     from hashlib import sha256
                     from src.protected_derivatives import replace
                     payload = b'disposable derivative'
@@ -362,10 +373,14 @@ paths:
                     self.assertEqual(expire_with_index(candidate, root / 'managed',
                         held={recording['video_id']}, apply=True, connect=connect), ('held',0))
                     self.assertEqual(self.index.stats()['total_embeddings'],4)
+                    self.assertTrue(artifact.exists())
+                    self.assertEqual(len(fg.load_frames(camera_ids=['LIVE'])),1)
                     with connect(readonly=True) as conn:
                         self.assertEqual(conn.execute('SELECT count(*) AS n FROM protected_derivatives').fetchone()['n'], 1)
                     self.assertEqual(expire_with_index(candidate, root / 'managed',
                         apply=True, connect=connect), ('expired',4))
+                    self.assertFalse(artifact.exists())
+                    self.assertEqual(fg.load_frames(camera_ids=['LIVE']),[])
                     with connect(readonly=True) as conn:
                         self.assertEqual(conn.execute('SELECT count(*) AS n FROM protected_derivatives').fetchone()['n'], 0)
                     self.assertEqual(self.index.stats()['total_embeddings'],0)

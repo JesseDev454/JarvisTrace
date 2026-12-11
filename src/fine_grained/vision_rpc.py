@@ -53,7 +53,8 @@ class RemoteVisionEngineClient:
                 detail = err_body.get("detail", detail)
             except Exception:
                 pass
-            raise HTTPException(status_code=exc.code, detail=f"Vision worker error: {detail}") from None
+            raise HTTPException(status_code=exc.code, detail=f"Vision worker error: {detail}",
+                                headers={"Retry-After": "2"} if exc.code == 503 else None) from None
         except (URLError, TimeoutError, OSError) as exc:
             raise HTTPException(
                 status_code=503,

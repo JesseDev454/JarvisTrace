@@ -132,6 +132,9 @@ paths:
         launch("vision",[sys.executable,"-m","uvicorn","src.fine_grained.vision_worker_app:create_vision_worker_app",
             "--factory","--port",str(rpc),"--host","127.0.0.1"],rpc)
         assert c.get(f"http://127.0.0.1:{rpc}/internal/health").status_code == 401
+        info["startup"] = c.get(f"http://127.0.0.1:{rpc}/internal/health",
+            headers={"Authorization": "Bearer "+token}).raise_for_status().json()["warmup"]
+        print("Warmup", info["startup"])
         wait_for(lambda: state()["attempt_count"] == 2,60)
         during = time.monotonic()
         concurrent = c.post("/api/search/fine-grained",json=dict(
@@ -140,6 +143,14 @@ paths:
         info["overlap_status"] = concurrent.status_code
         print("During recovery", concurrent.status_code,info["overlap_request_ms"])
         wait_for(lambda: state()["status"] in ("ready","failed"),360)
+        if concurrent.status_code == 503:
+            assert concurrent.headers.get("Retry-After") == "2"
+            assert "Inference busy" in concurrent.text
+            retry = c.post("/api/search/fine-grained", json=dict(
+                query="backpack", camera_id=key, video_id=vid, use_reranker=False))
+            retry.raise_for_status()
+            assert retry.json()["accepted_count"] > 0
+            info["after_ready_retry"] = retry.status_code
         print(state())
         assert state()["status"] == "ready"
         info["cold_worker_to_ready_upper_bound_s"] = time.monotonic()-start
@@ -175,7 +186,7 @@ paths:
         assert c.get(rec["playback_url"]).status_code == 403
         info.update(stage12=processed,search_ms=latencies, timestamp=ts, binding=state(), sha256=hashlib.sha256(video).hexdigest())
         (run/"evidence.json").write_text(json.dumps(info,indent=2,default=str))
-        assert concurrent.status_code == 200
+        assert concurrent.status_code == 200 or info.get("after_ready_retry") == 200
         print("PASS",info)
 
 

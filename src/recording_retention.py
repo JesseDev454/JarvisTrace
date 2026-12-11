@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import re
 import stat
+import os
+import shutil
 
 from src.pg_config import open_database
 from src.stage12_ingest import sha256_file
@@ -70,7 +72,29 @@ def expire_with_index(row, root, *, held=(), apply=False, connect=open_database)
                                (row['video_id'],row['source_sha256'])).rowcount
         conn.execute('DELETE FROM protected_derivatives WHERE video_id=%s AND source_sha256=%s',
                      (row['video_id'],row['source_sha256']))
+        for table in ("fg_inference_jobs", "fg_track_events", "fg_track_histories",
+                      "fg_frames", "fg_observations"):
+            conn.execute(f"DELETE FROM {table} WHERE video_id=%s", (row["video_id"],))
+        # Holding the recording lock fences publication. Missing originals are
+        # eligible for another cleanup pass if a prior filesystem action failed.
+        if not remove_fg_files(row["video_id"]):
+            result = "derivative_cleanup_pending"
     return result, removed
+
+
+def remove_fg_files(video_id):
+    if not re.fullmatch(r"mtx_[a-f0-9]{32}", video_id):
+        return False
+    base = Path(os.environ.get("JARVISTRACE_FG_ARTIFACTS", "outputs/fine_grained")).resolve()
+    directory = base / "crops_and_frames" / video_id
+    try:
+        if directory.resolve() != directory or directory.is_symlink():
+            return False
+        if directory.exists():
+            shutil.rmtree(directory)
+        return True
+    except (OSError, RuntimeError):
+        return False
 
 
 def main():

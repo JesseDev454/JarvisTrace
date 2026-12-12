@@ -1,5 +1,7 @@
 # Gate B recovery — 12 December 2026
 
+> [Latest Gate B handover](GATE_B_B9.md) supersedes earlier transfer and deployment status. Eight pinned offline CPU inference checks and the bounded Docker replay passed. Candidate quality and physical validation remain open.
+
 > **12 December 2026 · follow-up** [Review checkpoint and reproduction](GATE_B_REVIEW.md) supersedes earlier status below. Native search with Compose PostgreSQL and Linux recorder transport verified separately. Full GPU Compose, controlled reranking and physical validation remain open. No Level 5 or production promotion.
 
 > **12 December 2026 · current status** Continue from engineering checkpoint 8a109f0. Recovery 384b82d is intentionally unverified. The final isolated run 418e578a11 includes lease recovery, 25 frame vectors, 41 observation vectors and revocation. See the handover for outstanding gates. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.

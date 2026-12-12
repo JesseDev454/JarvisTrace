@@ -1,6 +1,8 @@
 # Gate B recovery and independent verification · 12 December 2026
 
-> **12 December 2026 · follow-up** [Review checkpoint and reproduction](GATE_B_REVIEW.md) supersedes earlier status below. Native search with Compose PostgreSQL and Linux recorder transport verified separately. The [quiet GPU comparison](GATE_B_B4.md) is complete. Full GPU Compose and physical validation remain open. No Level 5 or production promotion.
+> [Latest Gate B handover](GATE_B_B9.md) supersedes earlier transfer and deployment status. Eight pinned offline CPU inference checks and the bounded Docker replay passed. Candidate quality and physical validation remain open.
+
+> **12 December 2026 · follow-up** [Review checkpoint and reproduction](GATE_B_REVIEW.md) supersedes earlier status below. Native search with Compose PostgreSQL and Linux recorder transport verified separately. The [quiet GPU comparison](GATE_B_B4.md) is complete. The short GPU Compose test passed. Physical validation remains open. No Level 5 or production promotion.
 
 **Level 4 retained. Gate B remains open. No production merge or deployment approval.** This report supersedes the December 11 implementation, installation and readiness summaries where they differ. All work is on rd/jarvistrace-fine-grained-retrieval. Baseline d84c020, recovery 384b82d, engineering checkpoint 8a109f0. The ignored outputs/gateB directory below is abbreviated G. Original experimental databases and reports remain separate. No new sealed evaluation was opened.
 

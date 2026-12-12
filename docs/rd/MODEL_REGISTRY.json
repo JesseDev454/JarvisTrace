@@ -1,6 +1,6 @@
 {
   "schema_version": "jarvistrace-model-registry-v1",
-  "updated_at_utc": "2026-12-12T15:23:32.009427+00:00",
+  "updated_at_utc": "2026-12-12T18:27:49.838832+00:00",
   "python_executable": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\.venv-vision\\Scripts\\python.exe",
   "models": [
     {
@@ -310,13 +310,23 @@
       "trust_remote_code": false,
       "purpose": "Sigmoid-calibrated fine-grained semantic embedding at 384px",
       "source": "https://huggingface.co/google/siglip2-base-patch16-384",
-      "status": "download_incomplete",
-      "offline_ready": false,
+      "status": "offline_cpu_smoke_passed",
+      "offline_ready": true,
       "gate_b": {
-        "error": "ReadTimeout",
         "deployment": false,
-        "followup_transfer": "ReadTimeout",
-        "resumed_transfer": "TimeoutError"
+        "weight_sha256": "ed72c0ace85020ae610fc817c2538b9cae5a477b012a50859c60af5b3ad30857",
+        "smoke": {
+          "model": "siglip2-base-patch16-384",
+          "revision": "f775b65a79762255128c981547af89addcfe0f88",
+          "frame_sha256": "611b8c511c454714146baf481c7352342bdb6feac3f9748d4a6510887d5c8dee",
+          "device": "cpu",
+          "kind": "image to text logits",
+          "shape": [
+            1,
+            2
+          ],
+          "finite": true
+        }
       }
     },
     {
@@ -330,13 +340,23 @@
       "trust_remote_code": false,
       "purpose": "High-resolution 512px sigmoid-calibrated fine-grained semantic embedding",
       "source": "https://huggingface.co/google/siglip2-base-patch16-512",
-      "status": "download_incomplete",
-      "offline_ready": false,
+      "status": "offline_cpu_smoke_passed",
+      "offline_ready": true,
       "gate_b": {
-        "error": "ReadTimeout",
         "deployment": false,
-        "followup_transfer": "TimeoutError",
-        "resumed_transfer": "TimeoutError"
+        "weight_sha256": "fe0e601c625e69eed8e73500d39e9b6164403fe03db8048e87913c3cefbbb3fe",
+        "smoke": {
+          "model": "siglip2-base-patch16-512",
+          "revision": "a89f5c5093f902bf39d3cd4d81d2c09867f0724b",
+          "frame_sha256": "611b8c511c454714146baf481c7352342bdb6feac3f9748d4a6510887d5c8dee",
+          "device": "cpu",
+          "kind": "image to text logits",
+          "shape": [
+            1,
+            2
+          ],
+          "finite": true
+        }
       }
     },
     {
@@ -350,13 +370,23 @@
       "trust_remote_code": false,
       "purpose": "Multimodal instruction-aware VLM embedding model (2B)",
       "source": "https://huggingface.co/Qwen/Qwen3-VL-Embedding-2B",
-      "status": "download_incomplete",
-      "offline_ready": false,
+      "status": "offline_cpu_smoke_passed",
+      "offline_ready": true,
       "gate_b": {
-        "error": "ReadTimeout",
         "deployment": false,
-        "followup_transfer": "ReadTimeout",
-        "resumed_transfer": "TimeoutError"
+        "weight_sha256": "c73fa9caeddeb3ff831d46c085a7a5708343248ca777e90f2d486964464509c1",
+        "smoke": {
+          "model": "qwen3-vl-embedding-2b",
+          "revision": "9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda",
+          "frame_sha256": "611b8c511c454714146baf481c7352342bdb6feac3f9748d4a6510887d5c8dee",
+          "device": "cpu",
+          "kind": "final token hidden state",
+          "shape": [
+            1,
+            2048
+          ],
+          "finite": true
+        }
       }
     },
     {
@@ -370,13 +400,23 @@
       "trust_remote_code": false,
       "purpose": "Query-conditioned cross-modal reranker with calibrated yes/no relevance logits",
       "source": "https://huggingface.co/Qwen/Qwen3-VL-Reranker-2B",
-      "status": "download_incomplete",
-      "offline_ready": false,
+      "status": "offline_cpu_smoke_passed",
+      "offline_ready": true,
       "gate_b": {
-        "error": "ReadTimeout",
         "deployment": false,
-        "followup_transfer": "TimeoutError",
-        "resumed_transfer": "TimeoutError"
+        "weight_sha256": "466ec01961061e9d7f804b4fb1625fb6f406106cd1567e026096d4736fa9d5b9",
+        "smoke": {
+          "model": "qwen3-vl-reranker-2b",
+          "revision": "4bd860ac4f15ad1897a214615cccc700f8f71818",
+          "frame_sha256": "611b8c511c454714146baf481c7352342bdb6feac3f9748d4a6510887d5c8dee",
+          "device": "cpu",
+          "kind": "next token logits",
+          "shape": [
+            1,
+            151936
+          ],
+          "finite": true
+        }
       }
     },
     {

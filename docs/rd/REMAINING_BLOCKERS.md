@@ -1,5 +1,7 @@
 # JARVIS Trace — Remaining Blockers & External Gates (Section 2 & Section 22)
 
+> [Latest Gate B handover](GATE_B_B9.md) supersedes earlier transfer and deployment status. Eight pinned offline CPU inference checks and the bounded Docker replay passed. Candidate quality and physical validation remain open.
+
 > **12 December 2026 · follow-up** [Review checkpoint and reproduction](GATE_B_REVIEW.md) supersedes earlier status below. Native search with Compose PostgreSQL and Linux recorder transport verified separately. The [quiet GPU comparison](GATE_B_B4.md) is complete. The [GPU Compose run](GATE_B_B7.md) closed B5 for a short simulated capture. See [the regression checkpoint](GATE_B_B8.md). Physical validation remains open. No Level 5 or production promotion.
 
 > **12 December 2026 · current status** M-02 has bounded native evidence. Full Linux Compose, prompted detector dependencies, full mixed-load reranking, retention, cross-process GPU admission and B1 physical sessions remain open. No unconditional Level 5. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.

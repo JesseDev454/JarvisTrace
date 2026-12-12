@@ -1,0 +1,344 @@
+{
+  "baseline": "7e0f638",
+  "packages": {
+    "torch": "2.14.0+cu130",
+    "torchvision": "0.29.0+cu130",
+    "transformers": "5.23.0",
+    "open_clip_torch": "3.3.0",
+    "opencv-python": "5.0.0.93",
+    "onnxruntime": "1.31.1",
+    "rapidocr-onnxruntime": "1.4.4",
+    "ultralytics": "8.4.202",
+    "scikit-learn": "1.9.1",
+    "romatch": "0.1.2",
+    "lightglue": "0.0"
+  },
+  "isolated_wheels": {
+    "huggingface_hub-0.36.0-py3-none-any.whl": "7bcc9ad17d5b3f07b57c78e79d527102d08313caa278a641993acddcb894548d",
+    "peft-0.22.0-py3-none-any.whl": "397f09710e3e1b6ad730211468839aa271732b51a50e99d4f44f2a6e8d9a9f0b",
+    "romatch-0.1.2-py3-none-any.whl": "4a9f1e21e9876aee471acddd0ae7092584d928a9f109b03a5344f859f5d67798",
+    "transformers-4.57.3-py3-none-any.whl": "c77d353a4851b1880191603d36acb313411d3577f6e2897814f333841f7003f4",
+    "tokenizers==0.22.2": "c9ea31edff2968b44a88f97d784c2f16dc0729b8b143ed004699ebca91f05c48",
+    "loguru==0.7.3": "31a33c10c8e1e10422bfd431aeb5d351c7cf7fa671e3c4df004162264b28220c",
+    "win32_setctime==1.2.0": "95d644c4e708aba81dc3704a116d8cbc974d70b3bdb8be1d150e36be6e9d1390"
+  },
+  "previous_pins": {
+    "yolo11n": {
+      "yolo11n.pt": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1"
+    },
+    "yolo11s": {
+      "yolo11s.pt": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5"
+    },
+    "yolo11m": {
+      "yolo11m.pt": "d5ffc1a674953a08e11a8d21e022781b1b23a19b730afc309290bd9fb5305b95"
+    },
+    "yoloe-11s-seg": {
+      "yoloe-11s-seg.pt": "8e439445c87338b79d9ce21dec109f4621e26df67e94d26ea1a98c1e64dce3e3"
+    },
+    "yoloe-26s-seg": {
+      "yoloe-26s-seg.pt": "48f24206bc8680d60cbbfa296b0140da849669b9515058b72f5a945142df0654"
+    },
+    "yolov8s-worldv2": {
+      "yolov8s-worldv2.pt": "9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792"
+    },
+    "grounding-dino-tiny": {
+      "added_tokens.json": "909e96cb32d92ce728a01bc99850cbba26196d74115c17ebeb019275412588f2",
+      "config.json": "eec82c5ab66e16df12a9a212e68ac011779927c2536cf9078658e35d85f0c67a",
+      "model.safetensors": "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3",
+      "preprocessor_config.json": "8454179ba95e2ad22947835aad7b45862a601fc0055ab88bf1ee70892d3aea60",
+      "special_tokens_map.json": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+      "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+      "tokenizer_config.json": "d40ab645b68211910b9170d22433d43186a6ec8ee6fd10ba170524b25bf4fb56",
+      "vocab.txt": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
+    },
+    "openclip-vit-b-32-laion2b": {
+      "open_clip_model.safetensors": "ac4f8c4b88af6d963118cbf40ad93176d092abbedfcb752601ae1866352656e6"
+    },
+    "qwen3-vl-2b-instruct": {
+      "config.json": "bec4b3d446efa05807365c9e1cec03ac590836879d02f3a6da879971154bdd3b",
+      "model.safetensors": "7de1838c87a5349b016c26a1c3f7d2bc400a3d485f95ef39a7059ffd734977a0",
+      "preprocessor_config.json": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516"
+    },
+    "dinov2-small": {
+      "config.json": "1809f83e3bdb1609a501a610ad4a742f4fd8ae44d72ca4aa0df52d1f2ac8628d",
+      "model.safetensors": "ae1e99fcefd534ed978cdeb8326f08030c96e28b7a81ffcbc98a857c84d14be1",
+      "preprocessor_config.json": "14e780d86fa1861f8751f868d7f45425b5feb55c38ca26f152ca5097ab30f828"
+    },
+    "mobileclip_blt.ts": "a67804d1b0f07b8b9a20c1761ec0847f34660f5fa338ec70e8f3fce68ed95e54",
+    "mobileclip2_b.ts": "35d7f213e4d75f38514e4656ad3cb91158bd33e3805d8ac349f23b186f66982f",
+    "clip/ViT-B-32.pt": "40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af"
+  },
+  "gate_b": {
+    "checkpoints": [
+      {
+        "model": "owlv2-base-patch16-ensemble",
+        "revision": "cfd3195ba4ea9592eec887ded089f4c08eff231d",
+        "verified": true,
+        "bytes": 619918824,
+        "state": "matches pinned download receipt"
+      },
+      {
+        "model": "omdet-turbo-swin-tiny",
+        "revision": "0baefcd002897ce30b1f5e840591fe0e7b99d3fb",
+        "verified": true,
+        "bytes": 461822656,
+        "state": "matches pinned download receipt"
+      },
+      {
+        "model": "siglip2-base-patch16-384",
+        "revision": "f775b65a79762255128c981547af89addcfe0f88",
+        "verified": true,
+        "bytes": 1501968264,
+        "state": "matches pinned download receipt"
+      },
+      {
+        "model": "siglip2-base-patch16-512",
+        "revision": "a89f5c5093f902bf39d3cd4d81d2c09867f0724b",
+        "verified": true,
+        "bytes": 1503344520,
+        "state": "matches pinned download receipt"
+      },
+      {
+        "model": "qwen3-vl-embedding-2b",
+        "revision": "9f2f7e710d6d81056aa5c0a4f04764fec6bb7bda",
+        "verified": true,
+        "bytes": 4255140312,
+        "state": "matches pinned download receipt"
+      },
+      {
+        "model": "qwen3-vl-reranker-2b",
+        "revision": "4bd860ac4f15ad1897a214615cccc700f8f71818",
+        "verified": true,
+        "bytes": 4255140312,
+        "state": "matches pinned download receipt"
+      },
+      {
+        "model": "florence-2-base",
+        "revision": "5ca5edf5bd017b9919c05d08aebef5e4c7ac3bac",
+        "verified": true,
+        "bytes": 463221266,
+        "state": "matches pinned download receipt"
+      },
+      {
+        "model": "sam2.1-hiera-tiny",
+        "revision": "de431c4043854a71d8101e17995dfe596bf101a5",
+        "verified": true,
+        "bytes": 155908064,
+        "state": "matches pinned download receipt"
+      }
+    ],
+    "verified": 8,
+    "bytes": 13216464218
+  },
+  "additional": {
+    "fg": {
+      "repo": "qihoo360/fg-clip2-base",
+      "revision": "430fbc8a912c86fd4de601381b6245a0edab22f0",
+      "license": "apache-2.0",
+      "files": {
+        "preprocessor_config.json": "1125703e5446d5b6ff4d5893a33bac128cdd21dc12e3dad2469a648fb0ae3bf7",
+        "special_tokens_map.json": "baec30ea10906f16adb8c18af7a34023002c1746542612b8b41c9f09e1351351",
+        "config.json": "030a2f607e2090c2bd580be40361f228e7849381f025e5e2dc8955c84d53fb8f",
+        "README.md": "6a45e6023625052c2d68f116c598fb48e2a9e8eb2f711b32f88d39435ef6d02f",
+        "configuration_fgclip2.py": "a554895ce535aacb123cbca527376b8bf97186201f80130d4925b44895674187",
+        "tokenizer_config.json": "607049b4766b302a66e31906a6b4729e01f623597c82262fb52e552f0d4f7fb4",
+        "modeling_fgclip2.py": "190fd0710336a885b74a1a2b3a7054824cd095d28348833ff45f5c0a3458c2d1",
+        "tokenizer.model": "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2",
+        "tokenizer.json": "58a1696e79c9d97937389ed116f552a15c84811d7b8023918b86f4bc5775b1b0",
+        "model.safetensors": "5328bf1538afb4b7f4aa844f749655285d0d79490f31a25aeefc5603d9b173fe"
+      }
+    },
+    "small_rec": {
+      "repo": "PaddlePaddle/PP-OCRv6_small_rec_onnx",
+      "revision": "b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+      "license": "apache-2.0",
+      "files": {
+        "README.md": "7d46dbd183ac09bd5a2e6b4577dcb29240751b1c00eb6813eca308d529f86806",
+        "inference.yml": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1",
+        "inference.json": "f0bf53c853937a917affdd74467472167727f8ab0f0f7bded01c4a16c27e46e6",
+        "inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"
+      }
+    },
+    "medium_rec": {
+      "repo": "PaddlePaddle/PP-OCRv6_medium_rec_onnx",
+      "revision": "50c7eacafc52fa7bcf4194e8cd08e46f8558504b",
+      "license": "apache-2.0",
+      "files": {
+        "README.md": "ebce8d28436623ecab4952e24935aed86b3f8ecaf8f8736b92d5544f60fae1e9",
+        "inference.yml": "991b700facf5b50a7de193468207d5f4255b538dde0d312ae3b7c7a9b6873129",
+        "inference.json": "0b2e25e990bd072f1bf77d59d67d508bce6c4bd44af6624e0fb27d6da2cd00e8",
+        "inference.onnx": "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba"
+      }
+    },
+    "small_det": {
+      "repo": "PaddlePaddle/PP-OCRv6_small_det_onnx",
+      "revision": "28fe5895c24fd108c19eb3e8479f4ab385fbfc62",
+      "license": "apache-2.0",
+      "files": {
+        "inference.yml": "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516",
+        "README.md": "e9403667f0f92055d8ce9e73a2beb1002fc489d9342697db74039eb7178bb5fb",
+        "inference.json": "89240f689a4a77aad75ef55a8df0a15c8e1d4980a327d17e58f24bbadde5aeab",
+        "inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"
+      }
+    },
+    "medium_det": {
+      "repo": "PaddlePaddle/PP-OCRv6_medium_det_onnx",
+      "revision": "61323801669c338b7891481ec7bac61ce31b576a",
+      "license": "apache-2.0",
+      "files": {
+        "inference.yml": "7298d5ead546584af2504d03355f881ac7a7bc0eb1e282d3e159277c1d0af871",
+        "README.md": "3046e3aab0194a2291bb3941c93b980c2b3a938a24a5be88354968f6d6187ac8",
+        "inference.json": "0f1a7ec35da36173529c7a60238b7f7919e3831929c3f700ad90ad4896adecd5",
+        "inference.onnx": "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1"
+      }
+    }
+  },
+  "local_sha256": {
+    "raft.pth": "01064c6dba73b0fc9fc8edf772248560a00a3acfd62ac6677e9eeebad9680e27",
+    "roma_indoor.pth": "4d3dca889ae1ef245123dc62aab914475c7bbf41f2c8002606450fb6cf2d91e6",
+    "dino.pth": "d5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428"
+  },
+  "sugar_revision": "0047054b243992f0fad63d6f64f7544862daf846",
+  "sugar_sample": [
+    {
+      "task": "replace_att",
+      "index": 0,
+      "sha256": "8b69da4f3b8f7657105ef920d1084d657a939a763c728e2178fc6a007a1e762f"
+    },
+    {
+      "task": "replace_att",
+      "index": 1,
+      "sha256": "6b92c69bab355b6355112014b745db91f09ecd591e0bf7d9f8da5fe40e1e03d7"
+    },
+    {
+      "task": "replace_att",
+      "index": 2,
+      "sha256": "b8fcea1fecb77c46986dcaf94629b90d8815c863ecfaa2925af8de74cf6fc78e"
+    },
+    {
+      "task": "replace_att",
+      "index": 3,
+      "sha256": "c1512cc65ba365778c4064c2f22798db1fccd96f127aeff2cdc0bb09ed1e6dc7"
+    },
+    {
+      "task": "replace_rel",
+      "index": 0,
+      "sha256": "431bf6f6a8153c8da75c77d1259af7c168d434585f26ba296198927a4960a4e3"
+    },
+    {
+      "task": "replace_rel",
+      "index": 1,
+      "sha256": "fa4a703a4b75abb75f2020f51c2bcbd021945e33f88356cdde2be9dd2c382cfb"
+    },
+    {
+      "task": "replace_rel",
+      "index": 2,
+      "sha256": "f050dfb982265cfd36b044a62ddff1c45f51fdbee63feac330ee2ae46bb2c560"
+    },
+    {
+      "task": "replace_rel",
+      "index": 3,
+      "sha256": "c6705a4c67e66c2c0da9f3f290cd0cb2b3995b4cec97afc794bb062a17d7a309"
+    },
+    {
+      "task": "swap_att",
+      "index": 0,
+      "sha256": "9547784399204c0db5185975b1caad2e9ecb10e8e3506e37bdd0bf9631ad82cd"
+    },
+    {
+      "task": "swap_att",
+      "index": 1,
+      "sha256": "cfb17d9544da7a2fdd6e3782297ee97c122708d87ae621be1e61c1ccc93c48b1"
+    },
+    {
+      "task": "swap_att",
+      "index": 2,
+      "sha256": "e23ac828a6b4eaa5c50ec93a33fba93e3a27a4b016ff4e56878d420968710cf3"
+    },
+    {
+      "task": "swap_att",
+      "index": 3,
+      "sha256": "3b01c2d37f4e03a559a45270a5b06b290823bf71bc713c615a01300e899375a7"
+    },
+    {
+      "task": "swap_obj",
+      "index": 0,
+      "sha256": "b632b1b397c179479415a06cc344b36e437da7d6589c4c8870e3b506ef9fe8f9"
+    },
+    {
+      "task": "swap_obj",
+      "index": 1,
+      "sha256": "16db46aa2d8549a820e9b3bc5f19ef9ecd67259e983a0ae7024aa7720e0c2033"
+    },
+    {
+      "task": "swap_obj",
+      "index": 2,
+      "sha256": "13276f8d15148d023ebcc28e52226350b95332533c778d1f87d44633e7c4304d"
+    },
+    {
+      "task": "swap_obj",
+      "index": 3,
+      "sha256": "81c836a2c877b44c79b0dbab615b3d07f6c7b2a98455e78554d57a6c9ed7e6ff"
+    },
+    {
+      "task": "add_att",
+      "index": 0,
+      "sha256": "6f51ea5ea5be7df989ac264225486516e39c1cf90fe8a9e01b83c62a26a44f6e"
+    },
+    {
+      "task": "add_att",
+      "index": 1,
+      "sha256": "f63c3917fa43ed573f7d1e147ac120b1198a3e9cdf57a46b02a19149f581c9fc"
+    },
+    {
+      "task": "add_att",
+      "index": 2,
+      "sha256": "4ee9bb8a8ac31522bd24dc3068760d4cf7a9255257ba38572ba5b4c750360c35"
+    },
+    {
+      "task": "add_att",
+      "index": 3,
+      "sha256": "ea743cbb2b8cd0a4166f713974f6f467dc72f7b33a0d2d43a955dd1e895a875b"
+    },
+    {
+      "task": "add_obj",
+      "index": 0,
+      "sha256": "c812b11f47fec3b967f3e3e00ad42b1005ff9acede996b5d10c32fbe4bd3cbf1"
+    },
+    {
+      "task": "add_obj",
+      "index": 1,
+      "sha256": "f050dfb982265cfd36b044a62ddff1c45f51fdbee63feac330ee2ae46bb2c560"
+    },
+    {
+      "task": "add_obj",
+      "index": 2,
+      "sha256": "997ac00cd26aff6a92717247dfb7ce7d5150a7281e61b7db8267833ea251c77d"
+    },
+    {
+      "task": "add_obj",
+      "index": 3,
+      "sha256": "c601be638b7641469dcb58adf5c14a04d8ebc349f6ca403be5bfd8ef2dfab49e"
+    },
+    {
+      "task": "replace_obj",
+      "index": 0,
+      "sha256": "1400efb8808a3d5b1621558375f13bbd0de4b38d3ee471ce5a5e26b1e46c7278"
+    },
+    {
+      "task": "replace_obj",
+      "index": 1,
+      "sha256": "9e8d0db88fca8eaca54dcfcd59ed183f6f3472c73137ab9973edcf9c96e8c0ca"
+    },
+    {
+      "task": "replace_obj",
+      "index": 2,
+      "sha256": "6f29db689ebb18bdf8fbb06524077f6e88e058e7d8d114483ec8dc8d43f76c65"
+    },
+    {
+      "task": "replace_obj",
+      "index": 3,
+      "sha256": "e69c9284d1daa751972b08af8edf17cefe5e610f83c046d9c824b7a38ada9cb0"
+    }
+  ]
+}

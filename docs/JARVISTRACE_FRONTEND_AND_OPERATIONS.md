@@ -56,7 +56,8 @@ be copied into the repository. The current workstation's binary is
 
 3. Back up the intended database, confirm the existing prototype schema, and
    apply additive migrations. The current Alembic head is
-   `0007_camera_configuration`: `0004_jarvistrace_workspace` adds workspace
+   [`0012_fg_runtime`](../migrations/versions/0012_fg_runtime.py). Earlier revisions include
+   `0004_jarvistrace_workspace`, which adds workspace
    accounts, cameras, recording metadata, and jobs; `0005_indexed_coverage_only`
    ensures queued and processing footage has no searchable coverage.
    `0006_crop_search` adds the administrator opt-in and crop evidence revision.

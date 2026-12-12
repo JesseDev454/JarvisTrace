@@ -1,107 +1,134 @@
-> Current project: **Text-Guided Surveillance Video Retrieval for Portable Objects**. Start with the [project audit](docs/PROJECT_AUDIT.md), [architecture](docs/ARCHITECTURE.md), [frontend and local operations guide](docs/JARVISTRACE_FRONTEND_AND_OPERATIONS.md), [Stage 9 review guide](docs/STAGE9_REVIEW.md), [Stage 10 PostgreSQL visual search](docs/STAGE10.md), [Stage 11 hybrid window search](docs/STAGE11.md), [Stage 12 search and playback](docs/STAGE12.md), and [Stage 13 G507 evaluation](docs/STAGE13.md). The legacy CLI and verification experiments below are preserved historical work; the removed verification module is not part of the current application plan.
+# JarvisTrace
 
-# Group 8 — Evidence-Guided Multi-Camera Visual Asset Retrieval System
+**Search surveillance footage in ordinary language and check each match against the original recording.**
 
-**Milestone 4: Reference Asset Anchoring, Multi-Factor Candidate Verification & OpenCLIP + ChromaDB Retrieval**
+An investigator looking for a *black backpack with white stripes* can narrow the search to authorized cameras and times, open a ranked moment, then inspect the object in the displayed frame. Where observations exist, the investigator can jump between recorded appearances and see where the evidence stops.
 
-## Overview & Problem Statement
+[Run locally](#run-locally) · [Architecture](#architecture) · [Verification](#verification) · [Object-level evaluation](#object-level-evaluation) · [Documentation](#documentation)
 
-Reviewing CCTV footage across multiple cameras to locate a misplaced physical asset (such as a laptop or bag) is slow and error-prone when the exact time or camera is unknown. Rather than requiring manual video scrubbing or over-claiming object identity across cameras, this system:
-1. Ingests prerecorded videos from multiple cameras with independent local tracking namespaces and deterministic source content fingerprints (`sha256`).
-2. Aligns cross-camera timelines **only** when explicit recording start datetimes (`--start-time`) or relative synchronization offsets (`--time-offset`) are provided — never inventing CCTV timestamps.
-3. Separates **raw detector confidence** from **heuristic within-camera track stability**, distinguishes **latest raw class detections** from **last strongly supported sightings**, and returns **`INCONCLUSIVE`** whenever cross-camera synchronization, tracking loss, simultaneous multi-camera sightings, or unlinked camera views prevent a verified final location.
-4. Supports **natural-language visual search** (e.g., `"black laptop"`, `"person holding a black laptop"`, `"black desk telephone"`) using **OpenCLIP** (`ViT-B-32`, `laion2b_s34b_b79k`) and **ChromaDB** over both **tight object crops (`crop`)** and **context-preserving regions (`context`)**, while keeping SQLite authoritative.
-5. Anchors a **reference asset track** across multiple representative appearance states (e.g., open on desk, peak confidence, closed/carried) and evaluates candidate tracks across 6 independent evidence factors, producing calibrated outcomes (`SUPPORTED_CANDIDATE`, `CONTRADICTED_CANDIDATE`, or `INCONCLUSIVE`) without ever fabricating probabilities or silently merging tracks.
+## From a description to footage
 
----
+| Step | What to do | What to check |
+| --- | --- | --- |
+| 1. Search footage | Enter a description and choose a camera, recording or time range. | Check which recordings have searchable coverage. |
+| 2. Review results | Compare ranked previews and open a timestamp. | Look for the requested item in the original scene. Similar backgrounds can produce misleading matches. |
+| 3. Analyze footage | Pause on a frame and select an available observation. | Check that the highlighted object has the features you described. Overlays are suppressed when frame timing cannot be verified. |
+| 4. View appearances | Jump between stored samples in the recording. | Gaps between observations leave visibility uncertain. Tracking identifiers are local to one recording. |
+
+JarvisTrace focuses on **backpacks, handbags, laptops, phones, bottles and suitcases**. Other descriptions can be searched, but reliability varies. A weak match, an unindexed interval and missing footage have different meanings. None establishes that an object was absent.
+
+Administrators register cameras, manage recordings and assign camera access. Investigators work within those assignments. The server checks access to footage, search results and protected evidence. JarvisTrace makes no claim about a person's identity or ownership of an object.
+
+## Run locally
+
+### Start a configured Windows checkout
+
+From PowerShell at the repository root, with PostgreSQL running and the frontend built, start the API, indexing worker and MediaMTX together.
+
+~~~powershell
+.\scripts\jarvistrace_demo.ps1 start
+~~~
+
+Open [JarvisTrace on localhost](http://127.0.0.1:8770). If MediaMTX is outside your PATH, append `-MediaMTX 'C:\tools\mediamtx.exe'` using its actual location. To end the demo, run this in a second PowerShell window at the repository root.
+
+~~~powershell
+.\scripts\jarvistrace_demo.ps1 stop
+~~~
+
+### Set up a checkout for the first time
+
+1. **Prepare the runtime.** Use a root `.venv` with the dependencies in [requirements.txt](requirements.txt) and [requirements-stage10.txt](requirements-stage10.txt). Check the pinned CUDA wheels against your PyTorch installation and driver first. Cache the required model weights separately. Install Node.js 20.19+ or 22.12+, FFmpeg, FFprobe and MediaMTX (tested with 1.21.3).
+2. **Prepare PostgreSQL with pgvector.** The [environment template](scene-search-prototype/.env.example) targets `group8_fyp` on `127.0.0.1:15432` with role `fyp_user`. For a new, empty database only, run [bootstrap.sql](deploy/bootstrap.sql) once in that database to create the baseline. For an existing installation, verify the target and take a backup before migrating.
+3. **Configure local secrets.** If `scene-search-prototype/.env` is missing, copy the template there. Set the database credentials and generate the shared MediaMTX hook token using the [operations guide](docs/JARVISTRACE_FRONTEND_AND_OPERATIONS.md). Keep credentials and private recordings out of Git.
+4. **Build and migrate.** Run each command below in order. Stop if any step fails.
+
+~~~powershell
+Push-Location frontend
+npm ci
+npm run build
+Pop-Location
+.\.venv\Scripts\python.exe -m src.stage10 migrate
+~~~
+
+Start the configured checkout above. On first launch, create the administrator account, register a camera and import an authorized H.264 constant-frame-rate MP4. Wait for processing to reach **Ready**. Grant an investigator access to the camera before testing search with that account.
+
+### Simulate a camera
+
+Register the MediaMTX path `CAM-TEST` in Cameras, stop the current launcher and restart with an authorized local clip. Replace the example path with your file.
+
+~~~powershell
+.\scripts\jarvistrace_demo.ps1 start -CameraPath CAM-TEST -VideoPath 'C:\footage\sample.mp4'
+~~~
+
+Allow a segment to close and the worker to finish indexing. A live preview can be available before that segment is searchable. Keep the demo on loopback.
 
 ## Architecture
 
-- [`src/models.py`](src/models.py):
-  - Data schemas: [`VideoMetadata`](src/models.py#L166-L220), [`SightingRecord`](src/models.py#L224-L330), [`TrackSummary`](src/models.py#L334-L416), [`CameraRetrievalSummary`](src/models.py#L420-L454), and [`RetrievalReport`](src/models.py#L458-L564).
-  - Identity isolation: [`SightingRecord.isolation_key`](src/models.py#L256-L260) and [`SightingRecord.scoped_track_key`](src/models.py#L262-L270) isolate every track by `run<run_id>:<camera_id>:<source_video>:local_track_<id>` (and per-frame keys for untracked detections).
-- [`src/storage.py`](src/storage.py):
-  - [`SightingStore`](src/storage.py#L21-L454) persists `ingestion_runs` and `sightings` in **SQLite** (`outputs/sightings.db`) and **JSONL** (`outputs/sightings.jsonl`). SQLite is the authoritative source of truth for all detections and evidence metadata.
-- [`src/ingest.py`](src/ingest.py):
-  - [`ingest_video`](src/ingest.py#L171-L327) and [`ingest_multiple_videos`](src/ingest.py#L330-L380) run **YOLO11m + BoT-SORT** (`stream=True`) on CUDA device `0` when available, saving annotated evidence frames and crops under `outputs/evidence/<camera_id>/<video_stem>/`.
-- [`src/retrieval.py`](src/retrieval.py):
-  - [`determine_synchronization_mode`](src/retrieval.py#L145-L187) and [`build_retrieval_report`](src/retrieval.py#L420-L781) compute per-camera summaries, cross-camera conflict/departure observations, and calibrated conclusion statuses (`STRONGLY_SUPPORTED`, `UNCERTAIN_CANDIDATE`, `INCONCLUSIVE`).
-- [`src/visual_search.py`](src/visual_search.py):
-  - [`OpenCLIPEmbedder`](src/visual_search.py#L87-L182) loads OpenCLIP (`ViT-B-32`, `laion2b_s34b_b79k`, 512-dim) once onto CUDA (`cuda:0`) when available and computes L2-normalized image and text embeddings without gradients.
-  - [`ChromaVisualIndex`](src/visual_search.py#L437-L855) manages the persistent ChromaDB vector index at `outputs/chroma_db` (`sighting_visual_embeddings`), provides explicit OS file-handle cleanup via [`ChromaVisualIndex.close`](src/visual_search.py#L465-L485), automatically prunes stale embeddings when SQLite runs are replaced, and resolves natural-language queries against SQLite sightings.
-- [`src/verification.py`](src/verification.py):
-  - [`build_reference_asset_anchor`](src/verification.py#L345-L505) anchors a reference track/sighting with its multi-appearance states (`first_appearance_state`, `peak_confidence_state`, `last_strongly_supported_state`, `track_fadeout_last_state`), bounding-box geometries, BGR patches, and OpenCLIP crop/context embeddings.
-  - [`verify_candidates_against_reference`](src/verification.py#L508-L654) evaluates candidate tracks independently across 6 separate evidence factors: (1) OpenCLIP crop/context similarity, (2) HSV color histogram & patch correlation, (3) temporal ordering & camera synchronization, (4) detector confidence & heuristic track stability, (5) pre-arrival Frame 0 background stationarity (`NCC`), and (6) spatial/temporal track conflicts.
-- [`src/comparison.py`](src/comparison.py):
-  - [`analyze_tracking_gap_and_candidates`](src/comparison.py#L87-L390) investigates within-camera tracking gaps and concurrent person carrier trajectories.
-- [`src/cli.py`](src/cli.py):
-  - CLI providing `ingest`, `ingest-batch`, `query`, `compare-tracks`, `index-embeddings`, `search`, `index-stats`, and `verify-candidates`.
-- [`tests/test_indexer_and_retrieval.py`](tests/test_indexer_and_retrieval.py):
-  - 30 automated unit and live-verification tests covering single-camera indexing, multi-camera evaluation scenarios, OpenCLIP + ChromaDB visual retrieval, and reference-anchored candidate verification.
+~~~mermaid
+flowchart LR
+    Camera[RTSP source] --> MTX[MediaMTX]
+    MTX -->|Completed segment| API[FastAPI]
+    UI[React investigator workspace] -->|Upload or search| API
+    API --> Media[Protected recording storage]
+    API <--> DB[(PostgreSQL + pgvector)]
+    DB -->|Durable job| Worker[Indexing worker]
+    Media -->|Source frames| Worker
+    Worker -->|Embeddings and coverage| DB
+    API -->|Authorized results and playback| UI
+~~~
 
----
+The [API](src/stage12.py) registers recordings and queues work. The [worker](src/stage12_worker.py) indexes footage separately so recording can continue while inference is busy. The [frontend](frontend/src) uses recording-relative playback positions and camera capture times where available. Missing capture times limit what can be shown on an absolute timeline.
 
-## CLI Usage & Reproducing Experiments
+The research pipeline has additional detectors, encoders and verification steps. Benchmarking a model does not enable it in the ordinary search workflow.
 
-Run all commands from `C:\Users\hp\Documents\group8-visual-asset-retrieval` using `.\.venv\Scripts\python.exe`.
+## Verification
 
-### 1. Anchor Reference Track & Verify Candidate Tracks (`laptop_test.mp4`)
+Run integration tests against a **disposable** project database with the baseline schema and migrations applied. Confirm the test environment points to it first. The MediaMTX switch takes the path to the executable.
 
-```powershell
-# Anchor local_track_1 in laptop_test.mp4 (office_cam_01) and verify candidate tracks (local_track_7 and local_track_12)
-.\.venv\Scripts\python.exe -m src.cli verify-candidates `
-  --ref-camera-id office_cam_01 `
-  --ref-video laptop_test.mp4 `
-  --ref-track-id 1 `
-  --class-name laptop
+~~~powershell
+$env:PYTHONPATH = "$PWD;$PWD\scene-search-prototype"
+$env:GROUP8_TEST_POSTGRES = '1'
+$env:GROUP8_TEST_MEDIAMTX = (Get-Command mediamtx.exe -ErrorAction Stop).Source
+.\.venv\Scripts\python.exe -m pytest tests --import-mode=importlib -q -rs
+~~~
 
-# Emit full structured JSON verification report (with all 6 separate evidence factor dictionaries)
-.\.venv\Scripts\python.exe -m src.cli verify-candidates `
-  --ref-camera-id office_cam_01 `
-  --ref-video laptop_test.mp4 `
-  --ref-track-id 1 `
-  --json
-```
+For Chromium and Firefox checks, run the following after installing the frontend dependencies.
 
-**Observed Results on `laptop_test.mp4` (`office_cam_01`):**
-- **Reference Anchor (`run1:office_cam_01:laptop_test.mp4:local_track_1`):** `STRONGLY_SUPPORTED` (`stability=0.95`, frames `0..110`, last strongly supported at Frame `107` / `+4.458s`). Captures 4 representative states from open on foreground desk (`210.3x203.6 px` at Frame `0`) to closed/carried (`108.9x44.5 px` at Frame `107`).
-- **Candidate 1 (`run1:office_cam_01:laptop_test.mp4:local_track_7`, frames `178..208`):** **`CONTRADICTED_CANDIDATE`** — Although OpenCLIP crop similarity against the thin closed laptop reaches `0.7955`, Frame 0 pre-arrival background `NCC = 0.9851` (`>= 0.90`) and HSV color correlation (`max = 0.1152`) prove the tight bounding box encloses the pre-existing stationary black desk telephone.
-- **Candidate 2 (`run1:office_cam_01:laptop_test.mp4:local_track_12`, frames `200..215`):** **`INCONCLUSIVE`** — Supporting evidence includes OpenCLIP crop similarity (`0.7721` against closed state), continuous person carrier trajectory (`local_track_2`), and lower-left sub-region divergence from Frame 0 (`placed_subregion_ncc = 0.7706`). However, low detector confidence (`mean = 0.26`, `0/16` frames `>= 0.50`), partial background conflation with the adjacent desk phone (`full-box Frame 0 NCC = 0.8279`), and spatial nesting with `local_track_7` require returning `INCONCLUSIVE` without merging.
+~~~powershell
+Push-Location frontend
+npx playwright install chromium firefox
+npm run build
+npm test
+Pop-Location
+~~~
 
-### 2. Build / Rebuild OpenCLIP + ChromaDB Index & Run Description Search
+Review skipped tests alongside passes. To check the complete workflow, publish an authorized clip, search for a known event and compare the displayed frame with the source. Check that an investigator without camera access cannot open its footage or previews.
 
-```powershell
-.\.venv\Scripts\python.exe -m src.cli index-embeddings --rebuild
-.\.venv\Scripts\python.exe -m src.cli index-stats
-.\.venv\Scripts\python.exe -m src.cli search --query "black laptop" --top-k 10
-.\.venv\Scripts\python.exe -m src.cli search --query "person holding a black laptop" --top-k 10
-.\.venv\Scripts\python.exe -m src.cli search --query "black desk telephone" --top-k 10
-```
+## Object-level evaluation
 
-### 3. Run Automated Test Suite (30 Tests)
+**Can the system find the right object at the right time?** Gate D scores a result jointly across the recording, time, object location and any requested attributes, relations or actions. In one frozen run, SigLIP 2 Base 384 found the correct moment first for six queries but localized the wrong object each time. All six failed the joint check.
 
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
+The experimental expanded pipeline produced the following results on **four synthetic development videos**. Each row uses the same 19 positive and six negative descriptions.
 
----
+| Encoder with verification | Complete first matches | Positives with no accepted result | Negatives rejected |
+| --- | ---: | ---: | ---: |
+| OpenCLIP ViT-B/32 | 6/19 | 13/19 | 6/6 |
+| SigLIP 2 Base 384 | 7/19 | 12/19 | 6/6 |
+| SigLIP 2 Base 512 | 7/19 | 12/19 | 6/6 |
 
-## Requirements for Proper Real-World Two-Camera Evaluation
+The verifier declined most positives. No action or spatial-relation query met the full evidence requirement. The one-query improvement puts the 384 model on the shortlist for physical testing. Production defaults remain unchanged.
 
-Synthetic fixtures validate software logic and safeguard rules, **not** real-world cross-camera re-identification accuracy. A credible two-camera experimental evaluation requires:
-1. **Authorized Dual-Camera Recording Setup**: Two physical cameras (e.g., `office_cam_01` and `corridor_cam_02`) recording at `>= 720p` (`1280x720`) and `>= 15–24 FPS` with documented camera placement (non-overlapping or partially overlapping fields of view).
-2. **Synchronized Wall-Clock or Offset Metadata**: Verified NTP wall-clock start times (`--start-time`) or a visual/audio sync clap at recording start (`--time-offset`) so cross-camera transition gaps are measured accurately.
-3. **Pre-Arrival Clean Background Frames**: At least `2–3 seconds` of unobstructed background footage at the start of each recording (`Frame 0`) before the target asset enters the destination area, enabling pre-arrival stationarity (`NCC`) checks.
-4. **Controlled & Distractor Object Protocols**:
-   - Positive transitions: A person carries the target asset from Camera 1 into Camera 2 and places it down.
-   - Distractor objects: A second similar-looking laptop or dark office fixture (e.g., desk phone, binder) already present in Camera 2 or carried simultaneously by another person.
-   - Negative departures: The asset leaves Camera 1 and enters an unmonitored room (never appearing in Camera 2) to test false last-location suppression.
-5. **Independent Ground-Truth Annotations**: Manually logged frame numbers, timestamps, and camera IDs for every true appearance, disappearance, and placement event prior to running retrieval and verification.
+Physical validation still requires **21 CCTV recordings across six sessions**, independent object-level review and a sealed evaluation. See the [recording checklist](docs/rd/CCTV_SHOOT_SHEET.md), [intake protocol](docs/rd/GATE_D_INTAKE.md) and [full benchmark](docs/rd/GATE_D_RESULTS.md).
 
----
+## Documentation
 
-## Known Limitations & Boundaries
+| Area | Guides and evidence |
+| --- | --- |
+| Local operation | [Setup and troubleshooting](docs/JARVISTRACE_FRONTEND_AND_OPERATIONS.md) · [Windows launcher](scripts/jarvistrace_demo.ps1) · [MediaMTX configuration](config/mediamtx/mediamtx.yml) |
+| Investigation | [Connected historical playback](docs/development/PHASE_REPORTS/PHASE_07_3.md) |
+| Research deployment | [Windows environment](docs/rd/DEPLOYMENT_GUIDE_WINDOWS.md) · [Docker Compose](deploy/docker-compose.yml) · [Runtime verification](docs/rd/GATE_B_B7.md) |
+| Model comparison | [Gate C tournament](docs/rd/GATE_C_REPORT.md) · [Candidate inventory](docs/rd/GATE_C_MODELS.md) · [Model registry](docs/rd/MODEL_REGISTRY.json) |
+| Object-level accuracy | [Gate D findings](docs/rd/GATE_D_REPORT.md) · [Independent checks](docs/rd/GATE_D_VERIFICATION.md) |
+| Project history | [Earlier SQLite and ChromaDB experiments](https://github.com/JesseDev454/JarvisTrace/blob/50256fece45e1156e5bdf37c9ab2caeb1b94966f/README.md) |
 
-1. **CLIP Similarity Is Not Physical Identity**: Even a stationary desk telephone (`local_track_7`) can have a `0.7955` image-to-image OpenCLIP cosine similarity with a thin closed black laptop (`local_track_1` at Frame `108–110`) because both appear as small dark rectangular slabs at low resolution. Multi-factor verification (combining Frame 0 stationarity `NCC`, HSV color correlation, and track stability) is mandatory to reject false positives.
-2. **Selective Keyframe Sampling (`keyframe_interval=12`)**: During ingestion, evidence images are saved for track first, peak, last strongly supported, last overall, every 12th frame, and all low-confidence frames (`< 0.50`). While this preserves boundary and transition states (`20/111` frames for `local_track_1`) without exhausting disk space, rapid sub-second pose transitions between 12-frame intervals are only captured if they coincide with peak/last milestones or drop below `0.50` confidence.
-3. **Synchronization Requirement**: Cross-camera transition verification returns `INCONCLUSIVE` whenever `recording_start_utc` or `time_offset_seconds` is missing on either recording.
+**Group 8 final-year project** · Design and Implementation of a Text-Guided Surveillance Video Retrieval System for Portable Objects.

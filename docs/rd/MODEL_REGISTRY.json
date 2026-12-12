@@ -1,6 +1,6 @@
 {
   "schema_version": "jarvistrace-model-registry-v1",
-  "updated_at_utc": "2026-12-11T23:26:28.839475+00:00",
+  "updated_at_utc": "2026-12-12T05:32:29.613851+00:00",
   "python_executable": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\.venv-vision\\Scripts\\python.exe",
   "models": [
     {
@@ -65,7 +65,7 @@
       "source": "https://github.com/ultralytics/assets/releases (ultralytics yoloe-11s-seg.pt)",
       "download_location": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\models\\yoloe-11s-seg.pt",
       "status": "integrity_verified",
-      "offline_ready": false,
+      "offline_ready": true,
       "checkpoint_hashes": {
         "yoloe-11s-seg.pt": "8e439445c87338b79d9ce21dec109f4621e26df67e94d26ea1a98c1e64dce3e3"
       },
@@ -73,10 +73,16 @@
       "gate_b": {
         "release": "v8.4.0",
         "integrity": "GitHub release asset digest matched",
-        "offline_inference": "checkpoint default vocabulary only",
+        "offline_inference": "CPU prompts with pinned local checkpoint and text encoder in isolated research environment",
         "benchmark": "fixed_vocab.json",
-        "prompted": "pending text encoder weights",
-        "deployment": false
+        "prompted": "completed CPU development comparison",
+        "deployment": false,
+        "text_encoder": {
+          "file": "mobileclip_blt.ts",
+          "expected_sha256": "a67804d1b0f07b8b9a20c1761ec0847f34660f5fa338ec70e8f3fce68ed95e54",
+          "verified": true
+        },
+        "prompted_report": "B3y11.json"
       }
     },
     {
@@ -90,7 +96,7 @@
       "source": "https://github.com/ultralytics/assets/releases (ultralytics yoloe-26s-seg.pt)",
       "download_location": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\models\\yoloe-26s-seg.pt",
       "status": "integrity_verified",
-      "offline_ready": false,
+      "offline_ready": true,
       "checkpoint_hashes": {
         "yoloe-26s-seg.pt": "48f24206bc8680d60cbbfa296b0140da849669b9515058b72f5a945142df0654"
       },
@@ -98,10 +104,16 @@
       "gate_b": {
         "release": "v8.4.0",
         "integrity": "GitHub release asset digest matched",
-        "offline_inference": "checkpoint default vocabulary only",
+        "offline_inference": "CPU prompts with pinned local checkpoint and text encoder in isolated research environment",
         "benchmark": "fixed_vocab.json",
-        "prompted": "pending text encoder weights",
-        "deployment": false
+        "prompted": "completed CPU development comparison",
+        "deployment": false,
+        "text_encoder": {
+          "file": "mobileclip2_b.ts",
+          "expected_sha256": "35d7f213e4d75f38514e4656ad3cb91158bd33e3805d8ac349f23b186f66982f",
+          "verified": true
+        },
+        "prompted_report": "B3y26.json"
       }
     },
     {
@@ -119,14 +131,20 @@
       "checkpoint_hashes": {
         "yolov8s-worldv2.pt": "9b2c17ab6124a913e9b3a5c170617920d91b0f01111a8479da69f00e2cf27792"
       },
-      "offline_ready": false,
+      "offline_ready": true,
       "gate_b": {
         "release": "v8.4.0",
         "integrity": "GitHub release asset digest matched",
-        "offline_inference": "checkpoint default vocabulary only",
+        "offline_inference": "CPU prompts with pinned local checkpoint and text encoder in isolated research environment",
         "benchmark": "fixed_vocab.json",
-        "prompted": "pending text encoder weights",
-        "deployment": false
+        "prompted": "completed CPU development comparison",
+        "deployment": false,
+        "text_encoder": {
+          "file": "clip/ViT-B-32.pt",
+          "expected_sha256": "40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af",
+          "verified": true
+        },
+        "prompted_report": "B3worldFixed.json"
       }
     },
     {
@@ -175,7 +193,8 @@
         "integrity": "Hugging Face pinned metadata matched",
         "offline_inference": true,
         "benchmark": "detectors.json",
-        "deployment": "no promotion"
+        "deployment": "no promotion",
+        "followup_transfer": "cached files verified"
       }
     },
     {
@@ -193,7 +212,9 @@
       "offline_ready": false,
       "gate_b": {
         "error": "ReadTimeout",
-        "deployment": false
+        "deployment": false,
+        "followup_transfer": "TimeoutError",
+        "resumed_transfer": "TimeoutError"
       }
     },
     {
@@ -211,7 +232,9 @@
       "offline_ready": false,
       "gate_b": {
         "error": "ReadTimeout",
-        "deployment": false
+        "deployment": false,
+        "followup_transfer": "TimeoutError",
+        "resumed_transfer": "TimeoutError"
       }
     },
     {
@@ -265,7 +288,9 @@
       "offline_ready": false,
       "gate_b": {
         "error": "ReadTimeout",
-        "deployment": false
+        "deployment": false,
+        "followup_transfer": "ReadTimeout",
+        "resumed_transfer": "TimeoutError"
       }
     },
     {
@@ -283,7 +308,9 @@
       "offline_ready": false,
       "gate_b": {
         "error": "ReadTimeout",
-        "deployment": false
+        "deployment": false,
+        "followup_transfer": "TimeoutError",
+        "resumed_transfer": "TimeoutError"
       }
     },
     {
@@ -301,7 +328,9 @@
       "offline_ready": false,
       "gate_b": {
         "error": "ReadTimeout",
-        "deployment": false
+        "deployment": false,
+        "followup_transfer": "ReadTimeout",
+        "resumed_transfer": "TimeoutError"
       }
     },
     {
@@ -319,7 +348,9 @@
       "offline_ready": false,
       "gate_b": {
         "error": "ReadTimeout",
-        "deployment": false
+        "deployment": false,
+        "followup_transfer": "TimeoutError",
+        "resumed_transfer": "TimeoutError"
       }
     },
     {
@@ -358,7 +389,9 @@
       "offline_ready": false,
       "gate_b": {
         "error": "ReadTimeout",
-        "deployment": false
+        "deployment": false,
+        "followup_transfer": "TimeoutError",
+        "resumed_transfer": "TimeoutError"
       }
     },
     {
@@ -385,7 +418,8 @@
         "integrity": "Hugging Face pinned metadata matched",
         "offline_inference": true,
         "benchmark": "reference.json",
-        "deployment": "no promotion"
+        "deployment": "no promotion",
+        "followup_transfer": "cached files verified"
       }
     },
     {
@@ -419,7 +453,9 @@
       "offline_ready": false,
       "gate_b": {
         "error": "ReadTimeout",
-        "deployment": false
+        "deployment": false,
+        "followup_transfer": "TimeoutError",
+        "resumed_transfer": "TimeoutError"
       }
     },
     {

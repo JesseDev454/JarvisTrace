@@ -69,3 +69,8 @@ The existing player verifies optical observation and representative image timest
 ## Gate B · isolated R&D · 12 December 2026
 
 Native simulated RTSP to fine-grained search and playback verified in isolation. Physical CCTV and complete container stack pending. [Handover](../rd/GATE_B_HANDOVER.md).
+
+
+### Isolated Gate B review · 12 December 2026
+
+Isolated Linux MediaMTX restart and hook delivery passed with a test receiver. Native vision workflow passed independently. Containerized application parity unverified. [Evidence](../rd/GATE_B_REVIEW.md)

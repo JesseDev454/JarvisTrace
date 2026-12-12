@@ -143,3 +143,8 @@ Stage 7.1 passed the production build, 50 Chromium and Firefox tests with two ex
 ## Gate B · isolated R&D · 12 December 2026
 
 287 passed, 93 subtests passed, 3 missing-fixture skips. Playwright 64 passed, 2 skips. 9/9 fault cases. Native simulated RTSP passed with a 16.3 s recovery search delay. [Handover](../rd/GATE_B_HANDOVER.md).
+
+
+### Isolated Gate B review · 12 December 2026
+
+293 backend tests and 93 subtests passed, three missing fixture skips. Production build passed. Browser suite 64 passed and two skipped. Fault harness 9/9. See ledger for earlier failed overlap assertion. [Evidence](../rd/GATE_B_REVIEW.md)

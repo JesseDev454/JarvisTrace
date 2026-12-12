@@ -70,3 +70,8 @@ VFR upload and MediaMTX import remain unsupported. Legacy evidence is rejected w
 ## Gate B · isolated R&D · 12 December 2026
 
 M-02 has bounded native evidence. Full Linux Compose, prompted detector dependencies, full mixed-load reranking, retention, cross-process GPU admission and B1 physical sessions remain open. No unconditional Level 5. [Handover](../rd/GATE_B_HANDOVER.md).
+
+
+### Isolated Gate B review · 12 December 2026
+
+Background GPU pressure prevents an idle baseline. Counterbalanced mixed runs completed. Admission cannot reclaim resident memory. Busy requests may need retry. Full Compose and sealed human review outstanding. [Evidence](../rd/GATE_B_REVIEW.md)

@@ -1,0 +1,350 @@
+{
+  "yolo11s-640": {
+    "report": "B3CPU.json",
+    "values": [
+      "yolo11s-640",
+      0,
+      0,
+      23,
+      0,
+      0.309,
+      486.97,
+      234.901,
+      282.989
+    ],
+    "unfamiliar": {
+      "notebook": {
+        "gt_count": 3,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "textbook": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "charger": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "wallet": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "power bank": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "earbud case": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      }
+    }
+  },
+  "yolo11s-960": {
+    "report": "B3CPU.json",
+    "values": [
+      "yolo11s-960",
+      0,
+      2,
+      23,
+      0,
+      0.108,
+      793.96,
+      500.689,
+      530.493
+    ],
+    "unfamiliar": {
+      "notebook": {
+        "gt_count": 3,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "textbook": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "charger": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "wallet": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "power bank": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "earbud case": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      }
+    }
+  },
+  "grounding-dino-tiny": {
+    "report": "B3CPU.json",
+    "values": [
+      "grounding-dino-tiny",
+      12,
+      36,
+      11,
+      6,
+      7.514,
+      20780.31,
+      20874.839,
+      15099.212
+    ],
+    "unfamiliar": {
+      "notebook": {
+        "gt_count": 3,
+        "label_matched_tp": 3,
+        "label_matched_recall": 1.0,
+        "loc_agnostic_tp": 3,
+        "loc_agnostic_recall": 1.0
+      },
+      "textbook": {
+        "gt_count": 2,
+        "label_matched_tp": 2,
+        "label_matched_recall": 1.0,
+        "loc_agnostic_tp": 2,
+        "loc_agnostic_recall": 1.0
+      },
+      "charger": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 1,
+        "loc_agnostic_recall": 1.0
+      },
+      "wallet": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 1,
+        "loc_agnostic_recall": 1.0
+      },
+      "power bank": {
+        "gt_count": 1,
+        "label_matched_tp": 1,
+        "label_matched_recall": 1.0,
+        "loc_agnostic_tp": 1,
+        "loc_agnostic_recall": 1.0
+      },
+      "earbud case": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 2,
+        "loc_agnostic_recall": 1.0
+      }
+    }
+  },
+  "yolov8s-worldv2": {
+    "report": "B3worldFixed.json",
+    "values": [
+      "yolov8s-worldv2",
+      0,
+      0,
+      23,
+      0,
+      0.19,
+      3567.38,
+      133.193,
+      3670.108
+    ],
+    "unfamiliar": {
+      "notebook": {
+        "gt_count": 3,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "textbook": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "charger": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "wallet": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "power bank": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "earbud case": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      }
+    }
+  },
+  "yoloe-26s-seg": {
+    "report": "B3y26.json",
+    "values": [
+      "yoloe-26s-seg",
+      1,
+      0,
+      22,
+      0,
+      0.294,
+      1614.7,
+      145.752,
+      1173.825
+    ],
+    "unfamiliar": {
+      "notebook": {
+        "gt_count": 3,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "textbook": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "charger": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "wallet": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "power bank": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "earbud case": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      }
+    }
+  },
+  "yoloe-11s-seg": {
+    "report": "B3y11.json",
+    "values": [
+      "yoloe-11s-seg",
+      0,
+      0,
+      23,
+      0,
+      0.149,
+      1497.03,
+      100.084,
+      1190.844
+    ],
+    "unfamiliar": {
+      "notebook": {
+        "gt_count": 3,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "textbook": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "charger": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "wallet": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "power bank": {
+        "gt_count": 1,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      },
+      "earbud case": {
+        "gt_count": 2,
+        "label_matched_tp": 0,
+        "label_matched_recall": 0.0,
+        "loc_agnostic_tp": 0,
+        "loc_agnostic_recall": 0.0
+      }
+    }
+  }
+}

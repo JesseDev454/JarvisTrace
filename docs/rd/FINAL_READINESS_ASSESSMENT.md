@@ -1,5 +1,7 @@
 # JARVIS Trace — Final Readiness Assessment (Milestone R14 & Section 24)
 
+> **12 December 2026 · follow-up** [Review checkpoint and reproduction](GATE_B_REVIEW.md) supersedes earlier status below. Native search with Compose PostgreSQL and Linux recorder transport verified separately. Full GPU Compose, controlled reranking and physical validation remain open. No Level 5 or production promotion.
+
 > **12 December 2026 · current status** Level 4 retained. The native automatic smoke passed. Gate B remains incomplete. No Level 5, 6, 7 or external deployment approval. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
 
 ## 1. Honest Readiness Classification (Aligned With Independent QA Audit)

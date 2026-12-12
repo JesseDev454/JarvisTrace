@@ -91,3 +91,8 @@ Use offset-bearing capture intervals for a camera clock, recording-relative brow
 ## Gate B · isolated R&D · 12 December 2026
 
 Registration queues work in PostgreSQL. Vision claims and publishes behind a lease. Keep the original 0011 and apply additive 0012. Internal RPC permits scoped reads only. [Handover](../rd/GATE_B_HANDOVER.md).
+
+
+### Isolated Gate B review · 12 December 2026
+
+Use database-scoped advisory admission before worker claims and interactive inference, optional OpenCLIP warming, explicit busy responses and durable Linux recorder notifications. Retain existing retrieval and pgvector policy. [Evidence](../rd/GATE_B_REVIEW.md)

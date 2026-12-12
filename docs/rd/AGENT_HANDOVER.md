@@ -1,5 +1,7 @@
 # Gate B recovery — 12 December 2026
 
+> **12 December 2026 · follow-up** [Review checkpoint and reproduction](GATE_B_REVIEW.md) supersedes earlier status below. Native search with Compose PostgreSQL and Linux recorder transport verified separately. Full GPU Compose, controlled reranking and physical validation remain open. No Level 5 or production promotion.
+
 > **12 December 2026 · current status** Continue from engineering checkpoint 8a109f0. Recovery 384b82d is intentionally unverified. The final isolated run 418e578a11 includes lease recovery, 25 frame vectors, 41 observation vectors and revocation. See the handover for outstanding gates. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
 
 Recovery commit 384b82d preserves Gemini's 23 files at d84c020. Reverse-checked patch in outputs/gateB/recovery.patch. No downloader belonging to Task 863 survived in the process inventory. No changes in other worktrees. Do not use the stub demo for acceptance. Native run 2ef11795d5 used the actual MediaMTX hook, isolated pgvector, stage12, vision worker and protected playback. Legacy optional YOLO11n path missing during this run. See outputs/gateB/live2.log. Level 5 remains open. Original ledger follows.

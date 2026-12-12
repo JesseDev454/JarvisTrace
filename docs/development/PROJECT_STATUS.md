@@ -63,3 +63,8 @@ The user approved Stage 6.5.5 and Phase 6 is closed at 80ebb87. Stage 7.1 verifi
 ## Gate B · isolated R&D · 12 December 2026
 
 Level 4 retained. The native automatic smoke passed. Gate B remains incomplete. No Level 5, 6, 7 or external deployment approval. [Handover](../rd/GATE_B_HANDOVER.md).
+
+
+### Isolated Gate B review · 12 December 2026
+
+Native interrupted-job recovery and authenticated playback verified with Compose PostgreSQL. Full container deployment and physical evaluation remain open. [Evidence](../rd/GATE_B_REVIEW.md)

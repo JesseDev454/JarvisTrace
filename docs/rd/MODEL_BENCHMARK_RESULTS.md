@@ -1,5 +1,7 @@
 # JARVIS Trace — Consolidated Model & Pipeline Benchmark Results (Milestones R3–R13)
 
+> **12 December 2026 · follow-up** [Review checkpoint and reproduction](GATE_B_REVIEW.md) supersedes earlier status below. Native search with Compose PostgreSQL and Linux recorder transport verified separately. Full GPU Compose, controlled reranking and physical validation remain open. No Level 5 or production promotion.
+
 > **12 December 2026 · current status** On ten unfamiliar synthetic targets Grounding DINO matched 6 with 70 unmatched predictions. Tiling matched 8 with 249 unmatched. LightGlue+ALIKED reached 7/7 top one with three erroneous geometric verifications. These are controlled diagnostics only. [Gate B evidence and reproduction](GATE_B_HANDOVER.md). Earlier material below is historical.
 
 All numbers in this report come verbatim from reproducible machine-readable JSON outputs under [`outputs/rd_benchmarks/`](file:///C:/Users/hp/Documents/ChatGPT/jarvistrace-rd/outputs/rd_benchmarks/).

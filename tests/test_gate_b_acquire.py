@@ -42,3 +42,52 @@ def test_metadata(tmp_path):
     with httpx.Client(transport=httpx.MockTransport(lambda req: response)) as client:
         transfer(client, "https://example.test", path, meta)
     assert path.read_bytes() == b"{}"
+
+
+def test_two_downloaders_serialize_one_revision(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    import time
+    from tools import gate_b_acquire as module
+
+    monkeypatch.setattr(module.Path, "home", lambda: tmp_path)
+    barrier = threading.Barrier(2)
+    shared = threading.Lock()
+
+    def probe(entry):
+        assert shared.acquire(blocking=False)
+        try:
+            time.sleep(.1)
+        finally:
+            shared.release()
+        return True
+
+    def start(_):
+        barrier.wait(timeout=5)
+        return module.acquire(dict(repo_id="test/fixture", revision="abc"))
+
+    monkeypatch.setattr(module, "_acquire", probe)
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(start, range(2))) == [True, True]
+
+
+def test_cache_status_requires_completed_receipt(tmp_path):
+    import json
+    from tools.gate_b_cache_status import inspect_entry
+
+    entry = dict(repo_id="test/model", revision="abc", model_id="sample")
+    root = tmp_path/"models--test--model"/"snapshots"/"abc"
+    root.mkdir(parents=True)
+    part = root/"model.safetensors.gateb.part"
+    part.write_bytes(b"abc")
+    assert inspect_entry(entry, tmp_path, tmp_path)["state"] == "partial"
+    dest = root/"model.safetensors"
+    part.rename(dest)
+    assert not inspect_entry(entry, tmp_path, tmp_path)["verified"]
+    (root/"config.json").write_bytes(b"{}")
+    receipt = {"revision":"abc", "model.safetensors":hashlib.sha256(b"abc").hexdigest(),
+               "config.json":hashlib.sha256(b"{}").hexdigest()}
+    (tmp_path/"sample.json").write_text(json.dumps(receipt))
+    assert inspect_entry(entry, tmp_path, tmp_path)["verified"]
+    dest.write_bytes(b"xxx")
+    assert inspect_entry(entry, tmp_path, tmp_path)["state"] == "digest mismatch"

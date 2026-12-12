@@ -6,6 +6,7 @@ from pathlib import Path
 import time
 
 import httpx
+from filelock import FileLock
 
 from scripts.download_models import HF_MODELS
 
@@ -61,6 +62,14 @@ def transfer(client, url, dest, meta):
 
 
 def acquire(entry):
+    # Protect a single revision across independent processes and worktrees.
+    dest = Path.home()/".cache/huggingface/hub"/("models--"+entry["repo_id"].replace("/", "--"))
+    dest.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(dest/(entry["revision"]+".gateb.lock"))):
+        return _acquire(entry)
+
+
+def _acquire(entry):
     repo, rev = entry["repo_id"], entry["revision"]
     root = Path.home()/".cache/huggingface/hub"/("models--"+repo.replace("/", "--"))/"snapshots"/rev
     root.mkdir(exist_ok=True, parents=True)
@@ -99,7 +108,9 @@ def acquire(entry):
             time.sleep(min(300, 10*2**failures))
     target = Path("outputs/B4")/(entry["model_id"]+".json")
     target.parent.mkdir(exist_ok=True, parents=True)
-    target.write_text(json.dumps(report, indent=2))
+    staging = target.with_suffix(".json.tmp")
+    staging.write_text(json.dumps(report, indent=2))
+    staging.replace(target)
     return "error" not in report
 
 
@@ -107,6 +118,9 @@ if __name__ == "__main__":
     selected = [x for x in HF_MODELS if x["model_id"] in IDS]
     if {x["model_id"] for x in selected} != IDS:
         raise SystemExit("Missing registry entries")
+    # Small checkpoints first so multi-GB jobs cannot starve the smaller models.
+    selected.sort(key=lambda e: next(i for i, prefix in enumerate(
+        ("sam2.1", "omdet", "florence", "owlv2", "siglip2", "qwen3")) if e["model_id"].startswith(prefix)))
     with ThreadPoolExecutor(4) as pool:
         if not all(list(pool.map(acquire, selected))):
             raise SystemExit(1)

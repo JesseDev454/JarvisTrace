@@ -7,7 +7,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg libgl1 libglib2.0-0 git && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt ./
-RUN python3 -m pip install --no-cache-dir \
+# Retain completed wheels across retries without adding the pip cache to the image.
+RUN --mount=type=cache,id=jt-pip-linux-cp312,target=/root/.cache/pip \
+    PIP_RESUME_RETRIES=20 python -m pip install --timeout 120 --retries 8 \
     fastapi uvicorn[standard] pydantic \
     torch==2.14.0 torchvision==0.29.0 ultralytics==8.4.202 open_clip_torch==3.3.0 transformers accelerate \
     sahi rapidfuzz qwen-vl-utils kornia rapidocr-onnxruntime \

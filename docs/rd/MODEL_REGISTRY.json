@@ -1,6 +1,6 @@
 {
   "schema_version": "jarvistrace-model-registry-v1",
-  "updated_at_utc": "2026-12-12T05:32:29.613851+00:00",
+  "updated_at_utc": "2026-12-12T15:23:32.009427+00:00",
   "python_executable": "C:\\Users\\hp\\Documents\\ChatGPT\\jarvistrace-rd\\.venv-vision\\Scripts\\python.exe",
   "models": [
     {
@@ -208,13 +208,26 @@
       "trust_remote_code": false,
       "purpose": "Open-vocabulary detection for uncommon portable objects & small-object tiles",
       "source": "https://huggingface.co/google/owlv2-base-patch16-ensemble",
-      "status": "download_incomplete",
-      "offline_ready": false,
+      "status": "offline_cpu_smoke_passed",
+      "offline_ready": true,
       "gate_b": {
-        "error": "ReadTimeout",
         "deployment": false,
-        "followup_transfer": "TimeoutError",
-        "resumed_transfer": "TimeoutError"
+        "weight_sha256": "e1e130b9e404cf91a75ad45644c1da9d7fa5284085eecc864266a6923efb99e7",
+        "smoke": {
+          "model": "owlv2-base-patch16-ensemble",
+          "revision": "cfd3195ba4ea9592eec887ded089f4c08eff231d",
+          "device": "cpu",
+          "boxes": [
+            1,
+            3600,
+            4
+          ],
+          "scores": [
+            1,
+            3600,
+            2
+          ]
+        }
       }
     },
     {
@@ -228,13 +241,26 @@
       "trust_remote_code": false,
       "purpose": "Real-time open-vocabulary detector candidate",
       "source": "https://huggingface.co/omlab/omdet-turbo-swin-tiny-hf",
-      "status": "download_incomplete",
-      "offline_ready": false,
+      "status": "offline_cpu_smoke_passed",
+      "offline_ready": true,
       "gate_b": {
-        "error": "ReadTimeout",
         "deployment": false,
-        "followup_transfer": "TimeoutError",
-        "resumed_transfer": "TimeoutError"
+        "weight_sha256": "439d1575d7e237ad565ed6969ea2a2dfcedf2086155e9ca3ac96cd6180a48cfd",
+        "smoke": {
+          "model": "omdet-turbo-swin-tiny",
+          "revision": "0baefcd002897ce30b1f5e840591fe0e7b99d3fb",
+          "device": "cpu",
+          "boxes": [
+            1,
+            900,
+            4
+          ],
+          "scores": [
+            1,
+            900,
+            2
+          ]
+        }
       }
     },
     {
@@ -385,13 +411,17 @@
       "trust_remote_code": false,
       "purpose": "Lightweight region captioning, dense OD & attribute grounding candidate",
       "source": "https://huggingface.co/microsoft/Florence-2-base",
-      "status": "download_incomplete",
-      "offline_ready": false,
+      "status": "offline_cpu_smoke_passed",
+      "offline_ready": true,
       "gate_b": {
-        "error": "ReadTimeout",
         "deployment": false,
-        "followup_transfer": "TimeoutError",
-        "resumed_transfer": "TimeoutError"
+        "weight_sha256": "03075d2d2d2bbd3e180b9ba0afae4aa8563226e2d32911656966e05b2f2ee060",
+        "smoke": {
+          "revision": "5ca5edf5bd017b9919c05d08aebef5e4c7ac3bac",
+          "device": "cpu",
+          "image_tokens": 577,
+          "caption": "A man standing in front of a desk in a room."
+        }
       }
     },
     {
@@ -449,13 +479,23 @@
       "trust_remote_code": false,
       "purpose": "Promptable object mask segmentation for spatial overlap & background-free crop extraction",
       "source": "https://huggingface.co/facebook/sam2.1-hiera-tiny",
-      "status": "download_incomplete",
-      "offline_ready": false,
+      "status": "offline_cpu_smoke_passed",
+      "offline_ready": true,
       "gate_b": {
-        "error": "ReadTimeout",
         "deployment": false,
-        "followup_transfer": "TimeoutError",
-        "resumed_transfer": "TimeoutError"
+        "weight_sha256": "48c14467e5cf9e51870511feb72c89688e82dd74523142c0538b663e193ac2a7",
+        "smoke": {
+          "revision": "de431c4043854a71d8101e17995dfe596bf101a5",
+          "device": "cpu",
+          "masks": [
+            1,
+            1,
+            3,
+            256,
+            256
+          ],
+          "finite": true
+        }
       }
     },
     {

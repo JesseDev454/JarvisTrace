@@ -1,0 +1,17 @@
+{"event": "runtime", "time": 1797083297.3809698, "backend": "jtgateb384-backend"}
+{"event": "config", "time": 1797083297.6606488}
+{"event": "migration", "time": 1797083328.4443648}
+{"event": "published", "time": 1797083339.6780195, "camera": "test9a1e3060"}
+{"event": "queued", "time": 1797083343.701633, "job": "498b97b551a26a1861d10cf57cff5c24"}
+{"event": "authenticated_worker", "time": 1797083384.7719789, "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU"}
+{"event": "indexed", "time": 1797083385.9062893, "fg_frames": 25, "fg_observations": 41}
+{"event": "first", "time": 1797083386.6089706, "ms": 155.39, "timestamp": 0.0, "video": "mtx_957370aae393eb79e8cfd1fefc3e47a3"}
+{"event": "warm", "time": 1797083386.7764778, "ms": 166.1, "timestamp": 0.0, "video": "mtx_957370aae393eb79e8cfd1fefc3e47a3"}
+{"event": "authenticated_worker", "time": 1797083426.130149, "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU"}
+{"event": "restart", "time": 1797083426.7407677, "ms": 231.37, "timestamp": 0.0, "video": "mtx_957370aae393eb79e8cfd1fefc3e47a3"}
+{"event": "frame", "time": 1797083427.6455498, "rank": 1, "timestamp": 0.0, "source_pts": 0.0, "error_s": 0.0}
+{"event": "frame", "time": 1797083427.9125168, "rank": 2, "timestamp": 8.0, "source_pts": 8.041656, "error_s": 0.04165599999999969}
+{"event": "frame", "time": 1797083428.1294086, "rank": 3, "timestamp": 4.0, "source_pts": 4.041656, "error_s": 0.04165599999999969}
+{"event": "playback_and_revocation", "time": 1797083428.5369678, "sha256": "a5531f64af65bc36e818730696e235f8d85ad256578f2c371b1dfbb7bfffacff"}
+{"event": "cleaned", "time": 1797083461.0833158}
+{"event": "pass", "time": 1797083461.0843093}

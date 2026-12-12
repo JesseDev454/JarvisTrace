@@ -148,3 +148,8 @@ Stage 7.1 passed the production build, 50 Chromium and Firefox tests with two ex
 ### Isolated Gate B review · 12 December 2026
 
 293 backend tests and 93 subtests passed, three missing fixture skips. Production build passed. Browser suite 64 passed and two skipped. Fault harness 9/9. See ledger for earlier failed overlap assertion. [Evidence](../rd/GATE_B_REVIEW.md)
+
+
+### Gate D research checkpoint
+
+64 targeted PostgreSQL-enabled checks passed. An offline audit checked 3146 ranked entries and 95 reverse-order verifier pairs. [Gate D report](../rd/GATE_D_REPORT.md)

@@ -68,3 +68,8 @@ Level 4 retained. The native automatic smoke passed. Gate B remains incomplete. 
 ### Isolated Gate B review · 12 December 2026
 
 Native interrupted-job recovery and authenticated playback verified with Compose PostgreSQL. Full container deployment and physical evaluation remain open. [Evidence](../rd/GATE_B_REVIEW.md)
+
+
+### Gate D research checkpoint
+
+Research worktree only. Gate D isolated object evaluation completed on controlled data. Physical review and release are pending. [Gate D report](../rd/GATE_D_REPORT.md)

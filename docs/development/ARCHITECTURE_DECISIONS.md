@@ -96,3 +96,8 @@ Registration queues work in PostgreSQL. Vision claims and publishes behind a lea
 ### Isolated Gate B review · 12 December 2026
 
 Use database-scoped advisory admission before worker claims and interactive inference, optional OpenCLIP warming, explicit busy responses and durable Linux recorder notifications. Retain existing retrieval and pgvector policy. [Evidence](../rd/GATE_B_REVIEW.md)
+
+
+### Gate D research checkpoint
+
+Require a single recording-bound sample, unique box association and all applicable query evidence for joint credit. Keep the candidate offline. [Gate D report](../rd/GATE_D_REPORT.md)

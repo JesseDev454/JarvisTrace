@@ -75,3 +75,8 @@ M-02 has bounded native evidence. Full Linux Compose, prompted detector dependen
 ### Isolated Gate B review · 12 December 2026
 
 Background GPU pressure prevents an idle baseline. Counterbalanced mixed runs completed. Admission cannot reclaim resident memory. Busy requests may need retry. Full Compose and sealed human review outstanding. [Evidence](../rd/GATE_B_REVIEW.md)
+
+
+### Gate D research checkpoint
+
+The isolated candidate can accept a similar wrong book, erase nested stickers or miss a worn object with low motion. No physical results yet. [Gate D report](../rd/GATE_D_REPORT.md)

@@ -74,3 +74,8 @@ Native simulated RTSP to fine-grained search and playback verified in isolation.
 ### Isolated Gate B review · 12 December 2026
 
 Isolated Linux MediaMTX restart and hook delivery passed with a test receiver. Native vision workflow passed independently. Containerized application parity unverified. [Evidence](../rd/GATE_B_REVIEW.md)
+
+
+### Gate D research checkpoint
+
+The isolated scorer distinguishes a scene hit from a localized object. Real action correctness and physical generalization are unverified. [Gate D report](../rd/GATE_D_REPORT.md)

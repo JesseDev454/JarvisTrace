@@ -59,6 +59,10 @@ volumes:
                 if i:
                     dc("restart","recorder","sink")
                 time.sleep(2)
+                dc("exec","-T","recorder","python","-c",
+                   "from http.client import HTTPConnection; c=HTTPConnection('127.0.0.1',8770,timeout=3); "
+                   "c.request('POST','/api/mediamtx/segment',b'{}',{'Authorization':'Bearer invalid'}); "
+                   "assert c.getresponse().status==401")
                 addr=dc("port","recorder","8554").strip()
                 subprocess.run(["ffmpeg","-v","error","-re","-i",clip,"-t","4","-an","-c:v","copy",
                                 "-f","rtsp","-rtsp_transport","tcp","rtsp://"+addr+"/bench"],check=True,timeout=20)

@@ -20,6 +20,15 @@ def admission(timeout=0.0):
     with open_database() as conn:
         conn.commit()
         conn.autocommit = True
+        # Waiting interactive calls advertise demand via a second shared key.
+        # A polling worker yields before claiming, even between two pending requests.
+        if timeout > 0:
+            if not conn.execute("SELECT pg_try_advisory_lock_shared(807134, 2) AS ok").fetchone()["ok"]:
+                raise Busy("Background admission in progress")
+        elif not conn.execute("SELECT pg_try_advisory_lock(807134, 2) AS ok").fetchone()["ok"]:
+            raise Busy("Interactive work pending")
+        else:
+            conn.execute("SELECT pg_advisory_unlock(807134, 2)")
         while not conn.execute("SELECT pg_try_advisory_lock(807134, 1) AS ok").fetchone()["ok"]:
             remaining = deadline - time.monotonic()
             if remaining <= 0:

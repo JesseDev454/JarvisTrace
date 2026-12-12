@@ -36,3 +36,21 @@ For every target object in S01–S04 and S06, capture **2 smartphone reference p
 - Deliver session folders containing original media, separate reference photos, SHA-256 inventory, and a log of actual events. The scripted seconds above are prompts only. Record actual visible intervals as clip-relative [start, end), with occlusion gaps and uncertainty marked separately.
 - A reviewer must watch the entire clip for each absence decision. A second reviewer resolves ambiguous category, text, contact, or carrying labels. Do not use detector predictions, retrieval ranks or scripted times as verified truth.
 - Before any model run, assign calibration and sealed evaluation sessions by camera setup and original session. For a category needed in both, repeat the corresponding protocol in a different room/session with new instances. Never split near-duplicate takes across partitions. Keep the evaluation labels sealed until explicitly authorized.
+
+## Gate B collection kit · 12 December 2026
+
+Use a private directory outside source control. Run from the isolated checkout with the vision environment.
+
+```powershell
+$kit = "$HOME/Documents/JT-independent-review"
+& ./.venv-vision/Scripts/python.exe tools/gate_b_seal.py init $kit
+# Add original silent recordings and fill clips.csv before inventory.
+& ./.venv-vision/Scripts/python.exe tools/gate_b_seal.py inventory $kit
+# Only after independent review and reconciliation of actual clips
+& ./.venv-vision/Scripts/python.exe tools/gate_b_seal.py seal $kit
+```
+
+- Enter file relative to the kit, protocol S01–S06, unique physical session code, stable setup code, split sealed or calibration, lighting standard/dim/backlit, take main (S06 case and bag), and IANA timezone. Minimum sealed set is 21 exports, six distinct sessions, 21 minutes. Allow a few extra seconds per take. Keep calibration sessions separate. Inventory rejects duplicate bytes, cross-partition session/setup reuse, audio, wrong resolution/codec/rate and irregular presentation timestamps. Check actual bitrate, consent, ruler placement, lighting, framing, photo provenance and near-duplicates by hand.
+- Give reviewers separate copies of the empty labels sheet and the same inventory. Review independently without suggestions. Record one interval per row using SHA-256, description and feature. Use visible, obscured, unreadable or uncertain, clip seconds [start_s,end_s), and a measured frame_s in that interval. Record object x,y,width,height in original pixels from upper left, feature width in pixels (zero only when unmeasurable), measured lens distance in metres and the ruler width in pixels at the same plane. Separate gaps. Exclude unreadable and uncertain claims from positive ground truth. Never interpolate.
+- For absent, leave all measurement fields blank. Require complete playback. Reconcile differences with the reviewers before filling the final labels.csv, retain both original sheets, enter distinct pseudonymous reviewer codes and full_review=yes. Verify every intended target and distractor has a decision. The tool checks declarations, not independence or completeness of human judgement.
+- Seal once. Keep the printed digest separately, restrict the manifest and original exports to the independent custodian. Hash binding alone does not provide encryption. A changed file requires fresh inventory and review. No evaluation or model selection may access the sealed partition without release approval.

@@ -717,6 +717,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
         return await asyncio.shield(task)
 
     def execute_search(body, request, user, admitted, scheduled):
+        from src.fine_grained.admission import admission, Busy
         request.state.spans['thread_wait'] = time.perf_counter()-scheduled
         if admitted == 'queued':
             user = current_user(request)
@@ -737,7 +738,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             if user['role']!='administrator': args['camera_ids']=user.get('cameras',[])
             if body.semantic_sources:
                 from src.phase4_semantic import search as semantic_search
-                with measure(request, 'retrieval'):
+                with admission(3), measure(request, 'retrieval'):
                     semantic = semantic_search(body.query, sources=body.semantic_sources,
                         category=body.category, offset=body.offset,channel_minimums=body.semantic_thresholds,
                         minimum=configured_similarity_threshold('JARVISTRACE_MIN_VISUAL_SIMILARITY'), **args)
@@ -755,7 +756,7 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                             'JARVISTRACE_MIN_TEXT_SIMILARITY'))
                 from src.workspace_crops import search_options
                 args.update(search_options(store,args,body.query))
-                with measure(request, 'retrieval'):
+                with admission(3), measure(request, 'retrieval'):
                     report=search_fn(body.query,**args)
             results=[]
             unavailable=0
@@ -796,6 +797,8 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
                         unavailable_candidates=unavailable,threshold_version=body.threshold_version,**pagination)
         except HTTPException:
             raise
+        except Busy:
+            raise HTTPException(503, "Inference busy", headers={"Retry-After":"2"}) from None
         except Exception as error:
             request.state.reason = 'search_execution_error'
             request.state.error_type = type(error).__name__

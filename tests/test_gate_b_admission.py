@@ -23,6 +23,14 @@ with admission_or_idle() as acquired:
         from src.stage12_worker import process_next
         assert process_next(object()) is None  # no call to claim_job
     assert acquired() == "1"
+    from src.pg_config import open_database
+    from src.fine_grained.admission import admission_or_idle
+    with open_database() as demand:
+        demand.execute("SELECT pg_advisory_lock_shared(807134, 2)")
+        with admission_or_idle() as allowed:
+            assert not allowed
+        with admission(.5):
+            pass
 
 
 def test_artifact_boundary(tmp_path, monkeypatch):

@@ -33,8 +33,23 @@ def inspect(path):
         "-show_format","-of","json",str(path)]))
     video, = [s for s in data["streams"] if s["codec_type"]=="video"]
     duration = float(data["format"]["duration"])
-    if duration < 60 or any(s["codec_type"]=="audio" for s in data["streams"]):
+    if not (60 <= duration < 86400) or any(s["codec_type"]=="audio" for s in data["streams"]):
         raise ValueError("Need a silent take of at least 60 seconds")
+    from fractions import Fraction
+    if (video["codec_name"]!="h264" or video["width"]!=1920 or video["height"]!=1080
+            or not 24 <= Fraction(video["avg_frame_rate"]) <= 30):
+        raise ValueError("Use original H.264 1080p at 24-30 fps")
+    # Check actual decoded PTS, reject timing deviations beyond a single timebase tick.
+    tick = Fraction(video["time_base"])
+    interval = 1 / Fraction(video["avg_frame_rate"])
+    frames = json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0",
+        "-show_entries","frame=best_effort_timestamp","-of","json",str(path)]))["frames"]
+    if not frames or len(frames)*interval < 60:
+        raise ValueError("Insufficient decoded frames")
+    first = int(frames[0]["best_effort_timestamp"])
+    for i, frame in enumerate(frames):
+        if abs((int(frame["best_effort_timestamp"])-first)*tick - i*interval)>tick:
+            raise ValueError("Non-uniform presentation times")
     return dict(sha256=digest, duration=duration, width=video["width"], height=video["height"],
                 codec=video["codec_name"], rate=video["avg_frame_rate"])
 
@@ -42,6 +57,7 @@ def inspect(path):
 def inventory(root):
     clips = {}
     assignments = {}
+    protocols = {}
     for row in records(root/"clips.csv", CLIPS):
         path = (root/row["file"]).resolve(strict=True)
         if not path.is_relative_to(root.resolve()) or not all(row.values()):
@@ -52,6 +68,8 @@ def inventory(root):
         for key in ("session","setup"):
             if assignments.setdefault((key,row[key].casefold()),split)!=split:
                 raise ValueError("Partition leakage")
+        if protocols.setdefault(row["session"].casefold(),row["protocol"]) != row["protocol"]:
+            raise ValueError("Separate physical sessions required for each protocol")
         meta = inspect(path)
         if meta["sha256"] in clips:
             raise ValueError("Duplicate footage")

@@ -2,7 +2,7 @@
 
 Runs inside the Docker ``vision-worker`` container (or standalone on Windows/Linux GPU hosts)
 so that:
-1. Only ONE process holds the NVIDIA CUDA context and ``GPUResourceManager`` budget (5,800 MiB).
+1. One worker owns the fine-grained model pool. Other processes may retain CUDA allocations.
 2. Interactive fine-grained search & reference-image requests take priority at job boundaries.
 3. Durable PostgreSQL ``fg_inference_jobs`` are processed asynchronously with lease recovery and
    bounded retries without ever blocking or crashing live MediaMTX video recording.
@@ -156,6 +156,8 @@ def create_vision_worker_app(
         def stop():
             stop_event.set()
             t.join(timeout=10)
+            if t.is_alive():
+                logger.warning('Shutdown deadline reached, pending jobs require lease recovery')
 
     @app.get("/internal/health")
     def internal_health(request: Request) -> dict[str, Any]:
@@ -191,15 +193,15 @@ def create_vision_worker_app(
     @app.post("/internal/search/reference-image")
     def internal_reference_image(body: InternalReferenceImageRequest, request: Request) -> dict[str, Any]:
         _verify_internal_auth(request)
-        try:
-            raw = base64.b64decode(body.image_png_b64, validate=True)
-            with Image.open(BytesIO(raw)) as im:
-                if im.width * im.height > 16000000:
-                    raise ValueError("Reference too large")
-                rgb = np.asarray(im.convert("RGB"))
-        except Exception:
-            raise HTTPException(422, "Invalid encoded reference image") from None
         with interactive() as eng:
+            try:
+                raw = base64.b64decode(body.image_png_b64, validate=True)
+                with Image.open(BytesIO(raw)) as im:
+                    if im.width * im.height > 16000000:
+                        raise ValueError("Reference too large")
+                    rgb = np.asarray(im.convert("RGB"))
+            except Exception:
+                raise HTTPException(422, "Invalid encoded reference image") from None
             return eng.search_reference_image(
                 rgb,
                 camera_ids=body.camera_ids,

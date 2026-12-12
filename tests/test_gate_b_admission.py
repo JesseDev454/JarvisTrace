@@ -90,3 +90,18 @@ def test_inventory_blocks_setup_leakage(tmp_path,monkeypatch):
             f.write(f"{i},S01,session{i},room,{split},standard,main,Africa/Lagos\n")
     with pytest.raises(ValueError,match="leakage"):
         s.inventory(root)
+
+
+def test_prompt_switch_uses_public_names_only():
+    from types import SimpleNamespace
+    import numpy as np
+    from src.eval_lab.adapters.detectors import UltralyticsDetectorAdapter
+    calls=[]
+    detector=UltralyticsDetectorAdapter("world","unused.pt",open_vocab=True,device="cpu")
+    detector._model=SimpleNamespace(
+        set_classes=lambda names:calls.append(names),
+        get_text_pe=lambda names:pytest.fail("Delegated method is not a wrapper capability"),
+        predict=lambda *a,**kw:[SimpleNamespace(names={},boxes=None,masks=None)])
+    for noun in ("book","book","wallet","book"):
+        assert detector.detect(np.zeros((4,4,3),dtype=np.uint8),prompts=[noun])==[]
+    assert calls==[["book"],["wallet"],["book"]]

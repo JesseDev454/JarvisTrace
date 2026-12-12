@@ -107,10 +107,9 @@ class UltralyticsDetectorAdapter:
         if self.open_vocab:
             prompt_tuple = tuple(p.strip() for p in (prompts or DEFAULT_PORTABLE_PROMPTS) if p.strip())
             if prompt_tuple != self._active_prompts:
-                if hasattr(self._model, "get_text_pe"):
-                    self._model.set_classes(list(prompt_tuple), self._model.get_text_pe(list(prompt_tuple)))
-                else:
-                    self._model.set_classes(list(prompt_tuple))
+                # Both wrappers accept names. YOLOWorld delegates get_text_pe
+                # to its inner model but its wrapper rejects a second argument.
+                self._model.set_classes(list(prompt_tuple))
                 self._active_prompts = prompt_tuple
 
         # Ultralytics expects BGR numpy arrays or RGB PIL images

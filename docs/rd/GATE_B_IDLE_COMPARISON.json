@@ -1,0 +1,158 @@
+{
+  "B4Idle768": {
+    "queries": 13,
+    "scored": 65,
+    "matching_order": true,
+    "first_hits": 5,
+    "negatives_returned": 0,
+    "cold": 27981.64,
+    "warm_median": 1281.28,
+    "warm_max": 1759.43,
+    "utilization": [
+      0,
+      0
+    ],
+    "gpu": {
+      "vram_budget_mb": 5800.0,
+      "current_allocated_mb": 4647.56,
+      "headroom_mb": 768.0,
+      "free_device_mb": 2016.0,
+      "eviction_count": 0,
+      "loaded_models": [
+        {
+          "model_id": "embedder:openclip-vit-b-32-laion2b",
+          "estimated_vram_mb": 700.0,
+          "actual_vram_delta_mb": 588.6,
+          "load_seconds": 13.959,
+          "use_count": 13,
+          "pinned": false
+        },
+        {
+          "model_id": "reranker:qwen3-vl-2b-instruct-logit-reranker",
+          "estimated_vram_mb": 4400.0,
+          "actual_vram_delta_mb": 4058.96,
+          "load_seconds": 11.461,
+          "use_count": 13,
+          "pinned": false
+        }
+      ]
+    }
+  },
+  "B4Idle256": {
+    "queries": 13,
+    "scored": 65,
+    "matching_order": true,
+    "first_hits": 5,
+    "negatives_returned": 0,
+    "cold": 10914.91,
+    "warm_median": 537.4449999999999,
+    "warm_max": 683.95,
+    "utilization": [
+      0,
+      1
+    ],
+    "gpu": {
+      "vram_budget_mb": 5800.0,
+      "current_allocated_mb": 4647.56,
+      "headroom_mb": 256.0,
+      "free_device_mb": 2016.0,
+      "eviction_count": 0,
+      "loaded_models": [
+        {
+          "model_id": "embedder:openclip-vit-b-32-laion2b",
+          "estimated_vram_mb": 700.0,
+          "actual_vram_delta_mb": 588.6,
+          "load_seconds": 4.809,
+          "use_count": 13,
+          "pinned": false
+        },
+        {
+          "model_id": "reranker:qwen3-vl-2b-instruct-logit-reranker",
+          "estimated_vram_mb": 4400.0,
+          "actual_vram_delta_mb": 4058.96,
+          "load_seconds": 5.048,
+          "use_count": 13,
+          "pinned": false
+        }
+      ]
+    }
+  },
+  "B4Reverse256": {
+    "queries": 13,
+    "scored": 65,
+    "matching_order": true,
+    "first_hits": 5,
+    "negatives_returned": 0,
+    "cold": 10346.73,
+    "warm_median": 554.405,
+    "warm_max": 710.72,
+    "utilization": [
+      0,
+      0
+    ],
+    "gpu": {
+      "vram_budget_mb": 5800.0,
+      "current_allocated_mb": 4647.56,
+      "headroom_mb": 256.0,
+      "free_device_mb": 2016.0,
+      "eviction_count": 0,
+      "loaded_models": [
+        {
+          "model_id": "embedder:openclip-vit-b-32-laion2b",
+          "estimated_vram_mb": 700.0,
+          "actual_vram_delta_mb": 588.6,
+          "load_seconds": 4.549,
+          "use_count": 13,
+          "pinned": false
+        },
+        {
+          "model_id": "reranker:qwen3-vl-2b-instruct-logit-reranker",
+          "estimated_vram_mb": 4400.0,
+          "actual_vram_delta_mb": 4058.96,
+          "load_seconds": 4.8,
+          "use_count": 13,
+          "pinned": false
+        }
+      ]
+    }
+  },
+  "B4Reverse768": {
+    "queries": 13,
+    "scored": 65,
+    "matching_order": true,
+    "first_hits": 5,
+    "negatives_returned": 0,
+    "cold": 10468.16,
+    "warm_median": 529.845,
+    "warm_max": 705.65,
+    "utilization": [
+      0,
+      1
+    ],
+    "gpu": {
+      "vram_budget_mb": 5800.0,
+      "current_allocated_mb": 4647.56,
+      "headroom_mb": 768.0,
+      "free_device_mb": 2016.0,
+      "eviction_count": 0,
+      "loaded_models": [
+        {
+          "model_id": "embedder:openclip-vit-b-32-laion2b",
+          "estimated_vram_mb": 700.0,
+          "actual_vram_delta_mb": 588.6,
+          "load_seconds": 4.498,
+          "use_count": 13,
+          "pinned": false
+        },
+        {
+          "model_id": "reranker:qwen3-vl-2b-instruct-logit-reranker",
+          "estimated_vram_mb": 4400.0,
+          "actual_vram_delta_mb": 4058.96,
+          "load_seconds": 4.974,
+          "use_count": 13,
+          "pinned": false
+        }
+      ]
+    }
+  }
+}

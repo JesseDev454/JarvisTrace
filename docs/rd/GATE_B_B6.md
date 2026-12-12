@@ -1,0 +1,13 @@
+# Gate B monitored verification, 12 December 2026
+
+## Windows functional replay
+
+In the isolated worktree, with PYTHONPATH including the repository, scene-search-prototype and outputs/gateB/deps, HF_HUB_OFFLINE=1, YOLO_AUTOINSTALL=false and a fresh pgvector 0.8.7 PostgreSQL 17 container on a random loopback port, applied deploy/bootstrap.sql at container initialization, then python -m src.stage10 migrate and python -u tools/gate_b_live.py PATH_TO_TEST01 --rerank. API, MediaMTX and vision services ran on Windows. Database container removed after the test.
+
+The initial quiet check failed at 13% peak GPU utilization. The functional replay ran with shared GPU load (7–13%, 7517 MiB free at start). No idle benchmark claims. Run 8f59989019 used authorized simulated footage. Recording mtx_671e856bfeb26333745b1993777ea131 was finalized with vision stopped. Duplicate delivery was acknowledged. After a deliberately interrupted lease, inference job c64f37b10bbd7a993e0e568e94d27b76 finished on attempt two with 25 embedded frames and 41 embedded observations. Recovery search initially returned 503 after 3162.73 ms. Retry returned 200 after readiness. The first reranked request took 7194.81 ms and four subsequent searches took 526.52, 479.88, 477.97 and 503.49 ms. A backpack was visible on the table in the inspected 8.0 s result. Playback SHA-256 matched the segment. Restricted search and revoked playback were denied. Evidence is local at outputs/gateB/8f59989019 and outputs/B6/1a56a8af.
+
+## Docker and model transfers
+
+The previous pip retry timed out on the 554.6 MB torch wheel. pip 25.0.1 downloaded entire wheels even with a dry-run report, so the first wrapper attempt was stopped. Verified 26.3.1 resolved both Linux CUDA wheels to SHA-256 metadata without fetching their payloads. The replacement build uses a per-digest BuildKit cache and Linux advisory file locks. Only matching hashes proceed to offline installation. A server ignoring Range forces a restart instead of appending invalid bytes. python -m pytest -q tests/test_gate_b_wheels.py tests/test_gate_b_acquire.py passed 10 tests. Full runtime verification requires the final pass event from tools/gate_b_compose.py. See outputs/B6/pinned.log and pinned-accept.log. This test is separate from the native pass.
+
+SAM 2.1 Tiny at de431c4043854a71d8101e17995dfe596bf101a5 passed the cache digest check and a local-files-only CPU inference using a manual point (520,192) on the extracted result, producing three finite 256 by 256 masks. See outputs/B6/sam.py and sam.log. No accuracy claim or model promotion. Other transfers are monitored separately in outputs/B6/progress.jsonl. No held-out evaluation or production changes.

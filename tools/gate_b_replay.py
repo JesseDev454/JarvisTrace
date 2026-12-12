@@ -14,7 +14,7 @@ def run(headroom, name, rerank=True):
     db=Path('outputs/rd_benchmarks/real_cctv_hybrid.sqlite3')
     with sqlite3.connect(db.resolve().as_uri()+'?mode=ro',uri=True) as src, sqlite3.connect(root/'copy.db') as dest:
         src.backup(dest)
-    gpu=GPUResourceManager(headroom_mb=headroom)
+    gpu=GPUResourceManager(headroom_mb=headroom, allow_cpu_fallback="--require-gpu" not in sys.argv)
     engine=build_default_hybrid_engine(ObservationStore(root/'copy.db'),gpu_manager=gpu,enable_ocr=False)
     rows=[]
     for col,path in [('G507_ABC','outputs/stage13/provisional_abc_01/annotations.verified.json'),
@@ -29,6 +29,9 @@ def run(headroom, name, rerank=True):
             res=engine.search_text(q['query'], video_ids=q['scope_video_ids'],limit=10,use_reranker=rerank,rerank_top_k=5,enable_deep_fallback=False)
             ms=round((time.perf_counter()-t)*1000,2)
             ranks=[i for i,x in enumerate(res['accepted_results'],1) if any(x['video_id']==v['video_id'] and interval_overlaps(x['start_seconds'],x['end_seconds'],float(v['start_seconds']),float(v['end_seconds'])) for v in q.get('relevant_intervals',[]))]
+            if "--require-gpu" in sys.argv and not any(
+                    m["model_id"].startswith("reranker:") for m in gpu.status()["loaded_models"]):
+                raise RuntimeError("Reranker was not resident")
             row=dict(id=qid,positive=q['present'],ranks=ranks,n=res['accepted_count'],ms=ms,before=snapshot,
                 reranker=engine.reranker.device,evictions=gpu.status()['eviction_count'])
             print(row,flush=True)

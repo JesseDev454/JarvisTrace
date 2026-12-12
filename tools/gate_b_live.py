@@ -32,7 +32,7 @@ def wait_for(fn, seconds=120):
     raise TimeoutError("Gate B service deadline exceeded")
 
 
-def main(clip):
+def main(clip, *, rerank=False):
     db = connection_parameters()
     if (db["host"], db["dbname"], db["user"]) != ("127.0.0.1", "gateb", "gateb"):
         raise RuntimeError("Disposable gateb database required")
@@ -117,7 +117,14 @@ paths:
         print("Captured with vision offline", state())
         from src.stage12_worker import process_next
         while True:
-            processed = process_next()
+            if rerank:
+                # Model lifetime ends with this consumer, before the GPU worker starts.
+                output = subprocess.check_output([sys.executable,"-c",
+                    "from src.stage12_worker import process_next; import json; print(json.dumps(process_next()))"],
+                    text=True,timeout=180)
+                processed = json.loads(output.splitlines()[-1])
+            else:
+                processed = process_next()
             print("stage12", processed)
             if not processed or processed["video_id"] == vid:
                 break
@@ -162,12 +169,23 @@ paths:
         query = dict(query="backpack",camera_id=key,video_id=vid,use_reranker=False)
         endpoint = "/api/search/fine-grained"
         assert c.post(endpoint,json={**query,"camera_id":"restricted"}).status_code == 403
+        if rerank:
+            query["use_reranker"] = True
+            start = time.monotonic()
+            first = c.post(endpoint,json=query).raise_for_status().json()
+            info["first_reranked_ms"] = round((time.monotonic()-start)*1000,2)
+            assert first["accepted_count"] > 0
         latencies = []
         for _ in range(4):
             start = time.monotonic()
             response = c.post(endpoint,json=query)
             response.raise_for_status()
             latencies.append(round(1000*(time.monotonic()-start),2))
+        if rerank:
+            info["memory"] = c.get(f"http://127.0.0.1:{rpc}/internal/health",
+                headers={"Authorization": "Bearer "+token}).raise_for_status().json()["gpu_manager"]
+            assert any(m["model_id"].startswith("reranker:") and m["actual_vram_delta_mb"]>0
+                       and m["use_count"]>=5 for m in info["memory"]["loaded_models"])
         data = response.json()
         (run/"search.json").write_text(json.dumps(data,indent=2))
         print("search ms",latencies,data["accepted_count"])
@@ -191,4 +209,4 @@ paths:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1],rerank="--rerank" in sys.argv[2:])

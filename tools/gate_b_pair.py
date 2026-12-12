@@ -25,14 +25,15 @@ if __name__=="__main__":
     base = Path("outputs/gateB")
     path = base/name
     path.mkdir(exist_ok=False)
-    for reserve in (768,256):
+    for reserve in ((256,768) if "--reverse" in sys.argv[2:] else (768,256)):
         samples = baseline()
         (path/f"{reserve}.json").write_text(json.dumps(samples))
         # Same starting envelope for BOTH, including CLIP and the larger reserve.
-        if min(s["free_mib"] for s in samples)<5868 or max(s["busy_pct"] for s in samples)>10:
+        mixed = "--mixed" in sys.argv[2:]
+        if min(s["free_mib"] for s in samples)<5868 or (not mixed and max(s["busy_pct"] for s in samples)>10):
             raise SystemExit("Shared GPU or insufficient free memory. Pair incomplete.")
         trial = name+str(reserve)
-        subprocess.run([sys.executable,"tools/gate_b_replay.py",str(reserve),trial],check=True,timeout=900)
+        subprocess.run([sys.executable,"-u","tools/gate_b_replay.py",str(reserve),trial,"--require-gpu"],check=True,timeout=900)
         rows=json.loads((base/trial/"summary.json").read_text())["rows"]
         if len(rows)!=13 or any(not r["reranker"].startswith("cuda") for r in rows):
             raise SystemExit("Incomplete GPU run")

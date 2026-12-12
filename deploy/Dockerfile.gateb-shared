@@ -1,0 +1,15 @@
+# Build frontend/dist first and pass it as the named "production" context.
+# Optional R&D backend using the verified local vision runtime and its Linux libraries.
+# Pass the local vision image as the named "vision" BuildKit context.
+FROM vision AS runtime
+WORKDIR /app
+RUN --mount=type=cache,id=jt-pip-linux-cp312,target=/root/.cache/pip \
+    python /tmp/wheel_cache.py sqlalchemy==2.1.8 alembic==1.20.1 lap==0.5.14
+
+COPY src/ ./src/
+COPY migrations/ ./migrations/
+COPY alembic.ini ./
+COPY config/ ./config/
+COPY --from=production / ./frontend/dist
+EXPOSE 8770
+CMD ["sh", "-c", "python -m src.stage10 migrate && exec uvicorn src.stage12:create_app --no-proxy-headers --factory --host 127.0.0.1 --port 8770"]

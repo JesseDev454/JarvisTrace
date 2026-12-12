@@ -27,7 +27,7 @@ def until(probe, timeout=420):
     raise TimeoutError(probe.__name__)
 
 
-def exercise(compose, url, clip, log):
+def exercise(compose, url, clip, log, dest):
     def sql(query):
         return compose("exec", "-T", "postgres", "psql", "-U", "gateb", "-d", "gateb",
                        "-v", "ON_ERROR_STOP=1", "-Atc", query)
@@ -74,7 +74,7 @@ def exercise(compose, url, clip, log):
             return state
 
         require(until(job) == "queued", "queue while vision offline")
-        log("queued")
+        log("queued", job=sql("select job_id from fg_inference_jobs"))
         vision()
         until(lambda: job() == "ready")
         counts = {}
@@ -106,6 +106,33 @@ def exercise(compose, url, clip, log):
         video = client.get(rec["playback_url"]).raise_for_status().content
         digest = hashlib.sha256(video).hexdigest()
         require(digest == sql("select source_sha256 from fg_inference_jobs"), "playback hash")
+        # Verify actual decode at the search hit before revoking access.
+        playback = dest/"playback.mp4"
+        playback.write_bytes(video)
+        try:
+            probe = subprocess.check_output([
+                "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
+                "-show_entries", "frame=best_effort_timestamp_time", "-of", "json", str(playback)
+            ], timeout=60)
+            pts = [float(f["best_effort_timestamp_time"]) for f in json.loads(probe)["frames"]]
+            require(pts and pts == sorted(pts), "presentation timestamps")
+            for rank, hit in enumerate(hits, 1):
+                target = hit["best_timestamp_s"]
+                require(0 <= target < rec["duration_seconds"], "result outside recording")
+                index = next(i for i,t in enumerate(pts) if t-pts[0] >= target-1e-6)
+                error = abs(pts[index]-pts[0]-target)
+                require(error <= 0.5, "seek error")
+                output = dest/("hit.png" if rank == 1 else f"hit-{rank}.png")
+                subprocess.run(["ffmpeg", "-v", "error", "-ss", str(target), "-i", str(playback),
+                                "-frames:v", "1", str(output)], check=True, timeout=60)
+                sequential = subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-i", str(playback), "-vf", f"select=eq(n\\,{index})",
+                    "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"
+                ], timeout=60)
+                require(sequential and output.read_bytes() == sequential, "seek and sequential frames differ")
+                log("frame", rank=rank, timestamp=target, source_pts=pts[index], error_s=error)
+        finally:
+            playback.unlink(missing_ok=True)
         require(sql("delete from app_camera_access where camera_id='"+key+"'") == "DELETE 1", "revoke")
         require(client.post(endpoint, json=body).status_code == 403, "revoked search")
         require(client.get(rec["playback_url"]).status_code == 403, "revoked playback")
@@ -116,6 +143,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("clip", type=Path)
     parser.add_argument("--config-only", action="store_true")
+    parser.add_argument("--shared-runtime", action="store_true",
+                        help="Use the separate Gate B backend built from the local vision image")
     args = parser.parse_args()
     require(args.clip.is_file(), "missing review clip")
     hub = Path.home()/".cache/huggingface/hub"
@@ -141,6 +170,10 @@ def main():
     services = {name: dict(image="jtgateb384-"+image) for name, image in (
         ("backend","backend"), ("finalizations","backend"), ("legacy-indexer","backend"),
         ("vision-worker","vision-worker"), ("mediamtx","mediamtx"))}
+    if args.shared_runtime:
+        for name in ("backend", "legacy-indexer", "finalizations"):
+            services[name]["image"] = "jtgateb384-shared"
+    log("runtime", backend=services["backend"]["image"])
     override.write_text(json.dumps({"services":services}))
 
     def compose(*cmd):
@@ -158,7 +191,20 @@ def main():
         return
     require(not compose("ps","-aq"), "project collision")
     try:
-        exercise(compose, f"http://127.0.0.1:{port}", args.clip, log)
+        exercise(compose, f"http://127.0.0.1:{port}", args.clip, log, dest)
+    except Exception as exc:
+        log("failed", error=type(exc).__name__)
+        try:
+            status = compose("ps", "-a", "--format", "{{.Service}} {{.State}} {{.Health}} {{.ExitCode}}")
+            log("container_status", status=status)
+            for service in ("backend", "vision-worker", "mediamtx", "legacy-indexer", "proxy"):
+                lines = compose("logs", "--no-color", "--tail", "60", service)
+                for secret in ("DB_PASSWORD", "JARVISTRACE_MEDIAMTX_TOKEN", "JARVISTRACE_INTERNAL_WORKER_TOKEN"):
+                    lines = lines.replace(env[secret], "[redacted]")
+                (dest/(service+".log")).write_text(lines, encoding="utf-8")
+        except Exception as diagnostic:
+            log("diagnostics_failed", error=type(diagnostic).__name__)
+        raise
     finally:
         compose("down", "--volumes", "--timeout", "30")
         log("cleaned")

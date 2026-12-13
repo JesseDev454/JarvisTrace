@@ -72,13 +72,16 @@ def validate(row,c):
         require(text(row['action']) and scalar(lo) and scalar(hi) and a<=lo<=t<hi<=b,'event outside visible time')
 
 
+ALLOWED_FRAME_RATES = (15, 20, 24, 25, 30)
+
+
 def validate_set(clips):
     sealed=[v for v in clips.values() if v['split']=='sealed']
     require(len(sealed)==21 and {(v['protocol'],v['lighting'],v['take']) for v in sealed}==set(TAKES),'need 21 distinct takes')
     require(len({v['session'].casefold() for v in sealed})==6,'need six sessions')
     for v in sealed:
         ZoneInfo(v['timezone'])
-        require(Fraction(v['rate']) in (25,30),'shoot sheet requires 25 or 30 fps')
+        require(Fraction(v['rate']) in ALLOWED_FRAME_RATES,'shoot sheet requires constant 15, 20, 24, 25, or 30 fps (Tapo C200 native)')
 
 
 def read(file):

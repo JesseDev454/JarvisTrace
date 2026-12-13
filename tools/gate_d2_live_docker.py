@@ -66,7 +66,7 @@ COPY deploy/ /app/deploy/
         subprocess.run(["docker", "build", "-q", "-t", tag, "-f", str(df), "."], check=True)
 
 
-def run_docker_compose_e2e(clip: Path = DEFAULT_CLIP) -> dict[str, Any]:
+def run_docker_compose_e2e(clip: Path = DEFAULT_CLIP, out_dir: Path = OUT_DIR) -> dict[str, Any]:
     clip = clip.resolve()
     _require(clip.is_file(), f"Missing clip: {clip}")
     hub = Path.home() / ".cache" / "huggingface" / "hub"
@@ -74,10 +74,11 @@ def run_docker_compose_e2e(clip: Path = DEFAULT_CLIP) -> dict[str, Any]:
     _require(hub.is_dir(), f"Missing HF cache: {hub}")
     _require(aux.is_dir(), f"Missing aux models dir: {aux}")
 
-    if OUT_DIR.exists():
-        shutil.rmtree(OUT_DIR)
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    _build_d2_overlays(OUT_DIR)
+    target_out = Path(out_dir)
+    if target_out.exists():
+        shutil.rmtree(target_out)
+    target_out.mkdir(parents=True, exist_ok=True)
+    _build_d2_overlays(target_out)
 
     project = "jtd2verify" + secrets.token_hex(4)
     with socket.socket() as sock:
@@ -98,7 +99,7 @@ def run_docker_compose_e2e(clip: Path = DEFAULT_CLIP) -> dict[str, Any]:
         JARVISTRACE_MEDIAMTX_TOKEN=secrets.token_hex(24),
     )
 
-    override = OUT_DIR / "images.json"
+    override = target_out / "images.json"
     override.write_text(
         json.dumps({
             "services": {
@@ -122,7 +123,7 @@ def run_docker_compose_e2e(clip: Path = DEFAULT_CLIP) -> dict[str, Any]:
     def log_ev(name: str, **kw: Any) -> None:
         entry = {"event": name, "t": round(time.time(), 3), **kw}
         evidence["events"].append(entry)
-        with (OUT_DIR / "events.jsonl").open("a", encoding="utf-8") as fh:
+        with (target_out / "events.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry) + "\n")
         print(f"[D2 Docker] {name}: {kw}", flush=True)
 
@@ -269,17 +270,22 @@ def run_docker_compose_e2e(clip: Path = DEFAULT_CLIP) -> dict[str, Any]:
             _require(r_restart["confirmed_count"] >= 1, "post-restart search failed")
             searches["post_restart_ocr_nasa"] = {
                 "wall_ms": restart_ms,
+                "product_outcome": r_restart.get("product_outcome"),
                 "confirmed_count": r_restart["confirmed_count"],
+                "vlm_calls": r_restart.get("vlm_calls"),
+                "vlm_cache_hits": r_restart.get("vlm_cache_hits"),
                 "top_hit": r_restart["confirmed_results"][0],
             }
-            log_ev("post_restart_search", ms=restart_ms, confirmed=r_restart["confirmed_count"])
+            st_post = admin.get("/api/system/health").raise_for_status().json()
+            evidence["post_search_gpu_manager"] = st_post.get("gpu_manager")
+            log_ev("post_restart_search", ms=restart_ms, confirmed=r_restart["confirmed_count"], vlm_calls=r_restart.get("vlm_calls"))
             evidence["searches"] = searches
 
             # 6. Verify original playback SHA-256 + FFprobe exact sequential PTS frame match
             video_bytes = client.get(rec["playback_url"]).raise_for_status().content
             pb_sha = hashlib.sha256(video_bytes).hexdigest()
             _require(pb_sha == sql("select source_sha256 from fg_inference_jobs"), "playback SHA mismatch")
-            pb_file = OUT_DIR / "playback.mp4"
+            pb_file = target_out / "playback.mp4"
             pb_file.write_bytes(video_bytes)
             try:
                 probe = json.loads(subprocess.check_output([
@@ -291,7 +297,7 @@ def run_docker_compose_e2e(clip: Path = DEFAULT_CLIP) -> dict[str, Any]:
                 f_idx = next(i for i, t in enumerate(pts) if (t - pts[0]) >= hit_t - 1e-6)
                 pts_err = round(abs((pts[f_idx] - pts[0]) - hit_t), 6)
                 _require(pts_err <= 0.5, f"PTS error too high: {pts_err}")
-                hit_png = OUT_DIR / "verified_docker_hit.png"
+                hit_png = target_out / "verified_docker_hit.png"
                 subprocess.run(["ffmpeg", "-v", "error", "-ss", str(hit_t), "-i", str(pb_file), "-frames:v", "1", str(hit_png)], check=True)
                 seq_png = subprocess.check_output([
                     "ffmpeg", "-v", "error", "-i", str(pb_file), "-vf", f"select=eq(n\\,{f_idx})",
@@ -311,7 +317,7 @@ def run_docker_compose_e2e(clip: Path = DEFAULT_CLIP) -> dict[str, Any]:
         evidence["status"] = "PASS"
     except Exception:
         try:
-            (OUT_DIR / "vision_worker_failure.log").write_text(
+            (target_out / "vision_worker_failure.log").write_text(
                 compose("logs", "--tail", "80", "vision-worker"), encoding="utf-8"
             )
         except Exception:
@@ -323,11 +329,15 @@ def run_docker_compose_e2e(clip: Path = DEFAULT_CLIP) -> dict[str, Any]:
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
 
-    out_json = OUT_DIR / "evidence.json"
+    out_json = target_out / "evidence.json"
     out_json.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
     print(f"[D2 Docker] COMPLETE: {out_json}", flush=True)
     return evidence
 
 
 if __name__ == "__main__":
-    run_docker_compose_e2e()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out-dir", default=str(OUT_DIR))
+    args = ap.parse_args()
+    run_docker_compose_e2e(out_dir=Path(args.out_dir))

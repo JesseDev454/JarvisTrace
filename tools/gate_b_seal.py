@@ -36,22 +36,26 @@ def inspect(path):
     if not (60 <= duration < 86400) or any(s["codec_type"]=="audio" for s in data["streams"]):
         raise ValueError("Need a silent take of at least 60 seconds")
     from fractions import Fraction
+    rate = Fraction(video["avg_frame_rate"])
     if (video["codec_name"]!="h264" or video["width"]!=1920 or video["height"]!=1080
-            or not 24 <= Fraction(video["avg_frame_rate"]) <= 30):
-        raise ValueError("Use original H.264 1080p at 24-30 fps")
-    # Check actual decoded PTS, reject timing deviations beyond a single timebase tick.
+            or not (15 <= rate <= 30)):
+        raise ValueError("Use original H.264 1080p at constant 15-30 fps (Tapo C200 native 15/20/25/30 fps)")
+    # Check actual decoded PTS: allow <= 20ms Wi-Fi RTSP 90 kHz container jitter while rejecting dropped frames or VFR drift.
     tick = Fraction(video["time_base"])
-    interval = 1 / Fraction(video["avg_frame_rate"])
+    pts_tol = max(tick, Fraction(1, 50))
+    interval = 1 / rate
     frames = json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0",
         "-show_entries","frame=best_effort_timestamp","-of","json",str(path)]))["frames"]
     if not frames or len(frames)*interval < 60:
         raise ValueError("Insufficient decoded frames")
     first = int(frames[0]["best_effort_timestamp"])
     for i, frame in enumerate(frames):
-        if abs((int(frame["best_effort_timestamp"])-first)*tick - i*interval)>tick:
+        if abs((int(frame["best_effort_timestamp"])-first)*tick - i*interval) > pts_tol:
             raise ValueError("Non-uniform presentation times")
+    bit_rate_bps = int(data["format"].get("bit_rate") or video.get("bit_rate") or 0)
     return dict(sha256=digest, duration=duration, width=video["width"], height=video["height"],
-                codec=video["codec_name"], rate=video["avg_frame_rate"])
+                codec=video["codec_name"], rate=video["avg_frame_rate"],
+                bitrate_kbps=round(bit_rate_bps / 1000.0, 1) if bit_rate_bps > 0 else None)
 
 
 def inventory(root):

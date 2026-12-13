@@ -51,6 +51,7 @@ def _wait_for(fn, timeout: float = 180.0, interval: float = 0.5):
 def run_native_windows_e2e(
     clip: Path = DEFAULT_CLIP,
     mediamtx_exe: Path = DEFAULT_MEDIAMTX,
+    out_dir: Path = OUT_DIR,
 ) -> dict[str, Any]:
     clip = clip.resolve()
     if not clip.is_file():
@@ -58,10 +59,11 @@ def run_native_windows_e2e(
     if not mediamtx_exe.is_file():
         raise FileNotFoundError(f"MediaMTX binary missing: {mediamtx_exe}")
 
-    if OUT_DIR.exists():
-        shutil.rmtree(OUT_DIR)
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    run_dir = OUT_DIR.resolve()
+    target_out = Path(out_dir)
+    if target_out.exists():
+        shutil.rmtree(target_out)
+    target_out.mkdir(parents=True, exist_ok=True)
+    run_dir = target_out.resolve()
     (run_dir / "managed").mkdir(exist_ok=True)
     (run_dir / "artifacts").mkdir(exist_ok=True)
 
@@ -380,6 +382,13 @@ paths:
                 log_ev(f"search_{tag}", wall_ms=el_ms, outcome=r["product_outcome"], confirmed=r["confirmed_count"], vlm_calls=r.get("vlm_calls"))
 
             evidence["searches"] = search_outputs
+            # Inspect post-search GPU manager status to confirm SigLIP 2 + Qwen3-VL co-residence (QA-02)
+            vw_post = client.get(
+                f"http://127.0.0.1:{rpc_port}/internal/health",
+                headers={"Authorization": f"Bearer {rpc_tok}"},
+            ).raise_for_status().json()
+            evidence["post_search_gpu_manager"] = vw_post.get("gpu_manager")
+            log_ev("post_search_gpu_status", loaded=[m["model_id"] for m in (vw_post.get("gpu_manager") or {}).get("loaded_models", [])], evictions=(vw_post.get("gpu_manager") or {}).get("eviction_count"))
 
             # 7. Verify original playback SHA-256 + FFprobe exact sequential PTS frame match
             recs = client.get("/api/recordings").raise_for_status().json()["recordings"]
@@ -448,4 +457,8 @@ paths:
 
 
 if __name__ == "__main__":
-    run_native_windows_e2e()
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out-dir", default=str(OUT_DIR))
+    args = ap.parse_args()
+    run_native_windows_e2e(out_dir=Path(args.out_dir))

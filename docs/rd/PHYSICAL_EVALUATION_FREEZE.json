@@ -1,9 +1,10 @@
 {
-  "freeze_version": "gate-d2-physical-freeze-v1",
-  "frozen_at_utc": "2026-12-13T07:05:00Z",
+  "freeze_version": "gate-d2-physical-freeze-v2",
+  "frozen_at_utc": "2026-12-13T08:48:00Z",
   "immutable_baseline_commits": {
     "gate_d": "50256fe",
-    "gate_d1": "b1eab20"
+    "gate_d1": "b1eab20",
+    "gate_d2": "360d5d4"
   },
   "governance": {
     "sealed_dataset_opened": false,
@@ -19,17 +20,36 @@
     "session_codes": ["S01", "S02", "S03", "S04", "S05", "S06"],
     "s06_matched_takes_per_light": ["case", "bag"],
     "video_spec": {
+      "intended_camera_model": "TP-Link Tapo C200 (v1-v5, 1080p H.264, 4.0mm, HFOV 75.2 deg, VFOV 40.8 deg, 2.4 GHz Wi-Fi RTSP/ONVIF)",
       "resolution": "1920x1080",
       "codec": "H.264",
-      "frame_rates_cfr": [25, 30],
+      "frame_rates_cfr": [15, 20, 24, 25, 30],
+      "tapo_c200_default_fps": 15,
+      "tapo_c200_v1_max_fps": 15,
+      "tapo_c200_v2_v5_max_fps": 30,
       "min_duration_seconds": 60,
       "target_duration_seconds": 75,
-      "min_bitrate_mbps": 4.0,
-      "audio_allowed": false
+      "bitrate_policy": "native_untouched_vbr_no_artificial_transcode",
+      "expected_native_bitrate_mbps_range": [0.8, 2.5],
+      "min_bitrate_warn_mbps": 0.5,
+      "rtsp_stream_path": "/stream1",
+      "rtsp_transport": "tcp",
+      "audio_allowed": false,
+      "tapo_audio_strip_policy": "lossless video copy (-map 0:v:0 -c:v copy -an) removing native G.711 PCMU audio without re-encoding video",
+      "pts_jitter_tolerance_seconds": 0.02,
+      "ir_night_vision_policy": "Force Day Mode (Color ON, IR LEDs OFF) for dim 30-80 lux takes; if monochrome IR activates, mark color attributes unreadable",
+      "disabled_camera_features": [
+        "auto_tracking",
+        "motion_tracking",
+        "patrol_mode",
+        "privacy_mode",
+        "osd_timestamp_and_logo_watermark"
+      ]
     },
     "annotation_spec": {
       "independent_reviewers_required": 2,
       "model_suggestions_allowed_during_annotation": false,
+      "annotation_frame_grid_seconds": 2.0,
       "required_files": [
         "clips.csv",
         "queries.jsonl",
@@ -63,7 +83,9 @@
       ],
       "valid_states": ["visible", "absent", "uncertain", "unreadable", "obscured"],
       "intake_cli": "python -m tools.gate_d_intake",
-      "scorer_module": "tools.gate_d_physical.evaluate"
+      "scorer_module": "tools.gate_d_physical.evaluate",
+      "scorer_entrypoint": "tools.gate_d_physical.evaluate_sealed_bundle_with_gate_d2",
+      "application_engine_class": "src.fine_grained.d2_search_service.GateD2RuntimeEngine"
     }
   },
   "frozen_model_stack": {
@@ -71,7 +93,20 @@
     "detector_primary": {
       "repo_id": "omlab/omdet-turbo-swin-tiny-hf",
       "revision": "0baefcd002897ce30b1f5e840591fe0e7b99d3fb",
-      "conf_threshold": 0.18
+      "conf_threshold": 0.18,
+      "prompts": [
+        "backpack", "bag", "laptop", "book", "notebook", "textbook",
+        "phone", "water bottle", "earbud case", "power bank", "charger",
+        "wallet", "chair", "suitcase", "umbrella", "person"
+      ]
+    },
+    "detector_unfamiliar_pass": {
+      "repo_id": "omlab/omdet-turbo-swin-tiny-hf",
+      "revision": "0baefcd002897ce30b1f5e840591fe0e7b99d3fb",
+      "conf_threshold": 0.18,
+      "prompts": [
+        "book", "notebook", "textbook", "charger", "wallet", "power bank", "earbud case"
+      ]
     },
     "detector_specialist": {
       "repo_id": "IDEA-Research/grounding-dino-tiny",
@@ -80,7 +115,8 @@
     },
     "nms": {
       "iou_threshold": 0.65,
-      "max_proposals_per_frame": 24
+      "max_proposals_per_frame": 24,
+      "preserve_cascade_order": true
     },
     "segmentation": {
       "repo_id": "facebook/sam2.1-hiera-tiny",
@@ -107,13 +143,36 @@
       "engine": "pp-ocrv6-small-onnx",
       "det_revision": "28fe5895c24fd108c19eb3e8479f4ab385fbfc62",
       "rec_revision": "b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+      "fail_closed_when_missing": true,
+      "expected_sha256": {
+        "det": {
+          "inference.onnx": "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
+          "inference.yml": "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516"
+        },
+        "rec": {
+          "inference.onnx": "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
+          "inference.yml": "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"
+        }
+      },
       "representative_track_selection": true
     },
     "optical_flow": {
       "engine": "torchvision-raft-small",
       "weights_sha256": "01064c6dba73b0fc9fc8edf772248560a00a3acfd62ac6677e9eeebad9680e27",
-      "frame_step": "single_frame_f_to_f_plus_1"
+      "frame_step": "single_frame_f_to_f_plus_1_sequential_grab"
     }
+  },
+  "frozen_sampling_and_runtime": {
+    "sample_every_seconds": 2.0,
+    "max_frames": 120,
+    "detector_mode": "dual",
+    "enable_tiles": true,
+    "enable_representative_ocr": true,
+    "enable_raft": true,
+    "vram_budget_mb": 5800.0,
+    "rpc_timeout_seconds": 180.0,
+    "bypass_cache_during_sealed_eval": true,
+    "alembic_schema_head": "0013_d2_siglip768_assoc"
   },
   "frozen_thresholds_and_rules": {
     "verification_strategy": "hybrid_staged",
@@ -137,6 +196,8 @@
     "temporal_displacement_min_px": 35.0,
     "temporal_raft_flow_min_px": 3.0,
     "temporal_occupancy_l1_min": 18.0,
+    "track_occlusion_reassoc_max_sample_gap": 2,
+    "track_reassoc_appearance_cos_min": 0.88,
     "co_motion_upgraded_to_carrying": false,
     "uncertain_candidates_separated_in_review_mode": true
   },
@@ -163,5 +224,23 @@
       "backlit",
       "occluded_or_unreadable_reported_separately"
     ]
+  },
+  "frozen_code_sha256": {
+    "src/fine_grained/d2_models.py": "335aa62166fa3799f0a56eb2e8914931fa540647a7e098c720c4f858efa7e65a",
+    "src/fine_grained/d2_indexing_service.py": "67caded2df99124ab08ab77efcd7c7fa46ce2a8861490842448c15dd9ba5eb56",
+    "src/fine_grained/d2_search_service.py": "6013b17f3a4d6f37f53cda4835c868d95fb0713f87e104c976f54e84e37f5025",
+    "src/fine_grained/evidence_association.py": "8a16fb8cb45b2117128efb52cb10510679dc765a09134e19a0e779960457057c",
+    "src/fine_grained/query_parser.py": "3776baa24dd5d1b75ce5d415ec8534dbb32b641afc542d7164da2fe9f8c6fd89",
+    "src/fine_grained/gpu_manager.py": "9bd28bf3022df375de02b700f795f4b11ef984e3cc4b86ba68a9c758406d4996",
+    "src/fine_grained/pg_store.py": "47199fe5802dcac13afac3526e618b108e1fe3c49324ff1022c9b1fccebfcb77",
+    "src/fine_grained/observation_store.py": "9a13ad1b445370e9e22326b917cce5d3681f2cdad14bd68d93f40c36d157821b",
+    "src/fine_grained/worker_integration.py": "4094973d6ab43102563c30b45ac7fce81549f32df21850fd42c4e673ec03d418",
+    "src/fine_grained/vision_rpc.py": "b3c059c42ea594d1420e4ee1331d706612fb464b4e97c4542ab6f1d88a2aff76",
+    "src/eval_lab/quality.py": "ddf84ac91c6d0822638e54689763534e693ea5c124805d5576340f2e2dd82b93",
+    "migrations/versions/0013_d2_siglip768_and_association.py": "1b69875ced9f8e0a1a4b919d8a7cdb4a994b3158239a86943e5e2293a889cc62",
+    "tools/gate_d_physical.py": "61039c4c1a8204f7738ed8e94c8585d9288436b594e9b5dcab531176aecc4369",
+    "tools/gate_d_intake.py": "d6b52e06e4815313b915c8708865d66dc69cbc79437728ef5ecbd7aef86083ca",
+    "tools/gate_d_joint.py": "d8dc5e99c407d2540fcfe4a196e1143e481fb908f89971b2627ad8af4c56fa28",
+    "tools/gate_b_seal.py": "ce75fab59a278384366785b595f144cada0bec484556b09afc8a271a0d30c02c"
   }
 }

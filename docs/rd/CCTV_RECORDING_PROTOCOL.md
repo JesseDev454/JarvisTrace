@@ -4,8 +4,8 @@ This protocol specifies how the project team must record authorized real-world C
 
 > **Authorization Requirement:** Record ONLY in spaces where explicit written facility authorization and participant consent have been obtained. Do not capture unauthorized individuals, biometric enrollment views, or operational security feeds without approval.
 
-## 1. Camera Setup & Technical Requirements
-- **Resolution & Frame Rate:** 1920 × 1080 (1080p) at 24–30 FPS, Constant Frame Rate (CFR), H.264 MP4/MKV, bitrate ≥ 4 Mbps (avoid heavy sub-1 Mbps recompression for baseline; optionally keep a secondary 1.5 Mbps low-bitrate stream to test compression robustness).
+## 1. Camera Setup & Technical Requirements *(Updated 2026-12-13 for TP-Link Tapo C200 Verification)*
+- **Resolution & Frame Rate:** `1920 × 1080` (1080p) at constant native **15, 20, 24, 25, or 30 FPS** (TP-Link Tapo C200 `stream1` defaults to **15 FPS** on v1–v5; v1 is locked to 15 FPS, v2–v5 support up to 30 FPS depending on firmware). Preserve untouched native H.264 VBR (~0.8–2.5 Mbps on Tapo C200; warn if < 0.5 Mbps — never transcode upward to fake 4 Mbps). Strip Tapo's native G.711 PCMU audio track losslessly at capture (`-map 0:v:0 -c:v copy -an`). Full Tapo C200 setup, optical px/cm table, Day Mode / IR warning, and exact 2.0 s annotation grid rules are in [`TAPO_C200_PHYSICAL_VALIDATION_GUIDE.md`](TAPO_C200_PHYSICAL_VALIDATION_GUIDE.md).
 - **Mounting:** Fixed overhead/wall-mounted CCTV vantage at 2.2 m – 3.0 m height, 25°–40° downward tilt (no handheld camera motion).
 - **Camera Distances:** Mark three floor/table zones at **2.5 m (near)**, **5.0 m (mid)**, and **8.0 m (far)** from the lens. Record a calibration ruler / 30 cm reference card in each zone for 3 seconds at session start so pixel-per-centimeter scale is objectively documented.
 - **Lighting Variations:** Capture each session under (a) standard indoor fluorescent/LED lighting (~300–500 lux), (b) dim lighting (~30–80 lux), and (c) backlit window glare where safe.

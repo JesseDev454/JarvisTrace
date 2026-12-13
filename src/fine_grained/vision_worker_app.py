@@ -25,7 +25,7 @@ from typing import Any, Literal
 import inspect
 
 from contextlib import contextmanager
-from src.fine_grained.admission import admission, Busy
+from src.fine_grained.admission import Busy, admission, admission_or_idle
 from fastapi import FastAPI, HTTPException, Request
 import numpy as np
 from PIL import Image
@@ -36,6 +36,9 @@ from src.fine_grained.worker_integration import (
     GPUPrioritySlot,
     build_active_engine,
     build_default_hybrid_engine,
+    get_gpu_scheduler_stats,
+    interactive_demand,
+    is_interactive_pending,
     open_observation_store,
 )
 
@@ -92,34 +95,43 @@ def create_vision_worker_app(
         if not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:], token):
             raise HTTPException(401, "Invalid internal vision-worker bearer token")
 
-    queue = threading.BoundedSemaphore(4)
-    warm = {"state": "disabled"}
+    search_slots = max(1, int(os.environ.get("JARVISTRACE_SEARCH_CONCURRENCY", "8")))
+    interactive_wait_s = max(1.0, float(os.environ.get("JARVISTRACE_INTERACTIVE_WAIT_S", "15.0")))
+    queue = threading.BoundedSemaphore(search_slots)
+    warm: dict[str, Any] = {"state": "disabled"}
 
     @contextmanager
     def interactive():
         if not queue.acquire(blocking=False):
             raise HTTPException(503, "Inference busy", headers={"Retry-After": "2"})
         try:
-            with admission(3), GPUPrioritySlot(high_priority=True):
+            # Advertise in-process interactive demand FIRST so background GPU bursts yield in <400ms
+            with interactive_demand(), admission(interactive_wait_s), GPUPrioritySlot(high_priority=True):
                 yield _get_engine()
         except Busy:
             raise HTTPException(503, "Inference busy", headers={"Retry-After": "2"}) from None
         finally:
             queue.release()
 
-    if os.getenv("JARVISTRACE_WARM_CLIP") == "1":
+    if os.getenv("JARVISTRACE_WARM_CLIP") == "1" or os.getenv("JARVISTRACE_WARM_VLM") == "1":
         @app.on_event("startup")
         def prewarm():
             started = time.monotonic()
             try:
-                with admission(5), GPUPrioritySlot():
+                with admission(15), GPUPrioritySlot():
                     eng = _get_engine()
-                    eng._acquire_adapter("embedder", eng.embedder, estimated_vram_mb=700.0)
+                    t_clip = time.monotonic()
+                    eng._acquire_adapter("embedder", eng.embedder, estimated_vram_mb=850.0)
                     eng.embedder.encode_texts(["object"])
+                    warm["warm_clip_s"] = round(time.monotonic() - t_clip, 4)
+                    if os.getenv("JARVISTRACE_WARM_VLM") == "1" and hasattr(eng, "models") and hasattr(eng.models, "verifier"):
+                        t_vlm = time.monotonic()
+                        eng.models.verifier()
+                        warm["warm_vlm_s"] = round(time.monotonic() - t_vlm, 4)
                 warm.update(state="ready")
             except Exception as exc:
                 warm.update(state="deferred", reason=type(exc).__name__)
-            warm.update(seconds=time.monotonic() - started)
+            warm.update(seconds=round(time.monotonic() - started, 4))
 
     def _job_loop() -> None:
         import uuid
@@ -128,17 +140,33 @@ def create_vision_worker_app(
             if not hasattr(fg_store, "claim_fg_job"):
                 stop_event.wait(5.0)
                 continue
+            if is_interactive_pending():
+                stop_event.wait(0.15)
+                continue
             job = None
             try:
-                with admission():
-                    job = fg_store.claim_fg_job(worker_id)
+                eng = _get_engine()
+                if hasattr(eng, "prepare_index_bundle") and hasattr(eng, "persist_index_bundle"):
+                    # Briefly gate job claiming on cross-process admission, then release so
+                    # publish_claim() yields cooperatively at every ~250-450ms GPU micro-burst!
+                    with admission_or_idle() as allowed:
+                        if not allowed:
+                            stop_event.wait(0.25)
+                            continue
+                        job = fg_store.claim_fg_job(worker_id)
                     if job is not None:
                         from src.fine_grained.worker_integration import publish_claim
-                        publish_claim(fg_store, _get_engine(), job, worker_id)
+                        publish_claim(fg_store, eng, job, worker_id)
+                else:
+                    with admission():
+                        job = fg_store.claim_fg_job(worker_id)
+                        if job is not None:
+                            from src.fine_grained.worker_integration import publish_claim
+                            publish_claim(fg_store, eng, job, worker_id)
                 if job is None:
-                    stop_event.wait(2.0)
+                    stop_event.wait(1.0)
             except Busy:
-                stop_event.wait(1.0)
+                stop_event.wait(0.5)
             except Exception as exc:
                 logger.error("Background vision-worker job %s failed: %s", job and job["job_id"], type(exc).__name__)
                 try:
@@ -176,6 +204,7 @@ def create_vision_worker_app(
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "offline_mode": os.environ.get("HF_HUB_OFFLINE") == "1",
             "gpu_manager": get_gpu_manager().status(),
+            "gpu_scheduler": get_gpu_scheduler_stats(),
             "gpu_nvml": read_nvml_stats(),
             "disk_free_gb": round(disk.free / (1024 ** 3), 2),
             "fine_grained_index": fg_store.stats(),

@@ -32,6 +32,7 @@ class LoadedModelEntry:
     pinned: bool = False
     use_count: int = 0
     unload_fn: Callable[[Any], None] | None = None
+    device: str = "cpu"
 
 
 @dataclass
@@ -148,13 +149,19 @@ class GPUResourceManager:
         self,
         vram_budget_mb: float = 5800.0,
         device_index: int = 0,
-        allow_cpu_fallback: bool = True,
-        headroom_mb: float = 768.0,
+        allow_cpu_fallback: bool | None = None,
+        headroom_mb: float = 512.0,
     ) -> None:
+        import os
+
         self.vram_budget_mb = float(vram_budget_mb)
         self.device_index = int(device_index)
-        self.headroom_mb = max(0.0, float(headroom_mb))
-        self.allow_cpu_fallback = bool(allow_cpu_fallback)
+        env_headroom = os.getenv("JARVISTRACE_VRAM_HEADROOM_MB")
+        self.headroom_mb = max(0.0, float(env_headroom if env_headroom is not None else headroom_mb))
+        if allow_cpu_fallback is None:
+            self.allow_cpu_fallback = os.getenv("JARVISTRACE_ALLOW_CPU_FALLBACK", "1").strip() != "0"
+        else:
+            self.allow_cpu_fallback = bool(allow_cpu_fallback)
         self._lock = threading.RLock()
         self._loaded: OrderedDict[str, LoadedModelEntry] = OrderedDict()
         self._eviction_count = 0
@@ -200,6 +207,7 @@ class GPUResourceManager:
     def ensure_headroom(self, needed_mb: float, exclude: set[str] | None = None) -> bool:
         """Evict unpinned LRU models until ``needed_mb`` fits within the VRAM budget."""
         exclude = exclude or set()
+        flushed_cache = False
         with self._lock:
             while True:
                 allocated = self.current_allocated_mb()
@@ -213,6 +221,11 @@ class GPUResourceManager:
                     None,
                 )
                 if victim is None:
+                    # Flush empty PyTorch CUDA caching-allocator blocks once before declaring insufficient VRAM
+                    if not flushed_cache:
+                        flushed_cache = True
+                        release_gpu_memory()
+                        continue
                     return False
                 logger.info("Evicting GPU model '%s' to make room for %.1f MiB", victim, needed_mb)
                 self._evict_entry(victim)
@@ -294,6 +307,7 @@ class GPUResourceManager:
                 pinned=pinned,
                 use_count=1,
                 unload_fn=unload_fn,
+                device=device,
             )
             return handle
 
@@ -323,10 +337,40 @@ class GPUResourceManager:
                         "load_seconds": round(e.load_seconds, 3),
                         "use_count": e.use_count,
                         "pinned": e.pinned,
+                        "device": e.device,
                     }
                     for e in self._loaded.values()
                 ],
             }
+
+
+def assert_adapter_on_cuda(adapter: Any, label: str = "model") -> str:
+    """Fail-fast safeguard verifying a GPU adapter's actual PyTorch parameters reside on CUDA."""
+    dev_attr = str(getattr(adapter, "device", ""))
+    inner = getattr(adapter, "_inner", None)
+    net = (
+        getattr(adapter, "_model", None)
+        or getattr(adapter, "_net", None)
+        or (getattr(inner, "_model", None) if inner is not None else None)
+    )
+    param_dev = ""
+    if net is not None and hasattr(net, "parameters"):
+        try:
+            first_p = next(net.parameters())
+            param_dev = str(first_p.device)
+        except StopIteration:
+            param_dev = ""
+    if param_dev:
+        if not param_dev.startswith("cuda"):
+            raise RuntimeError(
+                f"FAIL-FAST CPU FALLBACK GUARD: '{label}' parameters are on '{param_dev}' (expected cuda)!"
+            )
+        return param_dev
+    if not dev_attr.startswith("cuda"):
+        raise RuntimeError(
+            f"FAIL-FAST CPU FALLBACK GUARD: '{label}' device is '{dev_attr}' (expected cuda)!"
+        )
+    return dev_attr
 
 
 _GLOBAL_MANAGER: GPUResourceManager | None = None

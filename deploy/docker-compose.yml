@@ -160,16 +160,24 @@ services:
       JARVISTRACE_FG_BACKEND: postgres
       JARVISTRACE_RETRIEVAL_STACK: ${JARVISTRACE_RETRIEVAL_STACK:-d2}
       JARVISTRACE_VERIFICATION_STRATEGY: ${JARVISTRACE_VERIFICATION_STRATEGY:-hybrid_staged}
+      JARVISTRACE_INDEXING_TIER: ${JARVISTRACE_INDEXING_TIER:-tiered_realtime}
+      JARVISTRACE_MOTION_SAMPLING: ${JARVISTRACE_MOTION_SAMPLING:-1}
+      JARVISTRACE_UNLOAD_AFTER_INDEX: ${JARVISTRACE_UNLOAD_AFTER_INDEX:-0}
+      JARVISTRACE_INTERACTIVE_WAIT_S: ${JARVISTRACE_INTERACTIVE_WAIT_S:-15}
       JARVISTRACE_AUX_MODELS_DIR: /app/aux_models
-      JARVISTRACE_WARM_CLIP: "1"
+      JARVISTRACE_WARM_CLIP: ${JARVISTRACE_WARM_CLIP:-1}
+      JARVISTRACE_WARM_VLM: ${JARVISTRACE_WARM_VLM:-0}
       JARVISTRACE_VISION_JOB_LOOP: "1"
       JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING: "1"
       JARVISTRACE_VRAM_BUDGET_MB: ${JARVISTRACE_VRAM_BUDGET_MB:-5800}
+      JARVISTRACE_VRAM_HEADROOM_MB: ${JARVISTRACE_VRAM_HEADROOM_MB:-512}
+      JARVISTRACE_ALLOW_CPU_FALLBACK: ${JARVISTRACE_ALLOW_CPU_FALLBACK:-1}
       JARVISTRACE_STORAGE_ROOT: /data/managed
       JARVISTRACE_FG_ARTIFACTS: /data/fine_grained
       JARVISTRACE_FG_DB: /data/fine_grained/observations.sqlite3
       HF_HUB_OFFLINE: "1"
       TRANSFORMERS_OFFLINE: "1"
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-3}
       NVIDIA_VISIBLE_DEVICES: ${NVIDIA_VISIBLE_DEVICES:-all}
     healthcheck:
       test: ["CMD", "python3", "-c", "import os,urllib.request; req=urllib.request.Request('http://127.0.0.1:8780/internal/health',headers={'Authorization':'Bearer '+os.environ['JARVISTRACE_INTERNAL_WORKER_TOKEN']}); urllib.request.urlopen(req, timeout=3)"]
@@ -180,7 +188,7 @@ services:
       - managed_data:/data/managed
       - fg_index_data:/data/fine_grained
       - ${JARVISTRACE_HF_HUB:-model_cache}:/root/.cache/huggingface/hub:ro
-      - ${JARVISTRACE_AUX_MODELS:-../outputs/GateC}:/app/aux_models:ro
+      - ${JARVISTRACE_AUX_MODELS:-aux_model_cache}:/app/aux_models:ro
       - ../models:/app/models:ro
     deploy:
       resources:
@@ -227,6 +235,7 @@ volumes:
   managed_data:
   fg_index_data:
   model_cache:
+  aux_model_cache:
   caddy_data:
   caddy_config:
 

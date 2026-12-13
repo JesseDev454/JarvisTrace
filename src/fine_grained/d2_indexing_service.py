@@ -1,20 +1,24 @@
-"""Reusable Gate D.2 Persistent Indexing Service.
+"""Reusable Gate D.2 Persistent Indexing Service (Performance-Optimized Candidate).
 
-Transitions the validated Gate D.1 research stack into a clean, retry-safe, idempotent
-application indexing service supporting PostgreSQL (``0013_d2_siglip768_assoc``
+Transitions the validated Gate D.1/D.2 research stack into a high-throughput, retry-safe,
+idempotent application indexing service supporting PostgreSQL (``0013_d2_siglip768_assoc``
 with 768-dim pgvector HNSW) and SQLite WAL:
 
-  1. Verified SHA-256 original recording decode & timestamp sampling
-  2. Dual open-vocabulary localization (OmDet-Turbo + Grounding DINO Tiny) with NMS
-  3. SAM 2.1 Tiny component-preserving segmentation + hierarchical object-feature association
-  4. Auditable tight / component-preserving / soft-halo views persisted with SHA-256 digests
-  5. Versioned SigLIP 2 Base 384 (768-dim) embeddings for objects + full-frame/2x2 tile safeguard
-  6. Multi-observation track linking + temporal component corroboration + selective RAFT Small flow
-  7. Representative-observation PP-OCRv6 Small with content-addressed ``mask_hash`` caching
+  1. Single-pass verified SHA-256 decode with cached RAFT probe frames & motion-aware selection
+  2. Tiered open-vocabulary localization (OmDet-Turbo FP32 + selective/keyframe GDINO Tiny FP16)
+  3. Batched & encoder-cached SAM 2.1 Tiny segmentation + hierarchical object-feature association
+  4. Auditable tight / component-preserving / soft-halo views persisted with lossless fast PNG
+  5. Versioned SigLIP 2 Base 384 (768-dim) embeddings for portable objects + full-frame/2x2 tiles
+  6. Multi-observation track linking + temporal corroboration + zero-redecode selective RAFT flow
+  7. Portable-object selective representative PP-OCRv6 with exact + stationary cross-segment cache
+  8. Cooperative sub-second GPU micro-bursts & decoupled atomic DB publishing (Tasks 1-6)
 """
 from __future__ import annotations
 
 from collections import OrderedDict, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+import copy
 import hashlib
 import json
 import logging
@@ -22,7 +26,7 @@ import math
 from pathlib import Path
 import threading
 import time
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import cv2
 import numpy as np
@@ -37,7 +41,9 @@ from src.fine_grained.d2_models import (
     SIGLIP2_384_VERSION,
 )
 from src.fine_grained.evidence_association import (
+    FURNITURE_ANCHOR_LABELS,
     associate_frame_observations,
+    box_area,
     box_iou,
     build_multi_observation_tracks,
     build_observation_views,
@@ -46,9 +52,27 @@ from src.fine_grained.evidence_association import (
     evaluate_temporal_state_transition,
     extract_component_preserving_attributes,
 )
+from src.fine_grained.motion_sampler import MotionAwareFrameSelector
 from src.fine_grained.observation_store import IndexedObservation
 
 logger = logging.getLogger(__name__)
+
+# Categories excluded from expensive CPU PP-OCRv6 in tiered_realtime mode
+# (all text/marking-bearing portable objects remain enabled for OCR).
+NON_TEXT_OCR_CATEGORIES: frozenset[str] = frozenset({
+    "person", "chair", "table", "desk", "bench", "couch", "sofa", "stool", "seat",
+    "umbrella", "shoe", "hat",
+})
+
+# Soft luggage/bag categories: on continuous multi-frame CCTV, skip CPU OCR on small/blurry
+# luggage crops unless high-resolution & sharp (or carrying an interior sticker/label child).
+LOW_TEXT_LUGGAGE_CATEGORIES: frozenset[str] = frozenset({
+    "suitcase", "backpack", "bag", "handbag", "luggage", "purse",
+})
+
+# Non-portable human detections: retained through SAM + association for accurate
+# occlusion/carried-object masking, then excluded from portable-object indexing (Section 5.7).
+NON_PORTABLE_INDEX_CATEGORIES: frozenset[str] = frozenset({"person"})
 
 
 def _sha256_file(path: Path) -> str:
@@ -88,6 +112,11 @@ def _tile_boxes(w: int, h: int, overlap: float = 0.15) -> list[tuple[str, list[i
         ("bl", [0, oy, mx, h]),
         ("br", [ox, oy, w, h]),
     ]
+
+
+def _thumb32_gray(rgb: np.ndarray) -> np.ndarray:
+    gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY) if rgb.ndim == 3 else rgb
+    return cv2.resize(gray, (32, 32), interpolation=cv2.INTER_AREA)
 
 
 class ContentAddressedOCRCache:
@@ -135,6 +164,78 @@ class ContentAddressedOCRCache:
             tmp.replace(self.cache_path)
 
 
+class StationaryOCRCache:
+    """Collision-safe cross-segment OCR reuse for stationary physical objects on the same camera.
+
+    Reuses verified PP-OCRv6 output across consecutive CCTV segments ONLY when ALL FOUR hold:
+      1. Same ``camera_id`` and same ``label``
+      2. Bounding box spatial overlap ``IoU >= 0.92``
+      3. SigLIP 2 Base 384 visual cosine similarity ``>= 0.985``
+      4. Normalized 32x32 grayscale crop MAD ``<= 4.5 / 255``
+    """
+
+    def __init__(self, *, max_per_camera: int = 128) -> None:
+        self.max_per_camera = int(max_per_camera)
+        self._lock = threading.Lock()
+        self._by_cam: dict[str, list[dict[str, Any]]] = defaultdict(list)
+
+    def lookup(
+        self,
+        *,
+        camera_id: str,
+        label: str,
+        box: Sequence[float],
+        vec: np.ndarray | None,
+        crop_rgb: np.ndarray,
+    ) -> str | None:
+        if vec is None or vec.size == 0:
+            return None
+        thumb = _thumb32_gray(crop_rgb)
+        with self._lock:
+            entries = self._by_cam.get(camera_id)
+            if not entries:
+                return None
+            for idx in range(len(entries) - 1, -1, -1):
+                ent = entries[idx]
+                if ent["label"] != label:
+                    continue
+                if box_iou(box, ent["box"]) < 0.92:
+                    continue
+                if float(np.dot(vec, ent["vec"])) < 0.985:
+                    continue
+                mad = float(np.mean(np.abs(thumb.astype(np.float32) - ent["thumb"].astype(np.float32))))
+                if mad <= 4.5:
+                    # Promote MRU
+                    entries.append(entries.pop(idx))
+                    return str(ent["text"])
+        return None
+
+    def store(
+        self,
+        *,
+        camera_id: str,
+        label: str,
+        box: Sequence[float],
+        vec: np.ndarray | None,
+        crop_rgb: np.ndarray,
+        text: str,
+    ) -> None:
+        if vec is None or vec.size == 0:
+            return
+        thumb = _thumb32_gray(crop_rgb)
+        with self._lock:
+            entries = self._by_cam[camera_id]
+            entries.append({
+                "label": label,
+                "box": [float(v) for v in box],
+                "vec": vec.astype(np.float32, copy=True),
+                "thumb": thumb,
+                "text": str(text),
+            })
+            if len(entries) > self.max_per_camera:
+                del entries[: len(entries) - self.max_per_camera]
+
+
 class GateD2IndexingService:
     """Production-ready persistent indexing service for Gate D.2 fine-grained CCTV retrieval."""
 
@@ -145,9 +246,16 @@ class GateD2IndexingService:
         *,
         artifacts_root: Path | None = None,
         detector_mode: str = "dual",
+        indexing_tier: str = "tiered_realtime",
+        enable_motion_sampling: bool = True,
+        motion_selector: MotionAwareFrameSelector | None = None,
+        gdino_keyframe_interval: int = 4,
+        enable_batched_sam: bool = True,
+        enable_single_pass_raft_cache: bool = True,
+        fast_png_compress_level: int = 1,
         enable_representative_ocr: bool = True,
         enable_raft: bool = True,
-        unload_after_index: bool = True,
+        unload_after_index: bool = False,
     ) -> None:
         self.store = store
         self.models = models
@@ -158,10 +266,18 @@ class GateD2IndexingService:
         )
         self.artifacts_root.mkdir(parents=True, exist_ok=True)
         self.detector_mode = detector_mode  # "dual" (OmDet + GDINO) or "omdet_only"
+        self.indexing_tier = indexing_tier if indexing_tier in ("full_d2", "tiered_realtime") else "tiered_realtime"
+        self.enable_motion_sampling = bool(enable_motion_sampling)
+        self.motion_selector = motion_selector or MotionAwareFrameSelector()
+        self.gdino_keyframe_interval = max(1, int(gdino_keyframe_interval))
+        self.enable_batched_sam = bool(enable_batched_sam)
+        self.enable_single_pass_raft_cache = bool(enable_single_pass_raft_cache)
+        self.fast_png_compress_level = max(0, min(9, int(fast_png_compress_level)))
         self.enable_representative_ocr = bool(enable_representative_ocr)
         self.enable_raft = bool(enable_raft)
         self.unload_after_index = bool(unload_after_index)
         self.ocr_cache = ContentAddressedOCRCache(self.artifacts_root / "d2_ocr_cache.json")
+        self.stationary_ocr_cache = StationaryOCRCache()
 
     def _sample_video_frames(
         self,
@@ -169,7 +285,9 @@ class GateD2IndexingService:
         *,
         sample_every_seconds: float,
         max_frames: int,
-    ) -> tuple[list[dict[str, Any]], float, float, int, int]:
+        capture_raft_neighbors: bool = True,
+    ) -> tuple[list[dict[str, Any]], dict[int, np.ndarray], float, float, int, int]:
+        """Single-pass decode grabbing sampled frames AND exact RAFT probe neighbors without seeking."""
         cap = cv2.VideoCapture(str(video_path))
         if not cap.isOpened():
             raise RuntimeError(f"Unable to open recording for decoding: {video_path}")
@@ -179,23 +297,44 @@ class GateD2IndexingService:
                 fps = 25.0
             total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
             step = max(1, int(round(fps * float(sample_every_seconds))))
+            half = max(1, step // 2)
+            # Exact offsets probed by _selective_raft_flow(f_prev, f_curr): f_prev, f_prev+1, f_prev+half -> need +1 too
+            raft_offsets = {0, 1, 2, half, half + 1} if capture_raft_neighbors else {0}
+
             sampled: list[dict[str, Any]] = []
+            raft_frames: dict[int, np.ndarray] = {}
             idx = 0
             last_w, last_h = 0, 0
-            while len(sampled) < max_frames:
-                ok, bgr = cap.read()
-                if not ok or bgr is None:
+            tail_limit: int | None = None
+
+            while True:
+                if tail_limit is not None and idx > tail_limit:
                     break
-                if idx % step == 0:
+                if not cap.grab():
+                    break
+                rem = idx % step
+                is_sample = (rem == 0) and (len(sampled) < max_frames)
+                need_raft = capture_raft_neighbors and (rem in raft_offsets) and (
+                    len(sampled) < max_frames or (tail_limit is not None and idx <= tail_limit)
+                )
+                if is_sample or need_raft:
+                    ok, bgr = cap.retrieve()
+                    if not ok or bgr is None:
+                        break
                     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-                    last_h, last_w = rgb.shape[:2]
-                    # Use presentation timestamp from decoder when finite, fallback to idx/fps
-                    pos_ms = float(cap.get(cv2.CAP_PROP_POS_MSEC) or 0.0)
-                    ts = (idx / fps) if idx == 0 else (pos_ms / 1000.0 if pos_ms > 0 else idx / fps)
-                    sampled.append({"frame_idx": idx, "timestamp_s": round(float(ts), 4), "rgb": rgb})
+                    if capture_raft_neighbors:
+                        raft_frames[idx] = rgb
+                    if is_sample:
+                        last_h, last_w = rgb.shape[:2]
+                        pos_ms = float(cap.get(cv2.CAP_PROP_POS_MSEC) or 0.0)
+                        ts = (idx / fps) if idx == 0 else (pos_ms / 1000.0 if pos_ms > 0 else idx / fps)
+                        sampled.append({"frame_idx": idx, "timestamp_s": round(float(ts), 4), "rgb": rgb})
+                        if len(sampled) >= max_frames:
+                            tail_limit = idx + (2 if capture_raft_neighbors else 0)
                 idx += 1
+
             duration_s = float(total_frames) / fps if total_frames > 0 else (idx / fps if idx > 0 else 0.0)
-            return sampled, fps, round(duration_s, 4), last_w, last_h
+            return sampled, raft_frames, fps, round(duration_s, 4), last_w, last_h
         finally:
             cap.release()
 
@@ -217,7 +356,14 @@ class GateD2IndexingService:
         finally:
             cap.release()
 
-    def index_video(
+    def _save_png(self, arr: np.ndarray, path: Path) -> None:
+        # C++ OpenCV PNG writer with compress_level=1: 100% lossless bit-exact RGB & ~4x faster than PIL!
+        bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+        ok = cv2.imwrite(str(path), bgr, [cv2.IMWRITE_PNG_COMPRESSION, self.fast_png_compress_level])
+        if not ok:
+            Image.fromarray(arr).save(path, format="PNG", compress_level=self.fast_png_compress_level)
+
+    def prepare_index_bundle(
         self,
         video_path: str | Path,
         *,
@@ -230,9 +376,43 @@ class GateD2IndexingService:
         expected_sha256: str | None = None,
         representative_ocr_only: bool | None = None,
         bypass_ocr_cache: bool = False,
+        gpu_burst_cm: Callable[[str], Any] | None = None,
     ) -> dict[str, Any]:
-        """Idempotently index a video into persistent PostgreSQL/SQLite observations, frames, and tracks."""
+        """Run decode + cooperative GPU inference + CPU analysis WITHOUT holding any DB transaction."""
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="d2-png") as io_pool:
+            return self._prepare_index_bundle_impl(
+                video_path,
+                video_id=video_id,
+                camera_id=camera_id,
+                sample_every_seconds=sample_every_seconds,
+                enable_tiles=enable_tiles,
+                enable_ocr=enable_ocr,
+                max_frames=max_frames,
+                expected_sha256=expected_sha256,
+                representative_ocr_only=representative_ocr_only,
+                bypass_ocr_cache=bypass_ocr_cache,
+                gpu_burst_cm=gpu_burst_cm,
+                io_pool=io_pool,
+            )
+
+    def _prepare_index_bundle_impl(
+        self,
+        video_path: str | Path,
+        *,
+        video_id: str,
+        camera_id: str,
+        sample_every_seconds: float = 2.0,
+        enable_tiles: bool = True,
+        enable_ocr: bool = True,
+        max_frames: int = 120,
+        expected_sha256: str | None = None,
+        representative_ocr_only: bool | None = None,
+        bypass_ocr_cache: bool = False,
+        gpu_burst_cm: Callable[[str], Any] | None = None,
+        io_pool: ThreadPoolExecutor,
+    ) -> dict[str, Any]:
         t_start = time.perf_counter()
+        burst = gpu_burst_cm if gpu_burst_cm is not None else (lambda _stage="": nullcontext())
         vpath = Path(video_path).resolve()
         if not vpath.is_file():
             raise FileNotFoundError(f"Video file missing: {vpath}")
@@ -243,59 +423,120 @@ class GateD2IndexingService:
         use_rep_ocr = self.enable_representative_ocr if representative_ocr_only is None else bool(representative_ocr_only)
         stage_timings: dict[str, float] = {}
 
-        # ---- Stage 0: Decode sampled frames ----
+        # ---- Stage 0: Single-pass decode + optional motion-aware frame selection ----
         t0 = time.perf_counter()
-        frames, fps, duration_s, frame_w, frame_h = self._sample_video_frames(
-            vpath, sample_every_seconds=sample_every_seconds, max_frames=max_frames
+        sampled_all, raft_frame_cache, fps, duration_s, frame_w, frame_h = self._sample_video_frames(
+            vpath,
+            sample_every_seconds=sample_every_seconds,
+            max_frames=max_frames,
+            capture_raft_neighbors=(self.enable_raft and self.enable_single_pass_raft_cache),
         )
-        stage_timings["decode_s"] = round(time.perf_counter() - t0, 4)
-        if not frames:
+        frames_sampled_at_stride = len(sampled_all)
+        motion_by_fidx: dict[int, float] = {}
+        motion_summary: dict[str, Any] = {
+            "enabled": self.enable_motion_sampling,
+            "frames_sampled_at_stride": frames_sampled_at_stride,
+            "active_frames_processed": frames_sampled_at_stride,
+            "static_frames_skipped": 0,
+        }
+        if not sampled_all:
+            stage_timings["decode_s"] = round(time.perf_counter() - t0, 4)
             return {
-                "status": "empty",
-                "video_id": video_id,
-                "camera_id": camera_id,
-                "source_sha256": actual_sha,
-                "frames_sampled": 0,
-                "observations_indexed": 0,
-                "frame_tiles_indexed": 0,
-                "tracks_indexed": 0,
-                "stack_version": GATE_D2_STACK_VERSION,
+                "empty": True,
+                "report": {
+                    "status": "empty",
+                    "video_id": video_id,
+                    "camera_id": camera_id,
+                    "source_sha256": actual_sha,
+                    "frames_sampled": 0,
+                    "frames_sampled_at_stride": 0,
+                    "active_frames_processed": 0,
+                    "static_frames_skipped": 0,
+                    "observations_indexed": 0,
+                    "frame_tiles_indexed": 0,
+                    "frame_tile_rows_indexed": 0,
+                    "tiles_per_processed_frame": 5 if enable_tiles else 1,
+                    "tracks_indexed": 0,
+                    "stack_version": GATE_D2_STACK_VERSION,
+                },
+                "frame_tile_records": [],
+                "observation_records": [],
+                "track_history_records": [],
             }
+
+        if self.enable_motion_sampling and self.indexing_tier != "full_d2":
+            frames, decisions = self.motion_selector.select_frames(sampled_all)
+            for dec in decisions:
+                motion_by_fidx[int(dec.frame_idx)] = float(dec.block_max_diff)
+            motion_summary = {
+                "enabled": True,
+                "frames_sampled_at_stride": frames_sampled_at_stride,
+                "active_frames_processed": len(frames),
+                "static_frames_skipped": frames_sampled_at_stride - len(frames),
+                "reasons": [d.reason for d in decisions if d.keep],
+            }
+        else:
+            frames = sampled_all
+            motion_summary["enabled"] = False
 
         vid_dir = self.artifacts_root / "d2_crops" / video_id
         vid_dir.mkdir(parents=True, exist_ok=True)
         frame_rgb_by_idx: dict[int, np.ndarray] = {}
         frame_path_by_idx: dict[int, str] = {}
+        io_futures: list[Any] = []
         for fr in frames:
             fidx = int(fr["frame_idx"])
             frame_rgb_by_idx[fidx] = fr["rgb"]
             fpath = vid_dir / f"frame_{fidx}.png"
-            Image.fromarray(fr["rgb"]).save(fpath)
+            io_futures.append(io_pool.submit(self._save_png, fr["rgb"], fpath))
             frame_path_by_idx[fidx] = str(fpath)
+        stage_timings["decode_s"] = round(time.perf_counter() - t0, 4)
 
-        # ---- Stage 1: Open-Vocabulary Detection (OmDet-Turbo + Grounding DINO Tiny) ----
+        # ---- Stage 1: Tiered Open-Vocabulary Detection (per-frame cooperative GPU burst) ----
         t0 = time.perf_counter()
-        omdet = self.models.detector_primary()
-        gdino = self.models.detector_specialist() if self.detector_mode == "dual" else None
         raw_obs: list[dict[str, Any]] = []
         obs_counter = 0
-        for fr in frames:
+        gdino_frames_run = 0
+        is_short_clip = len(frames) <= 4
+        for pos, fr in enumerate(frames):
             fidx = int(fr["frame_idx"])
             ts = float(fr["timestamp_s"])
             rgb = fr["rgb"]
             h, w = rgb.shape[:2]
             cands: list[dict[str, Any]] = []
-            # Priority-ordered 3-pass open-vocabulary cascade matching validated Gate D / D.1:
-            # Pass 1: OmDet-Turbo primary portable-object & anchor prompts
-            pass1 = sorted(omdet.detect(rgb, prompts=D2_PRIMARY_PROMPTS, conf_threshold=0.18), key=lambda d: -float(d.confidence))
-            # Pass 2: OmDet-Turbo specialist unfamiliar portable objects (books, wallets, chargers, power banks)
-            pass2 = sorted(omdet.detect(rgb, prompts=D2_UNFAMILIAR_PROMPTS, conf_threshold=0.18), key=lambda d: -float(d.confidence))
-            # Pass 3: Grounding DINO Tiny cross-architecture primary proposals (when dual mode enabled)
-            pass3 = (
-                sorted(gdino.detect(rgb, prompts=D2_PRIMARY_PROMPTS, conf_threshold=0.18), key=lambda d: -float(d.confidence))
-                if gdino is not None
-                else []
-            )
+
+            with burst("detect_frame"):
+                if hasattr(self.models, "unload_verifier"):
+                    self.models.unload_verifier()
+                omdet = self.models.detector_primary()
+                pass1 = sorted(omdet.detect(rgb, prompts=D2_PRIMARY_PROMPTS, conf_threshold=0.18), key=lambda d: -float(d.confidence))
+                pass2 = sorted(omdet.detect(rgb, prompts=D2_UNFAMILIAR_PROMPTS, conf_threshold=0.18), key=lambda d: -float(d.confidence))
+
+                portable_omdet = sum(
+                    1
+                    for d in (*pass1, *pass2)
+                    if d.label.lower().strip() not in NON_PORTABLE_INDEX_CATEGORIES
+                    and d.label.lower().strip() not in FURNITURE_ANCHOR_LABELS
+                )
+                high_motion = motion_by_fidx.get(fidx, 0.0) >= 40.0
+                run_gdino = (
+                    self.detector_mode == "dual"
+                    and (
+                        self.indexing_tier == "full_d2"
+                        or is_short_clip
+                        or pos == 0
+                        or (pos % self.gdino_keyframe_interval == 0)
+                        or high_motion
+                        or portable_omdet < 2
+                    )
+                )
+                if run_gdino:
+                    gdino = self.models.detector_specialist()
+                    pass3 = sorted(gdino.detect(rgb, prompts=D2_PRIMARY_PROMPTS, conf_threshold=0.18), key=lambda d: -float(d.confidence))
+                    gdino_frames_run += 1
+                else:
+                    pass3 = []
+
             for d in (*pass1, *pass2, *pass3):
                 x1, y1, x2, y2 = [max(0, min(lim, int(round(v)))) for v, lim in zip(d.bbox_xyxy, (w, h, w, h))]
                 if (x2 - x1) >= 12 and (y2 - y1) >= 12:
@@ -316,9 +557,8 @@ class GateD2IndexingService:
                 obs_counter += 1
         stage_timings["detect_s"] = round(time.perf_counter() - t0, 4)
 
-        # ---- Stage 2: SAM 2.1 Segmentation + Hierarchical Association + Auditable Views ----
+        # ---- Stage 2: Batched SAM 2.1 Segmentation + Hierarchical Association + Fast Lossless Views ----
         t0 = time.perf_counter()
-        sam2 = self.models.segmenter()
         by_frame: dict[int, list[dict[str, Any]]] = defaultdict(list)
         for o in raw_obs:
             by_frame[int(o["frame"])].append(o)
@@ -329,14 +569,59 @@ class GateD2IndexingService:
         soft_imgs: dict[int, np.ndarray] = {}
         tight_imgs: dict[int, np.ndarray] = {}
         comp_imgs: dict[int, np.ndarray] = {}
+        person_obs_skipped = 0
+        furniture_obs_skipped = 0
+        sam_enc_before = int(getattr(self.models._segmenter, "encoder_calls", 0))
+        sam_hit_before = int(getattr(self.models._segmenter, "encoder_cache_hits", 0))
+
+        def _boxes_within_margin(a: Sequence[float], b: Sequence[float], margin_px: float) -> bool:
+            return (
+                min(float(a[2]), float(b[2])) + margin_px >= max(float(a[0]), float(b[0]))
+                and min(float(a[3]), float(b[3])) + margin_px >= max(float(a[1]), float(b[1]))
+            )
 
         for fidx, fobs in sorted(by_frame.items()):
             rgb = frame_rgb_by_idx[fidx]
             h, w = rgb.shape[:2]
+
+            # In tiered_realtime mode on multi-frame CCTV, skip empty standalone furniture anchors
+            # (e.g. rows of empty waiting-room chairs) that are > 160 px away from every portable object.
+            # Every chair/desk/table near ANY portable object stays 100% segmented & indexed for spatial queries!
+            if self.indexing_tier == "tiered_realtime" and not is_short_clip:
+                portable_boxes = [
+                    o["box"]
+                    for o in fobs
+                    if o["label"] not in NON_PORTABLE_INDEX_CATEGORIES and o["label"] not in FURNITURE_ANCHOR_LABELS
+                ]
+                margin = max(160.0, 0.12 * math.hypot(w, h))
+                kept_fobs: list[dict[str, Any]] = []
+                for o in fobs:
+                    if o["label"] in FURNITURE_ANCHOR_LABELS:
+                        if any(_boxes_within_margin(o["box"], pb, margin) for pb in portable_boxes):
+                            kept_fobs.append(o)
+                        else:
+                            o["skip_portable_index"] = True
+                            o["is_scene_background"] = False
+                            furniture_obs_skipped += 1
+                    else:
+                        kept_fobs.append(o)
+                fobs = kept_fobs
+                if not fobs:
+                    continue
+
             sam_masks: dict[int, np.ndarray] = {}
             sam_scores: dict[int, float] = {}
-            for o in fobs:
-                mask, iou_sc = sam2.segment_box(rgb, o["box"])
+
+            with burst("sam_frame"):
+                if hasattr(self.models, "unload_verifier"):
+                    self.models.unload_verifier()
+                sam2 = self.models.segmenter()
+                if self.enable_batched_sam and hasattr(sam2, "segment_boxes_batched"):
+                    results = sam2.segment_boxes_batched(rgb, [o["box"] for o in fobs])
+                else:
+                    results = [sam2.segment_box(rgb, o["box"]) for o in fobs]
+
+            for o, (mask, iou_sc) in zip(fobs, results):
                 sam_masks[int(o["id"])] = mask
                 sam_scores[int(o["id"])] = float(iou_sc)
                 o["sam"] = round(float(iou_sc), 4)
@@ -348,7 +633,16 @@ class GateD2IndexingService:
                 oid = int(o["id"])
                 rec = graph[oid]
                 o["is_scene_background"] = bool(rec["is_scene_background"])
-                # Disjoint neighboring objects near the box that could enter soft halo
+                # In tiered_realtime mode, human detections serve strictly for occlusion/association
+                # masking above and are NOT persisted as searchable portable objects (Section 5.7).
+                if self.indexing_tier == "tiered_realtime" and o["label"] in NON_PORTABLE_INDEX_CATEGORIES:
+                    o["skip_portable_index"] = True
+                    person_obs_skipped += 1
+                    continue
+                o["skip_portable_index"] = False
+                if o["is_scene_background"]:
+                    continue
+
                 known_rel_ids = {
                     int(x["other_id"])
                     for x in (
@@ -380,13 +674,12 @@ class GateD2IndexingService:
                 o["has_attached_component"] = bool(rec["attached_top_components"])
                 o["has_interior_component"] = bool(rec["interior_components"])
 
-                # Persist auditable PNG views cleanly under managed directory
                 p_tight = vid_dir / f"obs_{oid}_tight.png"
                 p_comp = vid_dir / f"obs_{oid}_comp.png"
                 p_soft = vid_dir / f"obs_{oid}_soft.png"
-                Image.fromarray(v["tight"]).save(p_tight)
-                Image.fromarray(v["component_preserving_mask"]).save(p_comp)
-                Image.fromarray(v["soft_mask"]).save(p_soft)
+                io_futures.append(io_pool.submit(self._save_png, v["tight"], p_tight))
+                io_futures.append(io_pool.submit(self._save_png, v["component_preserving_mask"], p_comp))
+                io_futures.append(io_pool.submit(self._save_png, v["soft_mask"], p_soft))
 
                 tight_imgs[oid] = v["tight"]
                 comp_imgs[oid] = v["component_preserving_mask"]
@@ -401,7 +694,6 @@ class GateD2IndexingService:
                     "soft_mask_path": str(p_soft),
                     "hashes": v["hashes"],
                 }
-                # Deterministic CPU attributes on component-preserving mask (zero GPU VRAM)
                 attr_by_id[oid] = extract_component_preserving_attributes(
                     v["component_preserving_mask"],
                     v["component_keep"],
@@ -411,23 +703,34 @@ class GateD2IndexingService:
                     extended_box=ext_box,
                     mask_hash=v["hashes"]["component_mask"],
                 )
+        sam_encoder_calls = int(getattr(self.models._segmenter, "encoder_calls", 0)) - sam_enc_before
+        sam_encoder_cache_hits = int(getattr(self.models._segmenter, "encoder_cache_hits", 0)) - sam_hit_before
         stage_timings["segment_assoc_s"] = round(time.perf_counter() - t0, 4)
 
-        # ---- Stage 3: Versioned SigLIP 2 Base 384 (768-dim) Embeddings (Objects + Frame/Tile Safeguard) ----
+        # ---- Stage 3: Versioned SigLIP 2 Base 384 (768-dim) Embeddings (chunked GPU bursts) ----
         t0 = time.perf_counter()
-        embedder = self.models.embedder()
-        active_ids = [int(o["id"]) for o in raw_obs if not o["is_scene_background"]]
+        active_obs = [
+            o for o in raw_obs if not o.get("is_scene_background", False) and not o.get("skip_portable_index", False)
+        ]
+        active_ids = [int(o["id"]) for o in active_obs]
         soft_vecs: dict[int, np.ndarray] = {}
         tight_vecs: dict[int, np.ndarray] = {}
-        if active_ids:
-            s_arr = embedder.encode_images([soft_imgs[i] for i in active_ids], batch_size=16)
-            t_arr = embedder.encode_images([tight_imgs[i] for i in active_ids], batch_size=16)
-            for idx_i, oid in enumerate(active_ids):
-                soft_vecs[oid] = s_arr[idx_i]
-                tight_vecs[oid] = t_arr[idx_i]
+        chunk_sz = 16
+        for start_i in range(0, len(active_ids), chunk_sz):
+            sub_ids = active_ids[start_i : start_i + chunk_sz]
+            with burst("embed_obs"):
+                if hasattr(self.models, "unload_verifier"):
+                    self.models.unload_verifier()
+                embedder = self.models.embedder()
+                # Batch soft + tight at bounded batch_size=16 to keep VRAM well below WDDM spill cliff
+                combined_imgs = [soft_imgs[i] for i in sub_ids] + [tight_imgs[i] for i in sub_ids]
+                both_arr = embedder.encode_images(combined_imgs, batch_size=16)
+            half_n = len(sub_ids)
+            for idx_i, oid in enumerate(sub_ids):
+                soft_vecs[oid] = both_arr[idx_i]
+                tight_vecs[oid] = both_arr[half_n + idx_i]
 
-        # Frame-level + 2x2 tile recall safeguard
-        frame_tiles_indexed = 0
+        # Frame-level + 2x2 tile recall safeguard (mandatory across every active frame)
         tile_payloads: list[tuple[dict[str, Any], str, list[int], np.ndarray]] = []
         for fr in frames:
             rgb = fr["rgb"]
@@ -436,34 +739,40 @@ class GateD2IndexingService:
             for tid, tb in boxes:
                 x1, y1, x2, y2 = tb
                 tile_payloads.append((fr, tid, tb, rgb[y1:y2, x1:x2]))
-        if tile_payloads:
-            tile_vecs = embedder.encode_images([tp[3] for tp in tile_payloads], batch_size=16)
-            for (fr, tid, tb, _), vec in zip(tile_payloads, tile_vecs):
+
+        frame_tile_records: list[dict[str, Any]] = []
+        tile_chunk = 15
+        for start_i in range(0, len(tile_payloads), tile_chunk):
+            sub_tp = tile_payloads[start_i : start_i + tile_chunk]
+            with burst("embed_tiles"):
+                if hasattr(self.models, "unload_verifier"):
+                    self.models.unload_verifier()
+                embedder = self.models.embedder()
+                tile_vecs = embedder.encode_images([tp[3] for tp in sub_tp], batch_size=16)
+            for (fr, tid, tb, _), vec in zip(sub_tp, tile_vecs):
                 fidx = int(fr["frame_idx"])
                 frame_id = hashlib.sha256(
                     f"{video_id}:{actual_sha}:{fidx}:{tid}:{SIGLIP2_384_VERSION}".encode()
                 ).hexdigest()[:32]
-                self.store.upsert_frame_embedding(
-                    frame_id=frame_id,
-                    camera_id=camera_id,
-                    video_id=video_id,
-                    source_sha256=actual_sha,
-                    source_video_path=str(vpath),
-                    frame_idx=fidx,
-                    timestamp_s=float(fr["timestamp_s"]),
-                    duration_s=duration_s,
-                    frame_path=frame_path_by_idx[fidx],
-                    tile_id=tid,
-                    tile_bbox_xyxy=[float(x) for x in tb],
-                    semantic_model=SIGLIP2_384_VERSION,
-                    semantic_vec=vec,
-                )
-                frame_tiles_indexed += 1
+                frame_tile_records.append({
+                    "frame_id": frame_id,
+                    "camera_id": camera_id,
+                    "video_id": video_id,
+                    "source_sha256": actual_sha,
+                    "source_video_path": str(vpath),
+                    "frame_idx": fidx,
+                    "timestamp_s": float(fr["timestamp_s"]),
+                    "duration_s": duration_s,
+                    "frame_path": frame_path_by_idx[fidx],
+                    "tile_id": tid,
+                    "tile_bbox_xyxy": [float(x) for x in tb],
+                    "semantic_model": SIGLIP2_384_VERSION,
+                    "semantic_vec": vec,
+                })
         stage_timings["embed_s"] = round(time.perf_counter() - t0, 4)
 
-        # ---- Stage 4: Multi-Observation Tracking + Temporal Component Corroboration + Selective RAFT ----
+        # ---- Stage 4: Multi-Observation Tracking + Temporal Corroboration + Zero-Redecode RAFT ----
         t0 = time.perf_counter()
-        active_obs = [o for o in raw_obs if not o["is_scene_background"]]
         emb_dim = next(iter(soft_vecs.values())).shape[0] if soft_vecs else 768
         emb_matrix = np.zeros((len(raw_obs), emb_dim), dtype=np.float32)
         for oid_k, vec_k in soft_vecs.items():
@@ -476,7 +785,6 @@ class GateD2IndexingService:
         )
         corroborate_temporal_components(active_obs, assoc_by_id, tracks)
 
-        # Map each obs to integer track_id & string track_key
         obs_to_int_tid: dict[int, int] = {}
         obs_to_track: dict[int, dict[str, Any]] = {}
         for t_idx, tr in enumerate(tracks, 1):
@@ -485,17 +793,17 @@ class GateD2IndexingService:
                 obs_to_int_tid[int(mid)] = t_idx
                 obs_to_track[int(mid)] = tr
 
-        # Selective RAFT optical flow ONLY on relocated tracks (single-frame f -> f+1 callback)!
         raft_calls = 0
+        raft_pair_cache_hits = 0
+        raft_pair_decode_fallbacks = 0
         flow_cache: dict[int, np.ndarray] = {}
         sampled_frame_indices = sorted(frame_rgb_by_idx.keys())
         obs_by_id = {int(o["id"]): o for o in raw_obs}
 
         def _selective_raft_flow(_vid: str, f_prev: int, f_curr: int, prev_box: Sequence[float]) -> dict[str, Any]:
-            nonlocal raft_calls
+            nonlocal raft_calls, raft_pair_cache_hits, raft_pair_decode_fallbacks
             if not self.enable_raft:
                 return {}
-            raft_net = self.models.flow()
             best_mag = 0.0
             best_frame = int(f_prev)
             x1, y1, x2, y2 = [int(round(v)) for v in prev_box]
@@ -509,9 +817,19 @@ class GateD2IndexingService:
                 if pf < 0:
                     continue
                 if pf not in flow_cache:
-                    pair = self._decode_single_frame_pair(vpath, pf)
+                    pair: tuple[np.ndarray, np.ndarray] | None = None
+                    if self.enable_single_pass_raft_cache and pf in raft_frame_cache and (pf + 1) in raft_frame_cache:
+                        pair = (raft_frame_cache[pf], raft_frame_cache[pf + 1])
+                        raft_pair_cache_hits += 1
+                    else:
+                        pair = self._decode_single_frame_pair(vpath, pf)
+                        raft_pair_decode_fallbacks += 1
                     if pair is not None:
-                        flow_cache[pf] = raft_net.flow_between(pair[0], pair[1])
+                        with burst("raft_flow"):
+                            if hasattr(self.models, "unload_verifier"):
+                                self.models.unload_verifier()
+                            raft_net = self.models.flow()
+                            flow_cache[pf] = raft_net.flow_between(pair[0], pair[1])
                         raft_calls += 1
                 fl = flow_cache.get(pf)
                 if fl is not None:
@@ -534,16 +852,38 @@ class GateD2IndexingService:
                 fps=fps,
             )
             tr["events"] = events
+        # Immediately release temporary RAFT neighbor frame cache from system RAM
+        raft_frame_cache.clear()
         stage_timings["track_raft_s"] = round(time.perf_counter() - t0, 4)
 
-        # ---- Stage 5: Optimized Representative-Observation PP-OCRv6 + Content-Addressed Caching ----
+        # ---- Stage 5: Portable-Object Representative PP-OCRv6 + Exact & Stationary Caching (CPU) ----
         t0 = time.perf_counter()
         ocr_invocations = 0
         ocr_cache_hits_run = 0
+        ocr_stationary_hits_run = 0
         ocr_by_id: dict[int, dict[str, Any]] = {}
+        frame_area = max(1.0, float(frame_w * frame_h))
+
+        def _ocr_category_eligible(oid: int) -> bool:
+            if self.indexing_tier == "full_d2":
+                return True
+            o = obs_by_id[oid]
+            if o["label"] in NON_TEXT_OCR_CATEGORIES:
+                return False
+            if (box_area(o["extended_box"]) / frame_area) > 0.45:
+                return False
+            # On continuous multi-frame CCTV, skip CPU OCR on small/blurry luggage unless sharp & large
+            if not is_short_clip and o["label"] in LOW_TEXT_LUGGAGE_CATEGORIES:
+                q = o.get("quality") or {}
+                has_child = bool(assoc_by_id.get(oid, {}).get("interior_components"))
+                if not has_child and (
+                    float(q.get("pixel_area", 0.0)) < 20000.0 or float(q.get("sharpness_laplacian", 0.0)) < 120.0
+                ):
+                    return False
+            return True
+
         if enable_ocr and active_ids:
             ocr_engine = self.models.ocr()
-            # Choose representative observations per track (top-1 sharpest text-eligible frame + any child components)
             selected_for_ocr: set[int] = set()
             if use_rep_ocr:
                 for tr in tracks:
@@ -552,9 +892,9 @@ class GateD2IndexingService:
                         for mid in tr["member_ids"]
                         if obs_by_id[int(mid)]["quality"].get("can_resolve_text", False)
                         and obs_by_id[int(mid)]["fraction"] >= 0.50
+                        and _ocr_category_eligible(int(mid))
                     ]
                     if text_cands:
-                        # Pick highest (sharpness * area) representative; also include 2nd if track relocated
                         text_cands.sort(
                             key=lambda oid: -(
                                 float(obs_by_id[oid]["quality"].get("sharpness_laplacian", 0.0))
@@ -567,30 +907,59 @@ class GateD2IndexingService:
                                 ev_oid = int(ev.get("obs_id", -1))
                                 if ev_oid in text_cands:
                                     selected_for_ocr.add(ev_oid)
-                    # Always include interior child surface components (stickers/labels) of representative frames
                     for rep_id in list(selected_for_ocr):
                         if rep_id in tr["member_ids"]:
                             for ch in assoc_by_id[rep_id]["interior_components"]:
-                                selected_for_ocr.add(int(ch["other_id"]))
-                # Include any singleton active observations not in tracks
+                                cid = int(ch["other_id"])
+                                if cid in comp_imgs:
+                                    selected_for_ocr.add(cid)
                 tracked_ids = {int(mid) for tr in tracks for mid in tr["member_ids"]}
+                singleton_min_conf = 0.28 if (self.indexing_tier == "tiered_realtime" and not is_short_clip) else 0.0
                 for oid in active_ids:
-                    if oid not in tracked_ids and obs_by_id[oid]["quality"].get("can_resolve_text", False):
+                    if (
+                        oid not in tracked_ids
+                        and obs_by_id[oid]["quality"].get("can_resolve_text", False)
+                        and _ocr_category_eligible(oid)
+                        and float(obs_by_id[oid].get("conf", 0.0)) >= singleton_min_conf
+                    ):
                         selected_for_ocr.add(oid)
             else:
-                selected_for_ocr = set(active_ids)
+                selected_for_ocr = {oid for oid in active_ids if _ocr_category_eligible(oid)}
 
             def _run_cached_ocr(oid: int) -> str:
-                nonlocal ocr_invocations, ocr_cache_hits_run
+                nonlocal ocr_invocations, ocr_cache_hits_run, ocr_stationary_hits_run
                 mhash = views_meta[oid]["hashes"]["component_mask"]
                 if not bypass_ocr_cache:
                     cached = self.ocr_cache.get(mhash)
                     if cached is not None:
                         ocr_cache_hits_run += 1
                         return cached
+                    if self.indexing_tier == "tiered_realtime":
+                        o = obs_by_id[oid]
+                        stat_hit = self.stationary_ocr_cache.lookup(
+                            camera_id=camera_id,
+                            label=o["label"],
+                            box=o["extended_box"],
+                            vec=soft_vecs.get(oid),
+                            crop_rgb=comp_imgs[oid],
+                        )
+                        if stat_hit is not None:
+                            ocr_stationary_hits_run += 1
+                            self.ocr_cache.put(mhash, stat_hit)
+                            return stat_hit
                 txt = ocr_engine.read_text(comp_imgs[oid])
                 ocr_invocations += 1
                 self.ocr_cache.put(mhash, txt)
+                if self.indexing_tier == "tiered_realtime":
+                    o = obs_by_id[oid]
+                    self.stationary_ocr_cache.store(
+                        camera_id=camera_id,
+                        label=o["label"],
+                        box=o["extended_box"],
+                        vec=soft_vecs.get(oid),
+                        crop_rgb=comp_imgs[oid],
+                        text=txt,
+                    )
                 return txt
 
             raw_ocr_text: dict[int, str] = {}
@@ -598,7 +967,6 @@ class GateD2IndexingService:
                 if oid in comp_imgs:
                     raw_ocr_text[oid] = _run_cached_ocr(oid)
 
-            # Bind direct + child-corroborated OCR per observation, then propagate across verified track with source provenance
             for oid in active_ids:
                 direct = raw_ocr_text.get(oid, "")
                 child_texts: list[tuple[int, str]] = []
@@ -616,7 +984,6 @@ class GateD2IndexingService:
                     "ocr_source_obs_ids": src_ids,
                 }
 
-            # Share track-corroborated OCR to sibling frames while preserving exact source observation IDs!
             for tr in tracks:
                 best_txt = ""
                 best_srcs: list[int] = []
@@ -635,17 +1002,15 @@ class GateD2IndexingService:
             self.ocr_cache.flush()
         stage_timings["ocr_s"] = round(time.perf_counter() - t0, 4)
 
-        # ---- Stage 6: Persist Observations, Spatial Relations & Track Histories Idempotently ----
+        # ---- Stage 6a: Build Serializable Observation & Track Records (pure CPU, outside DB txn) ----
         t0 = time.perf_counter()
-        # Identify child components so search can distinguish standalone objects vs bound child markings.
-        # Only validly segmented parent objects (non-background, SAM >= 0.50, fraction >= 0.50) may claim
-        # child components; a broken multi-object composite box (e.g. SAM < 0.50) must never hide real objects.
         child_component_ids: set[int] = set()
         for oid, rec in assoc_by_id.items():
             parent_o = obs_by_id.get(int(oid))
             if (
                 parent_o is None
                 or rec["is_scene_background"]
+                or parent_o.get("skip_portable_index", False)
                 or float(parent_o.get("sam", 0.0)) < 0.50
                 or float(parent_o.get("fraction", 0.0)) < 0.50
             ):
@@ -653,7 +1018,11 @@ class GateD2IndexingService:
             for ch in rec["interior_components"] + rec["attached_top_components"]:
                 child_component_ids.add(int(ch["other_id"]))
 
-        observations_indexed = 0
+        observation_records: list[IndexedObservation] = []
+        active_by_frame: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        for o in active_obs:
+            active_by_frame[int(o["frame"])].append(o)
+
         for o in active_obs:
             oid = int(o["id"])
             fidx = int(o["frame"])
@@ -668,8 +1037,7 @@ class GateD2IndexingService:
                 else []
             )
 
-            # Precompute grounded spatial relations within the same frame for fast filtering
-            same_f = [z for z in by_frame[fidx] if not z["is_scene_background"] and float(z.get("sam", 0.0)) >= 0.50]
+            same_f = [z for z in active_by_frame[fidx] if float(z.get("sam", 0.0)) >= 0.50]
             other_boxes = [z["extended_box"] for z in same_f if int(z["id"]) != oid]
             spatial_rels: list[dict[str, Any]] = []
             fh_cur, fw_cur = frame_rgb_by_idx[fidx].shape[:2]
@@ -729,7 +1097,6 @@ class GateD2IndexingService:
                 "track_members": tr_obj["member_ids"] if tr_obj else [oid],
             }
 
-            # Store primary colors & markings in backward-compatible attributes dict too
             compat_attrs = {
                 "primary_color": attr.get("dominant_color", "unknown"),
                 "color_fractions": attr.get("color_fractions", {}),
@@ -743,37 +1110,36 @@ class GateD2IndexingService:
                 "d2_evidence": evidence_payload,
             }
 
-            idx_obs = IndexedObservation(
-                observation_id=obs_uid,
-                camera_id=camera_id,
-                video_id=video_id,
-                source_sha256=actual_sha,
-                source_video_path=str(vpath),
-                frame_idx=fidx,
-                timestamp_s=float(o["t"]),
-                duration_s=duration_s,
-                track_id=obs_to_int_tid.get(oid, oid + 1),
-                category=o["label"],
-                detector_confidence=float(o["conf"]),
-                detector_model=o["detector"],
-                bbox_xyxy=[float(v) for v in ext_box],
-                crop_path=views_meta[oid]["comp_mask_path"],
-                mask_path=views_meta[oid]["soft_mask_path"],
-                quality=o["quality"],
-                attributes=compat_attrs,
-                ocr_spans=ocr_spans,
-                spatial_relations=spatial_rels,
-                semantic_embedding=soft_vecs[oid].tolist(),
-                semantic_model=SIGLIP2_384_VERSION,
-                appearance_embedding=tight_vecs[oid].tolist(),
-                appearance_model=f"{SIGLIP2_384_VERSION}:tight",
-                evidence=evidence_payload,
+            observation_records.append(
+                IndexedObservation(
+                    observation_id=obs_uid,
+                    camera_id=camera_id,
+                    video_id=video_id,
+                    source_sha256=actual_sha,
+                    source_video_path=str(vpath),
+                    frame_idx=fidx,
+                    timestamp_s=float(o["t"]),
+                    duration_s=duration_s,
+                    track_id=obs_to_int_tid.get(oid, oid + 1),
+                    category=o["label"],
+                    detector_confidence=float(o["conf"]),
+                    detector_model=o["detector"],
+                    bbox_xyxy=[float(v) for v in ext_box],
+                    crop_path=views_meta[oid]["comp_mask_path"],
+                    mask_path=views_meta[oid]["soft_mask_path"],
+                    quality=o["quality"],
+                    attributes=compat_attrs,
+                    ocr_spans=ocr_spans,
+                    spatial_relations=spatial_rels,
+                    semantic_embedding=soft_vecs[oid].tolist(),
+                    semantic_model=SIGLIP2_384_VERSION,
+                    appearance_embedding=tight_vecs[oid].tolist(),
+                    appearance_model=f"{SIGLIP2_384_VERSION}:tight",
+                    evidence=evidence_payload,
+                )
             )
-            self.store.upsert_observation(idx_obs)
-            observations_indexed += 1
 
-        # Persist track histories & grounded temporal events idempotently
-        tracks_indexed = 0
+        track_history_records: list[dict[str, Any]] = []
         for tr in tracks:
             members = [obs_by_id[int(mid)] for mid in tr["member_ids"] if int(mid) in obs_by_id]
             ts_list = [float(m["t"]) for m in members]
@@ -793,7 +1159,7 @@ class GateD2IndexingService:
                     "uncertainty_note": "; ".join(tr.get("gap_warnings", [])),
                     "confidence_basis": ev.get("confidence_basis", ""),
                 })
-            history = {
+            track_history_records.append({
                 "video_id": video_id,
                 "camera_id": camera_id,
                 "track_id": int(tr["int_track_id"]),
@@ -805,33 +1171,132 @@ class GateD2IndexingService:
                 "member_local_ids": tr["member_ids"],
                 "gap_warnings": tr.get("gap_warnings", []),
                 "events": norm_events,
-            }
-            self.store.upsert_track_history(history)
-            tracks_indexed += 1
-        stage_timings["persist_s"] = round(time.perf_counter() - t0, 4)
+            })
+        stage_timings["build_records_s"] = round(time.perf_counter() - t0, 4)
+
+        # Ensure all overlapped lossless PNG writes finished cleanly before persistence/search
+        t_io = time.perf_counter()
+        for fut in io_futures:
+            fut.result()
+        stage_timings["png_io_wait_s"] = round(time.perf_counter() - t_io, 4)
 
         if self.unload_after_index:
             self.models.unload_indexing_models()
 
-        total_s = round(time.perf_counter() - t_start, 4)
-        return {
+        tiles_per_frame = 5 if enable_tiles else 1
+        base_report: dict[str, Any] = {
             "status": "complete",
             "stack_version": GATE_D2_STACK_VERSION,
             "semantic_model": SIGLIP2_384_VERSION,
+            "indexing_tier": self.indexing_tier,
+            "motion_sampling_enabled": self.enable_motion_sampling and self.indexing_tier != "full_d2",
+            "motion_summary": motion_summary,
             "video_id": video_id,
             "camera_id": camera_id,
             "source_sha256": actual_sha,
             "duration_seconds": duration_s,
             "fps": round(fps, 3),
-            "frames_sampled": len(frames),
-            "observations_indexed": observations_indexed,
-            "frame_tiles_indexed": frame_tiles_indexed,
-            "tracks_indexed": tracks_indexed,
+            "sample_every_seconds": float(sample_every_seconds),
+            # Reconciled Task 6 frame & tile accounting:
+            "frames_sampled_at_stride": frames_sampled_at_stride,
+            "active_frames_processed": len(frames),
+            "static_frames_skipped": frames_sampled_at_stride - len(frames),
+            "frames_sampled": len(frames),  # backward-compatible alias for active_frames_processed
+            "tiles_per_processed_frame": tiles_per_frame,
+            "frame_tile_rows_indexed": len(frame_tile_records),
+            "frame_tiles_indexed": len(frame_tile_records),  # backward-compatible alias
+            "observations_indexed": len(observation_records),
+            "tracks_indexed": len(track_history_records),
+            "gdino_frames_run": gdino_frames_run,
+            "sam_encoder_calls": sam_encoder_calls,
+            "sam_encoder_cache_hits": sam_encoder_cache_hits,
+            "person_obs_skipped": person_obs_skipped,
+            "furniture_obs_skipped": furniture_obs_skipped,
             "raft_flow_calls": raft_calls,
+            "raft_pair_cache_hits": raft_pair_cache_hits,
+            "raft_pair_decode_fallbacks": raft_pair_decode_fallbacks,
             "ocr_invocations": ocr_invocations,
             "ocr_cache_hits": ocr_cache_hits_run,
+            "ocr_stationary_cache_hits": ocr_stationary_hits_run,
             "representative_ocr_enabled": use_rep_ocr,
             "stage_timings_s": stage_timings,
-            "elapsed_seconds": total_s,
-            "effective_fps": round(len(frames) / max(total_s, 1e-6), 4),
         }
+        return {
+            "empty": False,
+            "t_start": t_start,
+            "report": base_report,
+            "frame_tile_records": frame_tile_records,
+            "observation_records": observation_records,
+            "track_history_records": track_history_records,
+        }
+
+    def persist_index_bundle(self, bundle: dict[str, Any], *, store: Any | None = None) -> dict[str, Any]:
+        """Persist prepared frame tiles, observations, and tracks atomically into ``store``."""
+        target = store if store is not None else self.store
+        report = dict(bundle["report"])
+        if bundle.get("empty"):
+            return report
+
+        t0 = time.perf_counter()
+        if hasattr(target, "_connect"):
+            # Execute all upserts inside ONE single DB transaction (eliminates 500+ per-row commits/fsyncs!)
+            with target._connect() as conn:
+                batch_writer = copy.copy(target)
+                batch_writer._connect = lambda *a, **kw: nullcontext(conn)
+                for ft in bundle["frame_tile_records"]:
+                    batch_writer.upsert_frame_embedding(**ft)
+                for obs in bundle["observation_records"]:
+                    batch_writer.upsert_observation(obs)
+                for tr in bundle["track_history_records"]:
+                    batch_writer.upsert_track_history(tr)
+        else:
+            for ft in bundle["frame_tile_records"]:
+                target.upsert_frame_embedding(**ft)
+            for obs in bundle["observation_records"]:
+                target.upsert_observation(obs)
+            for tr in bundle["track_history_records"]:
+                target.upsert_track_history(tr)
+        persist_s = round(time.perf_counter() - t0, 4)
+
+        timings = dict(report.get("stage_timings_s") or {})
+        timings["persist_s"] = persist_s
+        report["stage_timings_s"] = timings
+
+        total_s = round(time.perf_counter() - float(bundle["t_start"]), 4)
+        duration_s = float(report.get("duration_seconds") or 0.0)
+        active_n = int(report.get("active_frames_processed") or 0)
+        report["elapsed_seconds"] = total_s
+        report["effective_fps"] = round(active_n / max(total_s, 1e-6), 4)
+        report["realtime_factor"] = round(duration_s / max(total_s, 1e-6), 4) if duration_s > 0 else 0.0
+        return report
+
+    def index_video(
+        self,
+        video_path: str | Path,
+        *,
+        video_id: str,
+        camera_id: str,
+        sample_every_seconds: float = 2.0,
+        enable_tiles: bool = True,
+        enable_ocr: bool = True,
+        max_frames: int = 120,
+        expected_sha256: str | None = None,
+        representative_ocr_only: bool | None = None,
+        bypass_ocr_cache: bool = False,
+        gpu_burst_cm: Callable[[str], Any] | None = None,
+    ) -> dict[str, Any]:
+        """Idempotently index a video into persistent PostgreSQL/SQLite observations, frames, and tracks."""
+        bundle = self.prepare_index_bundle(
+            video_path,
+            video_id=video_id,
+            camera_id=camera_id,
+            sample_every_seconds=sample_every_seconds,
+            enable_tiles=enable_tiles,
+            enable_ocr=enable_ocr,
+            max_frames=max_frames,
+            expected_sha256=expected_sha256,
+            representative_ocr_only=representative_ocr_only,
+            bypass_ocr_cache=bypass_ocr_cache,
+            gpu_burst_cm=gpu_burst_cm,
+        )
+        return self.persist_index_bundle(bundle, store=self.store)

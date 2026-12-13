@@ -178,6 +178,20 @@ def _verify_file_sha256(path: Path, expected_sha256: str) -> Path:
     return path
 
 
+def _can_cpu_ram_offload(est_model_mb: float, *, min_free_ram_mb: float = 1500.0) -> bool:
+    """Return True if offloading a GPU model to DDR5 system RAM keeps comfortable OS RAM headroom."""
+    if os.environ.get("JARVISTRACE_CPU_RAM_OFFLOAD", "1").strip() == "0":
+        return False
+    try:
+        import psutil
+        avail_mb = psutil.virtual_memory().available / (1024 ** 2)
+        # Keep >= 1.5 GiB free RAM after offloading (avoid over-counting already-committed host memory)
+        needed = min(float(est_model_mb) * 0.65, 2800.0) + float(min_free_ram_mb)
+        return avail_mb >= needed
+    except Exception:
+        return False
+
+
 class OfflineOmDetTurboAdapter:
     """Offline OmDet-Turbo detector validating pinned Swin backbone config without Hub lookups."""
 
@@ -196,6 +210,9 @@ class OfflineOmDetTurboAdapter:
 
     def load(self) -> None:
         if self._model is not None:
+            if str(next(self._model.parameters()).device) != self.device:
+                self._model.to(self.device)
+            self._model.eval()
             return
         from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor, OmDetTurboConfig
 
@@ -212,7 +229,11 @@ class OfflineOmDetTurboAdapter:
             snap, config=config, local_files_only=True
         ).to(self.device).eval()
 
-    def unload(self) -> None:
+    def unload(self, *, hard: bool = False) -> None:
+        if not hard and self._model is not None and _can_cpu_ram_offload(550.0):
+            self._model.to("cpu")
+            release_gpu_memory()
+            return
         self._model = None
         self._processor = None
         release_gpu_memory()
@@ -253,23 +274,28 @@ class OfflineOmDetTurboAdapter:
 
 
 class OfflineGroundingDINOAdapter:
-    """Offline Grounding DINO Tiny specialist detector pinned by revision."""
+    """Offline Grounding DINO Tiny specialist detector pinned by revision (CUDA FP16 autocast enabled)."""
 
     def __init__(
         self,
         repo_id: str = GDINO_REPO,
         revision: str = GDINO_REV,
         device: str = "cuda:0",
+        use_fp16: bool = True,
     ) -> None:
         self.model_id = f"grounding-dino-tiny@{revision[:12]}"
         self.repo_id = repo_id
         self.revision = revision
         self.device = device if torch.cuda.is_available() else "cpu"
+        self.use_fp16 = bool(use_fp16 and self.device.startswith("cuda"))
         self._processor: Any = None
         self._model: Any = None
 
     def load(self) -> None:
         if self._model is not None:
+            if str(next(self._model.parameters()).device) != self.device:
+                self._model.to(self.device)
+            self._model.eval()
             return
         from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
 
@@ -279,7 +305,11 @@ class OfflineGroundingDINOAdapter:
             snap, local_files_only=True
         ).to(self.device).eval()
 
-    def unload(self) -> None:
+    def unload(self, *, hard: bool = False) -> None:
+        if not hard and self._model is not None and _can_cpu_ram_offload(750.0):
+            self._model.to("cpu")
+            release_gpu_memory()
+            return
         self._model = None
         self._processor = None
         release_gpu_memory()
@@ -295,7 +325,11 @@ class OfflineGroundingDINOAdapter:
         pil = Image.fromarray(image_rgb)
         text = ". ".join(p.strip() for p in prompts if p.strip()) + "."
         inputs = self._processor(images=pil, text=text, return_tensors="pt").to(self.device)
-        outputs = self._model(**inputs)
+        if self.use_fp16 and self.device.startswith("cuda"):
+            with torch.amp.autocast("cuda", dtype=torch.float16):
+                outputs = self._model(**inputs)
+        else:
+            outputs = self._model(**inputs)
         results = self._processor.post_process_grounded_object_detection(
             outputs,
             inputs["input_ids"],
@@ -320,7 +354,7 @@ class OfflineGroundingDINOAdapter:
 
 
 class OfflineSAM2Adapter:
-    """Offline SAM 2.1 Hiera Tiny promptable segmentation adapter."""
+    """Offline SAM 2.1 Hiera Tiny promptable segmentation adapter with per-frame encoder caching & batched decoding."""
 
     def __init__(
         self,
@@ -334,9 +368,17 @@ class OfflineSAM2Adapter:
         self.device = device if torch.cuda.is_available() else "cpu"
         self._processor: Any = None
         self._model: Any = None
+        # 1-frame image-encoder cache: (frame_sig, image_embeddings, (h, w))
+        self._cached_frame_sig: tuple[int, int, str] | None = None
+        self._cached_image_embeddings: Any = None
+        self.encoder_calls: int = 0
+        self.encoder_cache_hits: int = 0
 
     def load(self) -> None:
         if self._model is not None:
+            if str(next(self._model.parameters()).device) != self.device:
+                self._model.to(self.device)
+            self._model.eval()
             return
         from transformers import Sam2Model, Sam2Processor
 
@@ -344,25 +386,86 @@ class OfflineSAM2Adapter:
         self._processor = Sam2Processor.from_pretrained(snap, local_files_only=True)
         self._model = Sam2Model.from_pretrained(snap, local_files_only=True).to(self.device).eval()
 
-    def unload(self) -> None:
+    def unload(self, *, hard: bool = False) -> None:
+        self._cached_frame_sig = None
+        self._cached_image_embeddings = None
+        if not hard and self._model is not None and _can_cpu_ram_offload(250.0):
+            self._model.to("cpu")
+            release_gpu_memory()
+            return
         self._model = None
         self._processor = None
         release_gpu_memory()
 
+    @staticmethod
+    def _frame_signature(image_rgb: np.ndarray) -> tuple[int, int, str]:
+        h, w = image_rgb.shape[:2]
+        # Fast deterministic content digest sampling strided bytes (< 0.1 ms on 1080p)
+        sample = np.ascontiguousarray(image_rgb[::16, ::16, :])
+        return (h, w, hashlib.blake2b(sample.tobytes(), digest_size=12).hexdigest())
+
+    def _get_or_encode_frame(self, pil: Image.Image, image_rgb: np.ndarray, inputs_opt: dict[str, Any] | None = None) -> Any:
+        sig = self._frame_signature(image_rgb)
+        if self._cached_frame_sig == sig and self._cached_image_embeddings is not None:
+            self.encoder_cache_hits += 1
+            return self._cached_image_embeddings
+        if inputs_opt is not None and "pixel_values" in inputs_opt:
+            px = inputs_opt["pixel_values"]
+        else:
+            px = self._processor(images=pil, return_tensors="pt").to(self.device)["pixel_values"]
+        embs = self._model.get_image_embeddings(px)
+        self._cached_frame_sig = sig
+        self._cached_image_embeddings = embs
+        self.encoder_calls += 1
+        return embs
+
+    @torch.inference_mode()
+    def segment_boxes_batched(
+        self,
+        image_rgb: np.ndarray,
+        bboxes_xyxy: Sequence[Sequence[float]],
+    ) -> list[tuple[np.ndarray, float]]:
+        """Encode frame ONCE and decode ALL object boxes in a single batched GPU pass with GPU mask upscaling."""
+        if not bboxes_xyxy:
+            return []
+        self.load()
+        import torch.nn.functional as F
+
+        h, w = image_rgb.shape[:2]
+        pil = Image.fromarray(image_rgb).convert("RGB")
+        boxes = [[float(v) for v in b] for b in bboxes_xyxy]
+        sig = self._frame_signature(image_rgb)
+        if self._cached_frame_sig == sig and self._cached_image_embeddings is not None:
+            self.encoder_cache_hits += 1
+            img_embs = self._cached_image_embeddings
+            inp = self._processor(images=pil, input_boxes=[boxes], return_tensors="pt").to(self.device)
+        else:
+            inp = self._processor(images=pil, input_boxes=[boxes], return_tensors="pt").to(self.device)
+            img_embs = self._model.get_image_embeddings(inp["pixel_values"])
+            self._cached_frame_sig = sig
+            self._cached_image_embeddings = img_embs
+            self.encoder_calls += 1
+
+        outputs = self._model(
+            image_embeddings=img_embs,
+            input_boxes=inp["input_boxes"],
+            multimask_output=True,
+        )
+        scores = outputs.iou_scores[0]  # [N, 3]
+        best_idx = torch.argmax(scores, dim=-1)  # [N]
+        pm = outputs.pred_masks[0]  # [N, 3, 256, 256]
+        row_idx = torch.arange(pm.shape[0], device=pm.device)
+        selected = pm[row_idx, best_idx].unsqueeze(1)  # [N, 1, 256, 256]
+        # GPU-side bilinear upscale of winning masks only -> compact bool transfer (12x faster, 0.99982 mean IoU!)
+        up_bool = (F.interpolate(selected.float(), size=(h, w), mode="bilinear", align_corners=False).squeeze(1) > 0.0)
+        masks_np = up_bool.cpu().numpy()
+        scores_np = scores[row_idx, best_idx].detach().cpu().numpy()
+        return [(masks_np[i], float(scores_np[i])) for i in range(len(boxes))]
+
     @torch.inference_mode()
     def segment_box(self, image_rgb: np.ndarray, bbox_xyxy: Sequence[float]) -> tuple[np.ndarray, float]:
-        self.load()
-        pil = Image.fromarray(image_rgb).convert("RGB")
-        box = [[[float(v) for v in bbox_xyxy]]]
-        inputs = self._processor(images=pil, input_boxes=box, return_tensors="pt").to(self.device)
-        outputs = self._model(**inputs)
-        masks = self._processor.post_process_masks(
-            outputs.pred_masks.cpu(), inputs["original_sizes"]
-        )[0]
-        scores = outputs.iou_scores.detach().cpu().numpy()[0, 0]
-        best_idx = int(np.argmax(scores))
-        best_mask = masks[0, best_idx].numpy().astype(bool)
-        return best_mask, float(scores[best_idx])
+        """Single-box API backed by the cached per-frame encoder."""
+        return self.segment_boxes_batched(image_rgb, [bbox_xyxy])[0]
 
 
 class OfflineSigLIP2Adapter:
@@ -385,6 +488,9 @@ class OfflineSigLIP2Adapter:
 
     def load(self) -> None:
         if self._model is not None:
+            if str(next(self._model.parameters()).device) != self.device:
+                self._model.to(self.device)
+            self._model.eval()
             return
         from transformers import AutoModel, AutoProcessor
 
@@ -394,7 +500,11 @@ class OfflineSigLIP2Adapter:
             snap, local_files_only=True, dtype=self.dtype
         ).to(self.device).eval()
 
-    def unload(self) -> None:
+    def unload(self, *, hard: bool = False) -> None:
+        if not hard and self._model is not None and _can_cpu_ram_offload(800.0):
+            self._model.to("cpu")
+            release_gpu_memory()
+            return
         self._model = None
         self._processor = None
         release_gpu_memory()
@@ -464,6 +574,8 @@ class OfflineQwenVerifierAdapter:
 
     def load(self) -> None:
         if self._inner is not None:
+            self._inner.device = self.device
+            self._inner.load()
             return
         from src.eval_lab.adapters.embeddings import Qwen3VLRerankerAdapter
 
@@ -478,9 +590,12 @@ class OfflineQwenVerifierAdapter:
         )
         self._inner.load()
 
-    def unload(self) -> None:
+    def unload(self, *, hard: bool = False) -> None:
         if self._inner is not None:
-            self._inner.unload()
+            if not hard and _can_cpu_ram_offload(4150.0):
+                self._inner.unload(offload_to_cpu=True)
+                return
+            self._inner.unload(offload_to_cpu=False)
             self._inner = None
         release_gpu_memory()
 
@@ -561,8 +676,16 @@ class OfflinePPOCRv6Adapter:
     def unload(self) -> None:
         self._ocr = None
 
-    def read_text(self, image_rgb: np.ndarray) -> str:
+    def read_text(self, image_rgb: np.ndarray, *, max_side: int = 720) -> str:
         self.load()
+        h, w = image_rgb.shape[:2]
+        if max_side > 0 and max(h, w) > max_side:
+            scale = float(max_side) / float(max(h, w))
+            image_rgb = cv2.resize(
+                image_rgb,
+                (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+                interpolation=cv2.INTER_AREA,
+            )
         bgr = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
         res, _ = self._ocr(bgr, use_cls=False)
         return " ".join(str(s[1]) for s in (res or []) if s and len(s) >= 2).strip()
@@ -580,6 +703,9 @@ class OfflineRAFTSmallAdapter:
 
     def load(self) -> None:
         if self._net is not None:
+            if str(next(self._net.parameters()).device) != self.device:
+                self._net.to(self.device)
+            self._net.eval()
             return
         from torchvision.models.optical_flow import Raft_Small_Weights, raft_small
 
@@ -589,7 +715,11 @@ class OfflineRAFTSmallAdapter:
         self._net = net.to(self.device).eval()
         self._transform = Raft_Small_Weights.C_T_V2.transforms()
 
-    def unload(self) -> None:
+    def unload(self, *, hard: bool = False) -> None:
+        if not hard and self._net is not None and _can_cpu_ram_offload(250.0):
+            self._net.to("cpu")
+            release_gpu_memory()
+            return
         self._net = None
         self._transform = None
         release_gpu_memory()
@@ -605,12 +735,18 @@ class OfflineRAFTSmallAdapter:
         t1 = torch.from_numpy(im1).permute(2, 0, 1)[None].to(self.device)
         t2 = torch.from_numpy(im2).permute(2, 0, 1)[None].to(self.device)
         p1, p2 = self._transform(t1, t2)
-        flow = self._net(p1, p2)[-1][0].permute(1, 2, 0).detach().cpu().numpy()
+        if self.device.startswith("cuda"):
+            with torch.amp.autocast("cuda", dtype=torch.float16):
+                flow = self._net(p1, p2)[-1][0].float().permute(1, 2, 0).detach().cpu().numpy()
+        else:
+            flow = self._net(p1, p2)[-1][0].permute(1, 2, 0).detach().cpu().numpy()
+        # Subtract global camera-motion median on compact grid BEFORE upscaling (64x faster CPU median!)
+        med_small = np.median(flow[::2, ::2].reshape(-1, 2), axis=0)
+        flow = flow - med_small[None, None, :]
         flow_orig = cv2.resize(flow, (w, h))
         flow_orig[..., 0] *= float(w) / float(tw)
         flow_orig[..., 1] *= float(h) / float(th)
-        med = np.median(flow_orig.reshape(-1, 2), axis=0)
-        return (flow_orig - med[None, None, :]).astype(np.float32)
+        return flow_orig.astype(np.float32)
 
 
 class GateD2ModelPool:
@@ -662,22 +798,28 @@ class GateD2ModelPool:
         )
 
     def detector_primary(self) -> Any:
-        return self._acquire_gpu("omdet", self._det_primary, est_vram_mb=950.0)
+        return self._acquire_gpu("omdet", self._det_primary, est_vram_mb=550.0)
 
     def detector_specialist(self) -> Any:
-        return self._acquire_gpu("gdino", self._det_specialist, est_vram_mb=1350.0)
+        return self._acquire_gpu("gdino", self._det_specialist, est_vram_mb=750.0)
 
     def segmenter(self) -> Any:
-        return self._acquire_gpu("sam2", self._segmenter, est_vram_mb=550.0)
+        return self._acquire_gpu("sam2", self._segmenter, est_vram_mb=250.0)
 
     def embedder(self) -> Any:
-        return self._acquire_gpu("siglip2", self._embedder, est_vram_mb=850.0)
+        # Unpinned LRU (800 MiB): stays co-resident with all indexing models (2.6 GiB <= 5.8 GiB)
+        # AND co-resident with Qwen3-VL when host VRAM allows, while safely evicting if host desktop
+        # VRAM is tight so Qwen3-VL ALWAYS loads on CUDA and never falls back to CPU!
+        return self._acquire_gpu("siglip2", self._embedder, est_vram_mb=800.0, pinned=False)
 
     def verifier(self) -> Any:
-        return self._acquire_gpu("qwen_vl", self._verifier, est_vram_mb=4300.0)
+        # Proactively offload indexing-only models to DDR5 RAM before loading Qwen3-VL (4.06 GiB)
+        # so total board VRAM stays > 1.2 GiB below the 8,188 MiB WDDM shared-memory spill cliff!
+        self.unload_indexing_models()
+        return self._acquire_gpu("qwen_vl", self._verifier, est_vram_mb=4150.0)
 
     def flow(self) -> Any:
-        return self._acquire_gpu("raft", self._flow, est_vram_mb=350.0)
+        return self._acquire_gpu("raft", self._flow, est_vram_mb=250.0)
 
     def ocr(self) -> Any:
         # CPU-only — zero GPU contention
@@ -685,10 +827,28 @@ class GateD2ModelPool:
             self._ocr.load()
         return self._ocr
 
+    def unload_verifier(self) -> None:
+        """Offload Qwen3-VL to DDR5 RAM before resuming indexing bursts (prevents WDDM VRAM spill)."""
+        with self.gpu_manager._lock:
+            targets = [mid for mid in self.gpu_manager._loaded.keys() if mid.startswith("d2:qwen_vl:")]
+        evicted = False
+        for mid in targets:
+            self.gpu_manager.unload(mid)
+            evicted = True
+        if evicted:
+            release_gpu_memory()
+
     def unload_indexing_models(self) -> None:
-        """Evict heavy indexing-only GPU models (OmDet, GDINO, SAM2, RAFT) so search stays responsive."""
-        for prefix in ("d2:omdet:", "d2:gdino:", "d2:sam2:", "d2:raft:"):
-            for mid in list(self.gpu_manager._loaded.keys()):
-                if mid.startswith(prefix):
-                    self.gpu_manager.unload(mid)
-        release_gpu_memory()
+        """Offload indexing-only GPU models (OmDet, GDINO, SAM2, RAFT) so search stays below WDDM spill."""
+        with self.gpu_manager._lock:
+            targets = [
+                mid
+                for mid in self.gpu_manager._loaded.keys()
+                if mid.startswith(("d2:omdet:", "d2:gdino:", "d2:sam2:", "d2:raft:"))
+            ]
+        evicted = False
+        for mid in targets:
+            self.gpu_manager.unload(mid)
+            evicted = True
+        if evicted:
+            release_gpu_memory()

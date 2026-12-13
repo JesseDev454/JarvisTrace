@@ -1,0 +1,167 @@
+{
+  "freeze_version": "gate-d2-physical-freeze-v1",
+  "frozen_at_utc": "2026-12-13T07:05:00Z",
+  "immutable_baseline_commits": {
+    "gate_d": "50256fe",
+    "gate_d1": "b1eab20"
+  },
+  "governance": {
+    "sealed_dataset_opened": false,
+    "threshold_tuning_permitted_after_opening": false,
+    "commercial_deployment_permitted_before_pass": false,
+    "level_5_claim_permitted_before_pass": false,
+    "biometric_or_person_identity_prohibited": true
+  },
+  "protocol_requirements": {
+    "sessions_required": 6,
+    "recordings_required": 21,
+    "lighting_conditions": ["standard", "dim", "backlit"],
+    "session_codes": ["S01", "S02", "S03", "S04", "S05", "S06"],
+    "s06_matched_takes_per_light": ["case", "bag"],
+    "video_spec": {
+      "resolution": "1920x1080",
+      "codec": "H.264",
+      "frame_rates_cfr": [25, 30],
+      "min_duration_seconds": 60,
+      "target_duration_seconds": 75,
+      "min_bitrate_mbps": 4.0,
+      "audio_allowed": false
+    },
+    "annotation_spec": {
+      "independent_reviewers_required": 2,
+      "model_suggestions_allowed_during_annotation": false,
+      "required_files": [
+        "clips.csv",
+        "queries.jsonl",
+        "review-a.jsonl",
+        "review-b.jsonl",
+        "reconciled.jsonl",
+        "approval-1.json",
+        "approval-2.json",
+        "object-seal.json"
+      ],
+      "required_annotation_fields": [
+        "sha256",
+        "query_id",
+        "description",
+        "state",
+        "object_id",
+        "category",
+        "frame",
+        "start_s",
+        "end_s",
+        "box",
+        "attributes",
+        "action",
+        "movement_start_s",
+        "movement_end_s",
+        "feature_px",
+        "distance_m",
+        "ruler_px",
+        "reviewer",
+        "full_review"
+      ],
+      "valid_states": ["visible", "absent", "uncertain", "unreadable", "obscured"],
+      "intake_cli": "python -m tools.gate_d_intake",
+      "scorer_module": "tools.gate_d_physical.evaluate"
+    }
+  },
+  "frozen_model_stack": {
+    "stack_version": "gate-d2-v1",
+    "detector_primary": {
+      "repo_id": "omlab/omdet-turbo-swin-tiny-hf",
+      "revision": "0baefcd002897ce30b1f5e840591fe0e7b99d3fb",
+      "conf_threshold": 0.18
+    },
+    "detector_specialist": {
+      "repo_id": "IDEA-Research/grounding-dino-tiny",
+      "revision": "a2bb814dd30d776dcf7e30523b00659f4f141c71",
+      "conf_threshold": 0.18
+    },
+    "nms": {
+      "iou_threshold": 0.65,
+      "max_proposals_per_frame": 24
+    },
+    "segmentation": {
+      "repo_id": "facebook/sam2.1-hiera-tiny",
+      "revision": "de431c4043854a71d8101e17995dfe596bf101a5"
+    },
+    "semantic_embedder": {
+      "repo_id": "google/siglip2-base-patch16-384",
+      "revision": "f775b65a79762255128c981547af89addcfe0f88",
+      "embedding_dim": 768,
+      "view_fusion": "0.5*soft_mask + 0.5*tight"
+    },
+    "control_embedder": {
+      "model": "OpenCLIP ViT-B-32",
+      "pretrained": "laion2b_s34b_b79k",
+      "embedding_dim": 512,
+      "role": "frozen_comparison_control"
+    },
+    "visual_verifier": {
+      "repo_id": "Qwen/Qwen3-VL-2B-Instruct",
+      "revision": "89644892e4d85e24eaac8bacfd4f463576704203",
+      "scoring_mode": "single_pass_yes_no_logit"
+    },
+    "ocr": {
+      "engine": "pp-ocrv6-small-onnx",
+      "det_revision": "28fe5895c24fd108c19eb3e8479f4ab385fbfc62",
+      "rec_revision": "b8f84f0b80c529de40b4fbb3544b84fa7233a513",
+      "representative_track_selection": true
+    },
+    "optical_flow": {
+      "engine": "torchvision-raft-small",
+      "weights_sha256": "01064c6dba73b0fc9fc8edf772248560a00a3acfd62ac6677e9eeebad9680e27",
+      "frame_step": "single_frame_f_to_f_plus_1"
+    }
+  },
+  "frozen_thresholds_and_rules": {
+    "verification_strategy": "hybrid_staged",
+    "stage1_distinct_track_budget": 4,
+    "stage2_max_distinct_track_budget": 12,
+    "stage2_trigger": "only_when_stage1_confirmed_count_is_0",
+    "sam_score_min": 0.50,
+    "valid_parent_sam_min_for_child_binding": 0.50,
+    "component_mask_fraction_min": 0.50,
+    "sam_interior_silhouette_agreement_min": 0.40,
+    "enforce_can_resolve_color_for_color_queries": true,
+    "primary_color_fraction_floor": 0.14,
+    "dual_view_comp_and_soft_min": 0.50,
+    "dual_view_boundary_contradiction_comp_min": 0.85,
+    "dual_view_boundary_contradiction_tight_min": 0.70,
+    "soft_halo_protrusion_recovery_min": 0.90,
+    "cover_illustration_vlm_min": 0.50,
+    "cover_illustration_lower_white_min": 0.015,
+    "spatial_coplanar_baseline_ratio_max": 0.42,
+    "spatial_pair_vlm_min": 0.50,
+    "temporal_displacement_min_px": 35.0,
+    "temporal_raft_flow_min_px": 3.0,
+    "temporal_occupancy_l1_min": 18.0,
+    "co_motion_upgraded_to_carrying": false,
+    "uncertain_candidates_separated_in_review_mode": true
+  },
+  "frozen_scoring_and_acceptance_criteria": {
+    "localization_iou_min": 0.50,
+    "unique_gt_match_required": true,
+    "single_observation_joint_credit_only": true,
+    "level_5_acceptance_targets": {
+      "clearly_visible_category_recall_at_5_min": 0.95,
+      "sufficiently_visible_fine_grained_recall_at_5_min": 0.85,
+      "negative_query_false_acceptance_rate_max": 0.05,
+      "wrong_box_attribution_rate_max": 0.02,
+      "indexed_search_p95_latency_seconds_max": 5.0,
+      "playback_timestamp_error_seconds_max": 0.50,
+      "zero_fabricated_visual_details": true,
+      "zero_unauthorized_camera_access": true,
+      "unobservable_cases_reported_separately": true
+    },
+    "visibility_strata_for_reporting": [
+      "distance_2.5m_standard",
+      "distance_5.0m_standard",
+      "distance_8.0m_standard",
+      "dim_lighting",
+      "backlit",
+      "occluded_or_unreadable_reported_separately"
+    ]
+  }
+}

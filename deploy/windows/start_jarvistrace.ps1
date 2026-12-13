@@ -27,6 +27,9 @@ if ($Offline) {
 if ($EnableFineGrained) {
     if (!$StartVisionWorker) { throw "EnableFineGrained requires StartVisionWorker" }
     $env:JARVISTRACE_FG_BACKEND = "postgres"
+    $env:JARVISTRACE_RETRIEVAL_STACK = "d2"
+    $env:JARVISTRACE_VERIFICATION_STRATEGY = "hybrid_staged"
+    $env:JARVISTRACE_AUX_MODELS_DIR = (Join-Path $RepoRoot "outputs\GateC")
     $env:JARVISTRACE_VISION_JOB_LOOP = "1"
     $env:JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING = "1"
 }

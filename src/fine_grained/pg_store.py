@@ -56,10 +56,17 @@ class PostgresObservationStore:
             return None
         return np.asarray(vec, dtype=np.float32)
 
+    @staticmethod
+    def _vector768(vec):
+        if vec is None or len(vec) != 768:
+            return None
+        return np.asarray(vec, dtype=np.float32)
+
     def upsert_observation(self, obs: IndexedObservation) -> None:
         ocr_flat = " ".join(
             str(s.get("text", "")).strip() for s in obs.ocr_spans if str(s.get("text", "")).strip()
         )
+        ev_json = json.dumps(obs.evidence or {})
         with self._connect() as conn:
             conn.execute(
                 """
@@ -68,13 +75,15 @@ class PostgresObservationStore:
                     frame_idx, timestamp_seconds, duration_seconds, track_id, category,
                     detector_confidence, detector_model, bbox_json, crop_path, mask_ref,
                     quality_json, attributes_json, ocr_flat_text, ocr_json, spatial_json,
-                    semantic_model, semantic_vec, appearance_model, appearance_vec, embedding_512
+                    semantic_model, semantic_vec, appearance_model, appearance_vec,
+                    embedding_512, embedding_768, evidence_json
                 ) VALUES (
                     %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
-                    %s, %s, %s, %s, %s
+                    %s, %s, %s, %s,
+                    %s, %s, %s
                 )
                 ON CONFLICT(observation_id) DO UPDATE SET
                     category = EXCLUDED.category,
@@ -87,7 +96,10 @@ class PostgresObservationStore:
                     semantic_model = EXCLUDED.semantic_model,
                     semantic_vec = EXCLUDED.semantic_vec,
                     appearance_model = EXCLUDED.appearance_model,
-                    appearance_vec = EXCLUDED.appearance_vec, embedding_512 = EXCLUDED.embedding_512
+                    appearance_vec = EXCLUDED.appearance_vec,
+                    embedding_512 = EXCLUDED.embedding_512,
+                    embedding_768 = EXCLUDED.embedding_768,
+                    evidence_json = EXCLUDED.evidence_json
                 """,
                 (
                     obs.observation_id, obs.camera_id, obs.video_id, obs.source_sha256, obs.source_video_path,
@@ -97,7 +109,10 @@ class PostgresObservationStore:
                     json.dumps(obs.quality), json.dumps(obs.attributes), ocr_flat,
                     json.dumps(obs.ocr_spans), json.dumps(obs.spatial_relations),
                     obs.semantic_model, self._pack_vec(obs.semantic_embedding),
-                    obs.appearance_model, self._pack_vec(obs.appearance_embedding), self._vector512(obs.semantic_embedding),
+                    obs.appearance_model, self._pack_vec(obs.appearance_embedding),
+                    self._vector512(obs.semantic_embedding),
+                    self._vector768(obs.semantic_embedding),
+                    ev_json,
                 ),
             )
 
@@ -124,16 +139,19 @@ class PostgresObservationStore:
                 INSERT INTO fg_frames (
                     frame_id, camera_id, video_id, source_sha256, source_video_path,
                     frame_idx, timestamp_seconds, duration_seconds, frame_path, tile_id,
-                    tile_bbox_json, semantic_model, semantic_vec, embedding_512
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    tile_bbox_json, semantic_model, semantic_vec, embedding_512, embedding_768
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT(frame_id) DO UPDATE SET
                     semantic_model = EXCLUDED.semantic_model,
-                    semantic_vec = EXCLUDED.semantic_vec, embedding_512 = EXCLUDED.embedding_512
+                    semantic_vec = EXCLUDED.semantic_vec,
+                    embedding_512 = EXCLUDED.embedding_512,
+                    embedding_768 = EXCLUDED.embedding_768
                 """,
                 (
                     frame_id, camera_id, video_id, source_sha256, source_video_path,
                     int(frame_idx), float(timestamp_s), float(duration_s), frame_path, tile_id,
-                    json.dumps(tile_bbox_xyxy), semantic_model, self._pack_vec(semantic_vec), self._vector512(semantic_vec),
+                    json.dumps(tile_bbox_xyxy), semantic_model, self._pack_vec(semantic_vec),
+                    self._vector512(semantic_vec), self._vector768(semantic_vec),
                 ),
             )
 
@@ -240,6 +258,7 @@ class PostgresObservationStore:
                 "semantic_vec": self._unpack_vec(r["semantic_vec"]),
                 "appearance_model": r["appearance_model"],
                 "appearance_vec": self._unpack_vec(r["appearance_vec"]),
+                "evidence": json.loads(r["evidence_json"]) if ("evidence_json" in r and r["evidence_json"]) else {},
             })
         return out
 
@@ -310,6 +329,64 @@ class PostgresObservationStore:
             tr_n = conn.execute("SELECT COUNT(*) AS n FROM fg_track_histories").fetchone()["n"]
             vid_n = conn.execute("SELECT COUNT(DISTINCT video_id) AS n FROM fg_frames").fetchone()["n"]
         return {"observations": int(obs_n), "frame_tiles": int(fr_n), "tracks": int(tr_n), "videos": int(vid_n)}
+
+    def d2_stats(self) -> dict[str, int]:
+        with self._connect(readonly=True) as conn:
+            obs_768 = conn.execute("SELECT COUNT(embedding_768) AS n FROM fg_observations").fetchone()["n"]
+            fr_768 = conn.execute("SELECT COUNT(embedding_768) AS n FROM fg_frames").fetchone()["n"]
+            obs_512 = conn.execute("SELECT COUNT(embedding_512) AS n FROM fg_observations").fetchone()["n"]
+        return {
+            "observations_embedding_768": int(obs_768),
+            "frames_embedding_768": int(fr_768),
+            "observations_embedding_512": int(obs_512),
+        }
+
+    def search_observations_vector_768(
+        self,
+        query_vec: np.ndarray,
+        *,
+        camera_ids: list[str] | None = None,
+        video_ids: list[str] | None = None,
+        limit: int = 40,
+    ) -> list[dict[str, Any]]:
+        """Scoped pgvector HNSW cosine nearest-neighbor lookup for 768-dim SigLIP 2 embeddings."""
+        if (camera_ids is not None and len(camera_ids) == 0) or (video_ids is not None and len(video_ids) == 0):
+            return []
+        q = self._vector768(query_vec)
+        if q is None:
+            return []
+        clauses = ["embedding_768 IS NOT NULL"]
+        params: list[Any] = [q]
+        if camera_ids is not None:
+            clauses.append("camera_id = ANY(%s)")
+            params.append(list(camera_ids))
+        if video_ids is not None:
+            clauses.append("video_id = ANY(%s)")
+            params.append(list(video_ids))
+        params.extend([q, int(limit)])
+        where = " AND ".join(clauses)
+        with self._connect(readonly=True) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT observation_id, video_id, camera_id, timestamp_seconds,
+                       1.0 - (embedding_768 <=> %s) AS cosine_similarity
+                FROM fg_observations
+                WHERE {where}
+                ORDER BY embedding_768 <=> %s ASC
+                LIMIT %s
+                """,
+                params,
+            ).fetchall()
+        return [
+            {
+                "observation_id": r["observation_id"],
+                "video_id": r["video_id"],
+                "camera_id": r["camera_id"],
+                "timestamp_s": float(r["timestamp_seconds"]),
+                "cosine_similarity": float(r["cosine_similarity"]),
+            }
+            for r in rows
+        ]
 
     # ---- PostgreSQL Security Audit Logging ----
     def record_audit_log(

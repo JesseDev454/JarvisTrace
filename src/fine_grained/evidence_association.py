@@ -795,18 +795,41 @@ def build_multi_observation_tracks(
                         used_prev.add(pid)
                         used_cur.add(oid)
 
-            # Pass 2: Unmatched departed object -> unmatched newly appeared object with high visual + size match
-            # (never merges two simultaneously co-existing objects!)
-            unmatched_prev = [p for p in prev_obs if int(p["id"]) not in used_prev]
+            # Pass 2: Unmatched departed track -> unmatched newly appeared object with high visual + size match.
+            # Supports both immediate transitions (fi - 1) and brief 1-sample carry/occlusion gaps (fi - 2),
+            # while NEVER merging two simultaneously co-existing objects and always emitting an explicit gap warning!
+            active_tracks_this_frame = {obs_to_track[uid]["track_id"] for uid in used_cur}
+            departed_candidates: list[tuple[dict[str, Any], dict[str, Any], int]] = []
+            # Map obs_id -> obs dict for quick lookup of last member of recently departed tracks
+            obs_lookup_v = {int(x["id"]): x for x in vobs}
+            frame_to_fi = {fr_val: idx_f for idx_f, fr_val in enumerate(frames)}
+            for tr_prev in tracks:
+                if tr_prev["video_id"] != vid or tr_prev["track_id"] in active_tracks_this_frame:
+                    continue
+                last_f_tr = int(tr_prev["frames"][-1])
+                last_fi = frame_to_fi.get(last_f_tr, -999)
+                if not (1 <= (fi - last_fi) <= 2):
+                    continue
+                last_oid = int(tr_prev["member_ids"][-1])
+                if last_oid in used_prev:
+                    continue
+                last_obs = obs_lookup_v.get(last_oid)
+                if last_obs is None:
+                    continue
+                # Anti-false-merge guard: old position must not still be occupied at current frame f
+                if any(box_iou(c["extended_box"], tr_prev["boxes"][-1]) >= 0.45 for c in cur):
+                    continue
+                departed_candidates.append((tr_prev, last_obs, fi - last_fi))
+
             unmatched_cur = [o for o in cur if int(o["id"]) not in used_cur]
             for o in unmatched_cur:
                 oid = int(o["id"])
                 ow, oh = o["extended_box"][2] - o["extended_box"][0], o["extended_box"][3] - o["extended_box"][1]
-                best_p = None
+                best_match: tuple[dict[str, Any], dict[str, Any], int] | None = None
                 best_cos = 0.0
-                for p in unmatched_prev:
+                for tr_prev, p, gap_steps in departed_candidates:
                     pid = int(p["id"])
-                    if pid in used_prev:
+                    if pid in used_prev or tr_prev["track_id"] in active_tracks_this_frame:
                         continue
                     pw, ph = p["extended_box"][2] - p["extended_box"][0], p["extended_box"][3] - p["extended_box"][1]
                     if not (0.72 <= (ow / max(pw, 1)) <= 1.38 and 0.72 <= (oh / max(ph, 1)) <= 1.38):
@@ -814,17 +837,20 @@ def build_multi_observation_tracks(
                     cos = float(np.dot(embeddings[oid], embeddings[pid]))
                     if cos >= 0.88 and cos > best_cos:
                         best_cos = cos
-                        best_p = p
-                if best_p is not None:
+                        best_match = (tr_prev, p, gap_steps)
+                if best_match is not None:
+                    tr, best_p, gap_steps = best_match
                     pid = int(best_p["id"])
-                    tr = obs_to_track[pid]
+                    prev_last_f = int(tr["frames"][-1])
                     tr["member_ids"].append(oid)
                     tr["frames"].append(f)
                     tr["timestamps"].append(float(o["t"]))
                     tr["boxes"].append(list(o["extended_box"]))
-                    tr["link_modes"].append(f"appearance_relocated(cos={best_cos:.3f})")
-                    tr["gap_warnings"].append(f"displacement_across_sample_gap({prev_f}->{f})")
+                    tr["link_modes"].append(f"appearance_relocated(cos={best_cos:.3f},gap={gap_steps})")
+                    gap_tag = "displacement_across_sample_gap" if gap_steps == 1 else "displacement_across_occlusion_gap"
+                    tr["gap_warnings"].append(f"{gap_tag}({prev_last_f}->{f})")
                     obs_to_track[oid] = tr
+                    active_tracks_this_frame.add(tr["track_id"])
                     used_prev.add(pid)
                     used_cur.add(oid)
 
@@ -1010,6 +1036,78 @@ def select_adaptive_diverse_shortlist(
         if len(chosen) >= limit:
             break
     return chosen
+
+
+def is_observation_eligible(
+    quality: dict[str, Any],
+    *,
+    sam_score: float,
+    component_fraction: float,
+    has_attached_component: bool,
+    requires_fine_detail: bool,
+    requires_ocr: bool,
+    primary_colors: Sequence[str],
+    markings: Sequence[str],
+) -> tuple[bool, str]:
+    """General physics- and visibility-based pre-VLM eligibility check (Gate D.2).
+
+    Enforces:
+      - Category resolution + SAM confidence >= 0.50 + component mask retention >= 0.50.
+      - Explicit ``can_resolve_color`` gate whenever the query requests primary color(s),
+        preventing severely underexposed/low-illumination crops from bypassing into confirmed matches.
+      - Explicit ``can_resolve_small_marking`` gate for fine markings/OCR, while allowing
+        color-only attributes on color-resolvable crops or attached component unions.
+    """
+    if not quality.get("can_resolve_category", False):
+        return False, "insufficient_category_visibility"
+    if float(sam_score) < 0.50 or float(component_fraction) < 0.50:
+        return False, f"insufficient_mask_retention(sam={sam_score:.2f},frac={component_fraction:.2f})"
+    if primary_colors and not quality.get("can_resolve_color", True):
+        return False, "insufficient_color_visibility"
+    if requires_fine_detail and not quality.get("can_resolve_small_marking", False):
+        color_only_attr = (
+            bool(quality.get("can_resolve_color", False))
+            and bool(primary_colors)
+            and (not requires_ocr)
+            and (not markings)
+        )
+        if not (has_attached_component or color_only_attr):
+            return False, "insufficient_marking_resolution"
+    return True, "eligible"
+
+
+def evaluate_dual_view_confirmation(
+    *,
+    vlm_comp_mask: float,
+    vlm_soft_mask: float,
+    vlm_tight: float | None,
+    can_resolve_category: bool,
+    component_fraction: float,
+) -> tuple[bool, str]:
+    """General dual-view confirmation policy with boundary-halo contradiction guard (Gate D.2).
+
+    - Case A (Agreeing masked views): ``comp_mask > 0.50`` AND ``soft_mask > 0.50`` -> Confirmed.
+    - Case B (Boundary-halo contradiction guard): When ``comp_mask > 0.50`` but the narrow
+      non-neighbor boundary halo contradicts it (``soft_mask <= 0.50``, e.g., revealing a clipped
+      backpack handle on a dark rectangular crop), require strong interior agreement
+      (``comp_mask >= 0.85`` AND ``tight >= 0.70``); borderline scores are routed to Review Mode.
+    - Case C (Clipped protrusion recovery): ``soft_mask >= 0.90`` on a quality-eligible crop
+      with ``component_fraction >= 0.50`` -> Confirmed.
+    """
+    sc_c = float(vlm_comp_mask)
+    sc_s = float(vlm_soft_mask)
+    if sc_c > 0.50 and sc_s > 0.50:
+        return True, "comp_mask_and_soft_above_0.5"
+    if sc_c > 0.50:
+        if vlm_tight is None:
+            return False, f"boundary_halo_contradiction_missing_tight(comp={sc_c:.4f},soft={sc_s:.4f})"
+        sc_t = float(vlm_tight)
+        if sc_c >= 0.85 and sc_t >= 0.70:
+            return True, "strong_interior_comp_ge_0.85_and_tight_ge_0.70"
+        return False, f"boundary_halo_contradiction(comp={sc_c:.4f},tight={sc_t:.4f},soft={sc_s:.4f})"
+    if sc_s >= 0.90 and bool(can_resolve_category) and float(component_fraction) >= 0.50:
+        return True, "soft_halo_protrusion_recovery_ge_0.90"
+    return False, f"vlm_below_threshold(comp={sc_c:.4f},soft={sc_s:.4f})"
 
 
 def classify_product_outcome(

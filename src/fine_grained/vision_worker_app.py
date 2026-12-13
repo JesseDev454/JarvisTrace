@@ -21,7 +21,8 @@ from pathlib import Path
 import shutil
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
+import inspect
 
 from contextlib import contextmanager
 from src.fine_grained.admission import admission, Busy
@@ -33,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.fine_grained.gpu_manager import get_gpu_manager, read_nvml_stats
 from src.fine_grained.worker_integration import (
     GPUPrioritySlot,
+    build_active_engine,
     build_default_hybrid_engine,
     open_observation_store,
 )
@@ -50,6 +52,8 @@ class InternalSearchRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=50)
     use_reranker: bool = True
     enable_deep_fallback: bool = False
+    verification_strategy: Literal["hybrid_staged", "fixed4_diverse", "adaptive_d1"] | None = None
+    bypass_cache: bool = False
 
 
 class InternalReferenceImageRequest(BaseModel):
@@ -78,7 +82,7 @@ def create_vision_worker_app(
     def _get_engine() -> Any:
         with engine_lock:
             if engine_holder["engine"] is None:
-                engine_holder["engine"] = build_default_hybrid_engine(fg_store)
+                engine_holder["engine"] = build_active_engine(fg_store)
             return engine_holder["engine"]
 
     def _verify_internal_auth(request: Request) -> None:
@@ -164,23 +168,25 @@ def create_vision_worker_app(
         _verify_internal_auth(request)
         root = Path(__file__).resolve().parents[2]
         disk = shutil.disk_usage(root)
+        d2_index = fg_store.d2_stats() if hasattr(fg_store, "d2_stats") else {}
         return {
             "status": "ok", "warmup": dict(warm),
             "service": "vision-worker",
+            "retrieval_stack": os.environ.get("JARVISTRACE_RETRIEVAL_STACK", "d2"),
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
             "offline_mode": os.environ.get("HF_HUB_OFFLINE") == "1",
             "gpu_manager": get_gpu_manager().status(),
             "gpu_nvml": read_nvml_stats(),
             "disk_free_gb": round(disk.free / (1024 ** 3), 2),
             "fine_grained_index": fg_store.stats(),
+            "d2_vector_index": d2_index,
         }
 
     @app.post("/internal/search/fine-grained")
     def internal_search(body: InternalSearchRequest, request: Request) -> dict[str, Any]:
         _verify_internal_auth(request)
         with interactive() as eng:
-            return eng.search_text(
-                body.query,
+            kwargs: dict[str, Any] = dict(
                 camera_ids=body.camera_ids,
                 video_ids=body.video_ids,
                 start_seconds=body.start_seconds,
@@ -189,6 +195,13 @@ def create_vision_worker_app(
                 use_reranker=body.use_reranker,
                 enable_deep_fallback=body.enable_deep_fallback,
             )
+            sig = inspect.signature(eng.search_text)
+            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            if body.verification_strategy is not None and (has_var_kw or "verification_strategy" in sig.parameters):
+                kwargs["verification_strategy"] = body.verification_strategy
+            if body.bypass_cache and (has_var_kw or "bypass_cache" in sig.parameters):
+                kwargs["bypass_cache"] = True
+            return eng.search_text(body.query, **kwargs)
 
     @app.post("/internal/search/reference-image")
     def internal_reference_image(body: InternalReferenceImageRequest, request: Request) -> dict[str, Any]:

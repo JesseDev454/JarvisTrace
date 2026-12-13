@@ -76,7 +76,8 @@ class PostgresVisualIndexTests(unittest.TestCase):
         migrate(schema=self.schema)
         with open_database(schema=self.schema, readonly=True) as c:
             self.assertEqual(c.execute('SELECT md5(row_to_json(s)::text) AS digest FROM scenes s').fetchone()['digest'], self.original)
-            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0012_fg_runtime')
+            self.assertEqual(c.execute('SELECT version_num FROM alembic_version').fetchone()['version_num'], '0013_d2_siglip768_assoc')
+            self.assertEqual(c.execute("SELECT format_type(atttypid,atttypmod) AS t FROM pg_attribute WHERE attrelid='fg_observations'::regclass AND attname='embedding_768'").fetchone()['t'], 'vector(768)')
             self.assertEqual(c.execute("SELECT format_type(atttypid,atttypmod) AS t FROM pg_attribute WHERE attrelid='visual_embeddings'::regclass AND attname='embedding'").fetchone()['t'], 'vector(512)')
 
     def test_finalized_job_rolls_back_index_until_atomic_publication(self):

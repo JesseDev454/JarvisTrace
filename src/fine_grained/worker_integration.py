@@ -120,6 +120,52 @@ def build_default_hybrid_engine(
     )
 
 
+def build_gate_d2_engine(
+    store: Any,
+    *,
+    detector_mode: str | None = None,
+    default_strategy: str | None = None,
+    enable_representative_ocr: bool = True,
+    enable_raft: bool = True,
+    gpu_manager: GPUResourceManager | None = None,
+) -> Any:
+    """Construct the Gate D.2 runtime engine (OmDet+GDINO, SAM 2.1, SigLIP 2 384, Qwen3-VL, PP-OCRv6, RAFT)."""
+    from src.fine_grained.d2_models import GateD2ModelPool
+    from src.fine_grained.d2_search_service import GateD2RuntimeEngine
+
+    det_mode = (detector_mode or os.environ.get("JARVISTRACE_D2_DETECTOR_MODE", "dual")).strip().lower()
+    strat = (default_strategy or os.environ.get("JARVISTRACE_VERIFICATION_STRATEGY", "hybrid_staged")).strip().lower()
+    pool = GateD2ModelPool(gpu_manager=gpu_manager or get_gpu_manager())
+    return GateD2RuntimeEngine(
+        store,
+        models=pool,
+        detector_mode=det_mode,
+        default_strategy=strat,
+        enable_representative_ocr=enable_representative_ocr,
+        enable_raft=enable_raft,
+    )
+
+
+def build_active_engine(
+    store: Any,
+    *,
+    stack: str | None = None,
+    enable_deep_detector: bool = True,
+    enable_ocr: bool = True,
+    gpu_manager: GPUResourceManager | None = None,
+) -> Any:
+    """Select active fine-grained retrieval stack (``d2`` default; ``legacy`` preserves Gate B OpenCLIP/YOLO11s)."""
+    chosen = (stack or os.environ.get("JARVISTRACE_RETRIEVAL_STACK", "d2")).strip().lower()
+    if chosen == "legacy":
+        return build_default_hybrid_engine(
+            store,
+            enable_deep_detector=enable_deep_detector,
+            enable_ocr=enable_ocr,
+            gpu_manager=gpu_manager,
+        )
+    return build_gate_d2_engine(store, gpu_manager=gpu_manager)
+
+
 def index_recording_fine_grained(
     video_id: str,
     *,
@@ -159,7 +205,7 @@ def index_recording_fine_grained(
             source_sha256=expected_source_sha256,
             payload={"sample_every_seconds": sample_every_seconds, "max_frames": max_frames},
         )
-    eng = engine or build_default_hybrid_engine(store_obj, enable_ocr=enable_ocr)
+    eng = engine or build_active_engine(store_obj, enable_ocr=enable_ocr)
     with GPUPrioritySlot():
         return eng.index_video(vpath, video_id=video_id, camera_id=str(cam),
                                sample_every_seconds=sample_every_seconds, enable_tiles=True,
@@ -189,9 +235,11 @@ def publish_claim(store, engine, job, worker_id):
         scoped = copy.copy(engine)
         scoped.store = writer
         payload = job["payload"]
+        is_d2 = hasattr(scoped, "indexer") and hasattr(scoped, "searcher")
+        enable_ocr = bool(payload.get("enable_ocr", is_d2))
         report = scoped.index_video(path, video_id=job["video_id"], camera_id=job["camera_id"],
             sample_every_seconds=float(payload.get("sample_every_seconds", 2.0)),
-            enable_tiles=True, enable_ocr=False, max_frames=int(payload.get("max_frames", 120)),
+            enable_tiles=True, enable_ocr=enable_ocr, max_frames=int(payload.get("max_frames", 120)),
             expected_sha256=job["source_sha256"])
         if not report["frames_sampled"] or not writer.finish_fg_job(
                 job["job_id"], worker_id, status="ready", result=report):

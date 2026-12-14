@@ -158,6 +158,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       JARVISTRACE_INTERNAL_WORKER_TOKEN: ${JARVISTRACE_INTERNAL_WORKER_TOKEN:?Set JARVISTRACE_INTERNAL_WORKER_TOKEN in .env}
       JARVISTRACE_FG_BACKEND: postgres
+      JARVISTRACE_RETRIEVAL_STACK: ${JARVISTRACE_RETRIEVAL_STACK:-d2}
+      JARVISTRACE_VERIFICATION_STRATEGY: ${JARVISTRACE_VERIFICATION_STRATEGY:-hybrid_staged}
+      JARVISTRACE_AUX_MODELS_DIR: /app/aux_models
       JARVISTRACE_WARM_CLIP: "1"
       JARVISTRACE_VISION_JOB_LOOP: "1"
       JARVISTRACE_ENABLE_FINE_GRAINED_INDEXING: "1"
@@ -177,6 +180,7 @@ services:
       - managed_data:/data/managed
       - fg_index_data:/data/fine_grained
       - ${JARVISTRACE_HF_HUB:-model_cache}:/root/.cache/huggingface/hub:ro
+      - ${JARVISTRACE_AUX_MODELS:-../outputs/GateC}:/app/aux_models:ro
       - ../models:/app/models:ro
     deploy:
       resources:

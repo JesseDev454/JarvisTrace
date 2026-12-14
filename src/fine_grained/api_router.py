@@ -18,7 +18,8 @@ import shutil
 import threading
 from contextlib import nullcontext
 import time
-from typing import Any, Callable
+import inspect
+from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 import numpy as np
@@ -31,6 +32,7 @@ from src.fine_grained.query_parser import parse_query
 from src.fine_grained.vision_rpc import RemoteVisionEngineClient
 from src.fine_grained.worker_integration import (
     GPUPrioritySlot,
+    build_active_engine,
     build_default_hybrid_engine,
     open_observation_store,
 )
@@ -135,6 +137,8 @@ class FineGrainedSearchRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=50)
     use_reranker: bool = Field(default=True)
     enable_deep_fallback: bool = Field(default=False)
+    verification_strategy: Literal["hybrid_staged", "fixed4_diverse", "adaptive_d1"] | None = Field(default=None)
+    bypass_cache: bool = Field(default=False)
 
 
 def build_fine_grained_router(
@@ -181,7 +185,7 @@ def build_fine_grained_router(
                     )
                 else:
                     store = active_pg_store or open_observation_store(db_path=db_path)
-                    _engine_holder["engine"] = build_default_hybrid_engine(store)
+                    _engine_holder["engine"] = build_active_engine(store)
             return _engine_holder["engine"]
 
     def _resolve_scope(user: dict[str, Any], requested_camera: str | None) -> list[str] | None:
@@ -264,8 +268,7 @@ def build_fine_grained_router(
         video_scope = [body.video_id] if body.video_id else None
         eng = _get_engine()
         with (nullcontext() if isinstance(eng, RemoteVisionEngineClient) else GPUPrioritySlot(high_priority=True)):
-            result = eng.search_text(
-                body.query,
+            search_kwargs: dict[str, Any] = dict(
                 camera_ids=cam_scope,
                 video_ids=video_scope,
                 start_seconds=body.start_seconds,
@@ -274,6 +277,13 @@ def build_fine_grained_router(
                 use_reranker=body.use_reranker,
                 enable_deep_fallback=body.enable_deep_fallback,
             )
+            sig = inspect.signature(eng.search_text)
+            has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            if body.verification_strategy is not None and (has_var_kw or "verification_strategy" in sig.parameters):
+                search_kwargs["verification_strategy"] = body.verification_strategy
+            if body.bypass_cache and (has_var_kw or "bypass_cache" in sig.parameters):
+                search_kwargs["bypass_cache"] = True
+            result = eng.search_text(body.query, **search_kwargs)
         audit.record(
             actor_user_id=actor_id,
             actor_role=actor_role,

@@ -36,6 +36,7 @@ class IndexedObservation:
     appearance_embedding: list[float] | None = None
     appearance_model: str = ""
     mask_path: str | None = None
+    evidence: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self, include_vectors: bool = False) -> dict[str, Any]:
         d = {
@@ -60,6 +61,7 @@ class IndexedObservation:
             "spatial_relations": self.spatial_relations,
             "semantic_model": self.semantic_model,
             "appearance_model": self.appearance_model,
+            "evidence": self.evidence,
         }
         if include_vectors:
             d["semantic_embedding"] = self.semantic_embedding
@@ -119,7 +121,8 @@ class ObservationStore:
                     semantic_model TEXT NOT NULL,
                     semantic_vec BLOB,
                     appearance_model TEXT NOT NULL,
-                    appearance_vec BLOB
+                    appearance_vec BLOB,
+                    evidence_json TEXT NOT NULL DEFAULT '{}'
                 );
                 CREATE INDEX IF NOT EXISTS idx_fg_obs_video ON fg_observations(video_id, timestamp_s);
                 CREATE INDEX IF NOT EXISTS idx_fg_obs_cam ON fg_observations(camera_id, category);
@@ -154,6 +157,9 @@ class ObservationStore:
                 );
                 """
             )
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(fg_observations)").fetchall()}
+            if "evidence_json" not in cols:
+                conn.execute("ALTER TABLE fg_observations ADD COLUMN evidence_json TEXT NOT NULL DEFAULT '{}'")
 
     @staticmethod
     def _pack_vec(vec: list[float] | np.ndarray | None) -> bytes | None:
@@ -177,8 +183,8 @@ class ObservationStore:
                     frame_idx, timestamp_s, duration_s, track_id, category,
                     detector_confidence, detector_model, bbox_json, crop_path, mask_path,
                     quality_json, attributes_json, ocr_json, ocr_flat_text, spatial_json,
-                    semantic_model, semantic_vec, appearance_model, appearance_vec
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    semantic_model, semantic_vec, appearance_model, appearance_vec, evidence_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(observation_id) DO UPDATE SET
                     quality_json=excluded.quality_json,
                     attributes_json=excluded.attributes_json,
@@ -188,7 +194,8 @@ class ObservationStore:
                     semantic_model=excluded.semantic_model,
                     semantic_vec=excluded.semantic_vec,
                     appearance_model=excluded.appearance_model,
-                    appearance_vec=excluded.appearance_vec
+                    appearance_vec=excluded.appearance_vec,
+                    evidence_json=excluded.evidence_json
                 """,
                 (
                     obs.observation_id, obs.camera_id, obs.video_id, obs.source_sha256, obs.source_video_path,
@@ -196,7 +203,7 @@ class ObservationStore:
                     obs.detector_confidence, obs.detector_model, json.dumps(obs.bbox_xyxy), obs.crop_path, obs.mask_path,
                     json.dumps(obs.quality), json.dumps(obs.attributes), json.dumps(obs.ocr_spans), ocr_flat,
                     json.dumps(obs.spatial_relations), obs.semantic_model, self._pack_vec(obs.semantic_embedding),
-                    obs.appearance_model, self._pack_vec(obs.appearance_embedding),
+                    obs.appearance_model, self._pack_vec(obs.appearance_embedding), json.dumps(obs.evidence or {}),
                 ),
             )
 
@@ -314,6 +321,7 @@ class ObservationStore:
                 "semantic_vec": self._unpack_vec(r["semantic_vec"]),
                 "appearance_model": r["appearance_model"],
                 "appearance_vec": self._unpack_vec(r["appearance_vec"]),
+                "evidence": json.loads(r["evidence_json"]) if ("evidence_json" in r.keys() and r["evidence_json"]) else {},
             })
         return out
 

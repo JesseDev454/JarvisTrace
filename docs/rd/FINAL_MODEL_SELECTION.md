@@ -1,4 +1,19 @@
-# JARVIS Trace — Final Production Model Stack Selection (Milestones R3–R10)
+# JARVIS Trace — Final Production Model Stack Selection (Milestones R3–R10 & Gate D.2)
+
+> **13 December 2026 · Gate D.2 Integrated Candidate Stack (`gate-d2-v1`, Frozen for Physical Validation):**
+> The active R&D application stack (`JARVISTRACE_RETRIEVAL_STACK=d2`) now runs the fully validated Gate D.1 / Gate D.2 evidence-association stack across both Native Windows and Docker Compose (`0013_d2_siglip768_assoc`, `Vector(768)` HNSW). **Crucially, replacing AGPL-3.0 `YOLO11s` with `OmDet-Turbo` + `Grounding DINO Tiny` makes the entire active Gate D.2 stack 100% commercial-permissive (`Apache-2.0` / `BSD-3-Clause`)**, eliminating the prior Ultralytics commercial license blocker.
+>
+> | Pipeline Stage | Active Gate D.2 Model (`gate-d2-v1`) | Exact Pinned Revision / Hash | License | Measured Gate D.2 Role & Telemetry |
+> | --- | --- | --- | --- | --- |
+> | **Primary Open-Vocab Detector** | `omlab/omdet-turbo-swin-tiny-hf` | `0baefcd002897ce30b1f5e840591fe0e7b99d3fb` | **Apache-2.0** | Pass 1 (16 primary portable objects + anchors) + Pass 2 (7 unfamiliar portable objects) |
+> | **Cross-Arch Specialist Detector** | `IDEA-Research/grounding-dino-tiny` | `a2bb814dd30d776dcf7e30523b00659f4f141c71` | **Apache-2.0** | Pass 3 cross-architecture proposals (NMS `0.65`, `<= 24`/frame) |
+> | **Component-Preserving Segmentation** | `facebook/sam2.1-hiera-tiny` | `de431c4043854a71d8101e17995dfe596bf101a5` | **Apache-2.0** | Pixel masks for hierarchical object-feature association & non-destructive views |
+> | **Semantic & Visual Embedder** | `google/siglip2-base-patch16-384` | `f775b65a79762255128c981547af89addcfe0f88` | **Apache-2.0** | 768-dim `pgvector` HNSW embeddings (`0.5*soft + 0.5*tight` + frame/2×2 tile safeguard); `OpenCLIP ViT-B-32` retained strictly as frozen comparison control |
+> | **Visual Verifier & Abstention Gate** | `Qwen/Qwen3-VL-2B-Instruct` (BF16) | `89644892e4d85e24eaac8bacfd4f463576704203` | **Apache-2.0** | Single-pass Yes/No dual-view verifier (`hybrid_staged` / `fixed4_diverse`); Peak VRAM `5,415–5,571 MiB`; `17/19` `dev` & `11/12` unseen `gen` Joint@1, `0%` NegFAR, `0` WrongBox, `0` Incomplete |
+> | **Representative-Track OCR** | `PP-OCRv6 Small ONNX` (`RapidOCR` CPU) | det `28fe5895...` / rec `b8f84f0b...` (SHA-256 verified) | **Apache-2.0** | `0 MiB` GPU; `-75.5%` calls & `2.98×` faster via track-representative selection + `ContentAddressedOCRCache` |
+> | **Selective Optical Flow** | `torchvision RAFT Small` | `sha256:01064c6dba73b0fc...` | **BSD-3-Clause** | Invoked only on displaced tracks via exact sequential `cap.grab()` single-frame pairs |
+>
+> All pins, thresholds, and scoring criteria are sealed in [`PHYSICAL_EVALUATION_FREEZE.json`](PHYSICAL_EVALUATION_FREEZE.json) (`SHA-256: da305db70dd9a4ed427ee11d4d50e3cda96872e13122aeee2c64e1fe245de723`). **No production merge, commercial deployment, or Level 5 claim is permitted until the sealed 21-recording / 6-session physical CCTV evaluation passes.** See [`GATE_D2_INTEGRATION_REPORT.md`](GATE_D2_INTEGRATION_REPORT.md) and [`GATE_D2_RUNTIME_BENCHMARKS.md`](GATE_D2_RUNTIME_BENCHMARKS.md). Historical Gate B / R3–R10 notes are preserved below.
 
 > **12 December 2026 · follow-up** [Review checkpoint and reproduction](GATE_B_REVIEW.md) supersedes earlier status below. Native search with Compose PostgreSQL and Linux recorder transport verified separately. Full GPU Compose, controlled reranking and physical validation remain open. No Level 5 or production promotion.
 

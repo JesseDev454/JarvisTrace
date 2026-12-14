@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 from io import BytesIO
 import json
+import os
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -26,11 +27,12 @@ class RemoteVisionEngineClient:
         base_url: str,
         *,
         internal_token: str = "",
-        timeout_seconds: float = 60.0,
+        timeout_seconds: float | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.internal_token = internal_token
-        self.timeout_seconds = float(timeout_seconds)
+        default_timeout = float(os.environ.get("JARVISTRACE_VISION_RPC_TIMEOUT_S", "180.0"))
+        self.timeout_seconds = float(timeout_seconds if timeout_seconds is not None else default_timeout)
         self._opener = build_opener(ProxyHandler({}))
 
     def _headers(self) -> dict[str, str]:
@@ -75,21 +77,24 @@ class RemoteVisionEngineClient:
         limit: int = 10,
         use_reranker: bool = True,
         enable_deep_fallback: bool = False,
+        verification_strategy: str | None = None,
+        bypass_cache: bool = False,
     ) -> dict[str, Any]:
-        return self._request_json(
-            "POST",
-            "/internal/search/fine-grained",
-            {
-                "query": query,
-                "camera_ids": camera_ids,
-                "video_ids": video_ids,
-                "start_seconds": start_seconds,
-                "end_seconds": end_seconds,
-                "limit": int(limit),
-                "use_reranker": bool(use_reranker),
-                "enable_deep_fallback": bool(enable_deep_fallback),
-            },
-        )
+        payload: dict[str, Any] = {
+            "query": query,
+            "camera_ids": camera_ids,
+            "video_ids": video_ids,
+            "start_seconds": start_seconds,
+            "end_seconds": end_seconds,
+            "limit": int(limit),
+            "use_reranker": bool(use_reranker),
+            "enable_deep_fallback": bool(enable_deep_fallback),
+        }
+        if verification_strategy is not None:
+            payload["verification_strategy"] = verification_strategy
+        if bypass_cache:
+            payload["bypass_cache"] = True
+        return self._request_json("POST", "/internal/search/fine-grained", payload)
 
     def search_reference_image(
         self,

@@ -341,12 +341,68 @@ class PostgresObservationStore:
             "observations_embedding_512": int(obs_512),
         }
 
+    def load_observations_by_ids(
+        self,
+        observation_ids: list[str],
+        *,
+        camera_ids: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Hydrate a bounded list of observation IDs with optional defense-in-depth camera RBAC scoping."""
+        if not observation_ids or (camera_ids is not None and len(camera_ids) == 0):
+            return []
+        clauses = ["observation_id = ANY(%s)"]
+        params: list[Any] = [list(observation_ids)]
+        if camera_ids is not None:
+            clauses.append("camera_id = ANY(%s)")
+            params.append(list(camera_ids))
+        where = " AND ".join(clauses)
+        with self._connect(readonly=True) as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM fg_observations
+                WHERE {where}
+                ORDER BY video_id, frame_idx, observation_id
+                """,
+                params,
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            out.append({
+                "observation_id": r["observation_id"],
+                "camera_id": r["camera_id"],
+                "video_id": r["video_id"],
+                "source_sha256": r["source_sha256"],
+                "source_video_path": r["source_video_path"],
+                "frame_idx": int(r["frame_idx"]),
+                "timestamp_s": float(r["timestamp_seconds"]),
+                "duration_s": float(r["duration_seconds"]),
+                "track_id": int(r["track_id"]),
+                "category": r["category"],
+                "detector_confidence": float(r["detector_confidence"]),
+                "detector_model": r["detector_model"],
+                "bbox_xyxy": json.loads(r["bbox_json"]),
+                "crop_path": r["crop_path"],
+                "mask_path": r["mask_ref"],
+                "quality": json.loads(r["quality_json"]),
+                "attributes": json.loads(r["attributes_json"]),
+                "ocr_spans": json.loads(r["ocr_json"]),
+                "ocr_flat_text": r["ocr_flat_text"],
+                "spatial_relations": json.loads(r["spatial_json"]),
+                "semantic_model": r["semantic_model"],
+                "semantic_vec": self._unpack_vec(r["semantic_vec"]),
+                "appearance_model": r["appearance_model"],
+                "appearance_vec": self._unpack_vec(r["appearance_vec"]),
+                "evidence": json.loads(r["evidence_json"]) if ("evidence_json" in r and r["evidence_json"]) else {},
+            })
+        return out
+
     def search_observations_vector_768(
         self,
         query_vec: np.ndarray,
         *,
         camera_ids: list[str] | None = None,
         video_ids: list[str] | None = None,
+        categories: list[str] | None = None,
         limit: int = 40,
     ) -> list[dict[str, Any]]:
         """Scoped pgvector HNSW cosine nearest-neighbor lookup for 768-dim SigLIP 2 embeddings."""
@@ -363,9 +419,19 @@ class PostgresObservationStore:
         if video_ids is not None:
             clauses.append("video_id = ANY(%s)")
             params.append(list(video_ids))
+        if categories:
+            clauses.append("LOWER(category) = ANY(%s)")
+            params.append([c.lower() for c in categories])
         params.extend([q, int(limit)])
         where = " AND ".join(clauses)
+        ef = max(100, min(1000, int(limit) * 2))
         with self._connect(readonly=True) as conn:
+            # Ensure pgvector HNSW explores >= limit*2 neighbors + relaxed iterative scan for filtered queries
+            conn.execute(f"SET LOCAL hnsw.ef_search = {ef}")
+            try:
+                conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
+            except Exception:
+                pass
             rows = conn.execute(
                 f"""
                 SELECT observation_id, video_id, camera_id, timestamp_seconds,
@@ -458,9 +524,10 @@ class PostgresObservationStore:
                 """
                 INSERT INTO fg_inference_jobs (
                     job_id, job_type, video_id, camera_id, source_sha256,
-                    status, priority, attempt_count, max_attempts, payload_json
-                ) VALUES (%s, %s, %s, %s, %s, 'queued', %s, 0, %s, %s)
-                ON CONFLICT(job_id) DO UPDATE SET updated_at = now()
+                    status, priority, attempt_count, max_attempts, payload_json,
+                    created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, 'queued', %s, 0, %s, %s, clock_timestamp(), clock_timestamp())
+                ON CONFLICT(job_id) DO UPDATE SET updated_at = clock_timestamp()
                 RETURNING job_id, status, attempt_count
                 """,
                 (job_id, job_type, video_id, camera_id, source_sha256, int(priority), int(max_attempts), json.dumps(payload or {})),
@@ -490,10 +557,12 @@ class PostgresObservationStore:
                     attempt_count = j.attempt_count + 1,
                     lease_owner = %s,
                     lease_expires_at = clock_timestamp() + %s * interval '1 second',
-                    updated_at = now()
+                    updated_at = clock_timestamp()
                 FROM candidate
                 WHERE j.job_id = candidate.job_id
-                RETURNING j.*
+                RETURNING j.*,
+                          EXTRACT(EPOCH FROM j.created_at) AS created_at_epoch,
+                          EXTRACT(EPOCH FROM j.updated_at) AS claimed_at_epoch
                 """,
                 (worker_id, lease_seconds),
             ).fetchone()
@@ -507,6 +576,8 @@ class PostgresObservationStore:
             "source_sha256": row["source_sha256"],
             "attempt_count": int(row["attempt_count"]),
             "max_attempts": int(row["max_attempts"]),
+            "created_at_epoch": float(row["created_at_epoch"]) if row.get("created_at_epoch") is not None else None,
+            "claimed_at_epoch": float(row["claimed_at_epoch"]) if row.get("claimed_at_epoch") is not None else None,
             "payload": json.loads(row["payload_json"] or "{}"),
         }
 
@@ -529,7 +600,7 @@ class PostgresObservationStore:
                         lease_owner = NULL,
                         lease_expires_at = NULL,
                         error_message = %s,
-                        updated_at = now()
+                        updated_at = clock_timestamp()
                     WHERE job_id = %s AND lease_owner = %s AND status='running' AND lease_expires_at > clock_timestamp()
                     RETURNING status
                     """,
@@ -544,7 +615,7 @@ class PostgresObservationStore:
                         lease_expires_at = NULL,
                         result_json = %s,
                         error_message = NULL,
-                        updated_at = now()
+                        updated_at = clock_timestamp()
                     WHERE job_id = %s AND lease_owner = %s AND status='running' AND lease_expires_at > clock_timestamp()
                     RETURNING status
                     """,

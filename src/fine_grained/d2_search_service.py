@@ -275,13 +275,66 @@ class GateD2SearchService:
                 elapsed_ms=(time.perf_counter() - t0) * 1000.0,
             )
 
-        # Load scoped persisted observations
-        all_obs = self.store.load_observations(
-            camera_ids=camera_ids,
-            video_ids=video_ids,
-            start_seconds=start_seconds,
-            end_seconds=end_seconds,
+        # Embed query (+ auxiliary subject/anchor prompts for spatial/temporal) via SigLIP 2 Base 384
+        # Computing query vector upfront lets PostgreSQL use the 768-dim pgvector HNSW index instead of
+        # scanning 10,000+ observation rows on long continuous CCTV histories!
+        embedder = self.models.embedder()
+        text_prompts = [query]
+        subj_prompt = anc_prompt = cat_prompt = None
+        if parsed.complexity == "spatial" and parsed.spatial_relation:
+            subj_prompt = f"a {parsed.spatial_relation['subject']}"
+            anc_prompt = f"a {parsed.spatial_relation['anchor']}"
+            text_prompts.extend([subj_prompt, anc_prompt])
+        elif parsed.complexity == "temporal" and parsed.target_category:
+            cat_prompt = f"a {parsed.target_category}"
+            text_prompts.append(cat_prompt)
+
+        t_vecs = embedder.encode_texts(text_prompts)
+        q_vec = t_vecs[0]
+        aux_vecs = {p: t_vecs[i] for i, p in enumerate(text_prompts)}
+
+        # Use O(log N) pgvector HNSW top-300 prefilter when available for standard category/attribute queries
+        use_pgv_prefilter = (
+            hasattr(self.store, "search_observations_vector_768")
+            and hasattr(self.store, "load_observations_by_ids")
+            and parsed.complexity not in ("spatial", "temporal")
+            and not parsed.ocr_terms
+            and start_seconds is None
+            and end_seconds is None
         )
+        if use_pgv_prefilter:
+            # First run unscoped-category HNSW top-300 (ef_search=600) AND, when target_category is
+            # known, union with category-filtered HNSW top-120 so 15k+ repetitive non-target rows
+            # never crowd out valid target-category observations!
+            hits_768 = self.store.search_observations_vector_768(
+                q_vec,
+                camera_ids=camera_ids,
+                video_ids=video_ids,
+                limit=300,
+            )
+            hit_ids = [h["observation_id"] for h in hits_768]
+            if parsed.target_category:
+                cat_aliases = sorted(set(CATEGORY_SYNONYMS.get(parsed.target_category, (parsed.target_category,))))
+                cat_hits = self.store.search_observations_vector_768(
+                    q_vec,
+                    camera_ids=camera_ids,
+                    video_ids=video_ids,
+                    categories=cat_aliases,
+                    limit=120,
+                )
+                seen_ids = set(hit_ids)
+                for h in cat_hits:
+                    if h["observation_id"] not in seen_ids:
+                        hit_ids.append(h["observation_id"])
+                        seen_ids.add(h["observation_id"])
+            all_obs = self.store.load_observations_by_ids(hit_ids, camera_ids=camera_ids)
+        else:
+            all_obs = self.store.load_observations(
+                camera_ids=camera_ids,
+                video_ids=video_ids,
+                start_seconds=start_seconds,
+                end_seconds=end_seconds,
+            )
         scoped_vids = sorted({o["video_id"] for o in all_obs})
         track_histories = self.store.load_track_histories(video_ids=scoped_vids) if scoped_vids else {}
 
@@ -316,22 +369,6 @@ class GateD2SearchService:
                 stage_used="frame_safeguard_only",
                 elapsed_ms=(time.perf_counter() - t0) * 1000.0,
             )
-
-        # Embed query (+ auxiliary subject/anchor prompts for spatial/temporal) via SigLIP 2 Base 384
-        embedder = self.models.embedder()
-        text_prompts = [query]
-        subj_prompt = anc_prompt = cat_prompt = None
-        if parsed.complexity == "spatial" and parsed.spatial_relation:
-            subj_prompt = f"a {parsed.spatial_relation['subject']}"
-            anc_prompt = f"a {parsed.spatial_relation['anchor']}"
-            text_prompts.extend([subj_prompt, anc_prompt])
-        elif parsed.complexity == "temporal" and parsed.target_category:
-            cat_prompt = f"a {parsed.target_category}"
-            text_prompts.append(cat_prompt)
-
-        t_vecs = embedder.encode_texts(text_prompts)
-        q_vec = t_vecs[0]
-        aux_vecs = {p: t_vecs[i] for i, p in enumerate(text_prompts)}
 
         # Compute combined soft_mask + tight SigLIP 2 cosine similarity (exact Gate D.1 fusion!)
         comb_sim: list[float] = []
@@ -1059,6 +1096,9 @@ class GateD2RuntimeEngine:
         artifacts_root: Path | None = None,
         detector_mode: str = "dual",
         default_strategy: str = "hybrid_staged",
+        indexing_tier: str = "tiered_realtime",
+        enable_motion_sampling: bool = True,
+        unload_after_index: bool = False,
         enable_representative_ocr: bool = True,
         enable_raft: bool = True,
     ) -> None:
@@ -1069,8 +1109,11 @@ class GateD2RuntimeEngine:
             self.models,
             artifacts_root=artifacts_root,
             detector_mode=detector_mode,
+            indexing_tier=indexing_tier,
+            enable_motion_sampling=enable_motion_sampling,
             enable_representative_ocr=enable_representative_ocr,
             enable_raft=enable_raft,
+            unload_after_index=unload_after_index,
         )
         self.searcher = GateD2SearchService(
             store,
@@ -1086,6 +1129,14 @@ class GateD2RuntimeEngine:
         if slot in ("embedder", "siglip2") and adapter is self.models._embedder:
             return self.models.embedder()
         return self.models._acquire_gpu(slot, adapter, est_vram_mb=estimated_vram_mb)
+
+    def prepare_index_bundle(self, video_path: str | Path, **kwargs: Any) -> dict[str, Any]:
+        self.indexer.store = self.store
+        return self.indexer.prepare_index_bundle(video_path, **kwargs)
+
+    def persist_index_bundle(self, bundle: dict[str, Any], *, store: Any | None = None) -> dict[str, Any]:
+        target = store if store is not None else self.store
+        return self.indexer.persist_index_bundle(bundle, store=target)
 
     def index_video(self, video_path: str | Path, **kwargs: Any) -> dict[str, Any]:
         # Sync store in case publish_claim() swapped a transaction-scoped copy onto self.store

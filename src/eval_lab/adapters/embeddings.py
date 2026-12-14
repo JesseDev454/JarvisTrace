@@ -292,6 +292,11 @@ class Qwen3VLRerankerAdapter:
 
     def load(self) -> None:
         if self._model is not None:
+            # Fast PCIe H2D reactivation when offloaded to CPU RAM
+            cur_dev = str(next(self._model.parameters()).device)
+            if cur_dev != self.device:
+                self._model.to(self.device)
+            self._model.eval()
             return
         from transformers import AutoModelForImageTextToText, AutoProcessor
         dtype = torch.bfloat16 if (self.device.startswith("cuda") and torch.cuda.is_bf16_supported()) else torch.float16
@@ -313,7 +318,11 @@ class Qwen3VLRerankerAdapter:
         if self._no_id is None or self._no_id < 0:
             self._no_id = tok.encode("no", add_special_tokens=False)[0]
 
-    def unload(self) -> None:
+    def unload(self, *, offload_to_cpu: bool = False) -> None:
+        if offload_to_cpu and self._model is not None:
+            self._model.to("cpu")
+            release_gpu_memory()
+            return
         self._model = None
         self._processor = None
         release_gpu_memory()

@@ -386,3 +386,49 @@ def test_gpu_fail_fast_cpu_fallback_guard() -> None:
     with pytest.raises(MemoryError, match="VRAM budget exceeded"):
         gm.acquire("huge_model", lambda dev: object(), estimated_vram_mb=5000.0, prefer_device="cuda:0")
 
+
+def test_physical_camera_benchmark_zero_ffmpeg_and_credential_redaction(tmp_path: Path, monkeypatch) -> None:
+    """Verify physical-camera bench pulls directly via MediaMTX with zero local FFmpeg encoding and zero secret leaks."""
+    from tools.perf_physical_camera_bench import (
+        build_mediamtx_pull_config,
+        parse_camera_specs,
+        redact_rtsp_url,
+        run_physical_camera_benchmark,
+    )
+
+    secret = "TopSecretTapoPass99!"
+    monkeypatch.setenv("TEST_TAPO_CAM1_RTSP", f"rtsp://camadmin:{secret}@192.168.1.77:554/stream1")
+    red = redact_rtsp_url(f"rtsp://camadmin:{secret}@192.168.1.77:554/stream1")
+    assert secret not in red and "camadmin" not in red and "192.168.1.77:554/stream1" in red
+
+    specs = parse_camera_specs(["CAM-TAPO-1=env:TEST_TAPO_CAM1_RTSP"])
+    assert len(specs) == 1 and specs[0].camera_id == "CAM-TAPO-1" and specs[0].mediamtx_path == "cam-tapo-1"
+
+    with pytest.raises(ValueError, match="rtsp://"):
+        parse_camera_specs(["CAM-BAD=http://192.168.1.77/video"])
+
+    yml = build_mediamtx_pull_config(
+        specs,
+        rtsp_port=18554,
+        recordings_dir=tmp_path / "recs",
+        hook_cmd_template='python hook.py "{camera_id}" "$MTX_SEGMENT_PATH"',
+        segment_duration_s=20,
+    )
+    assert "sourceProtocol: tcp" in yml
+    assert "recordFormat: fmp4" in yml
+    assert "recordSegmentDuration: 20s" in yml
+    assert "ffmpeg" not in yml.lower()
+
+    out_json = tmp_path / "dryrun.json"
+    rep = run_physical_camera_benchmark(
+        specs,
+        run_dir=tmp_path / "work",
+        out_json=out_json,
+        dry_run=True,
+    )
+    assert rep["mode"] == "dry_run"
+    assert rep["local_ffmpeg_encoders_spawned"] == 0
+    raw_report = out_json.read_text(encoding="utf-8")
+    assert secret not in raw_report and "camadmin" not in raw_report
+
+

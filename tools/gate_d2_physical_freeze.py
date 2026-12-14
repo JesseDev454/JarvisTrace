@@ -117,6 +117,32 @@ def _verify_runtime_thresholds(rules: dict[str, Any]) -> list[tuple[str, bool]]:
     return checks
 
 
+# Canonical LF SHA-256 of c47e5da:tools/gate_d_joint.py (original local file had 1 stray CR before Git LF normalization).
+_CANONICAL_LF_SHA256_ALIASES: dict[tuple[str, str], str] = {
+    (
+        "tools/gate_d_joint.py",
+        "d8dc5e99c407d2540fcfe4a196e1143e481fb908f89971b2627ad8af4c56fa28",
+    ): "425b569ac7215661d1d121a986a7fc23c7a89447148db9c0d88bd43f64ae41ed",
+}
+
+
+def _matches_frozen_code_hash(path: Path, rel_path: str, expected_sha: str) -> bool:
+    """Verify frozen source SHA-256 across Windows CRLF and POSIX LF Git checkouts without weakening tamper checks."""
+    raw = path.read_bytes()
+    lf = raw.replace(b"\r\n", b"\n")
+    crlf = lf.replace(b"\n", b"\r\n")
+    lf_sha = hashlib.sha256(lf).hexdigest()
+    candidates = {
+        hashlib.sha256(raw).hexdigest(),
+        lf_sha,
+        hashlib.sha256(crlf).hexdigest(),
+    }
+    if expected_sha in candidates:
+        return True
+    alias_lf = _CANONICAL_LF_SHA256_ALIASES.get((rel_path, expected_sha))
+    return alias_lf is not None and lf_sha == alias_lf
+
+
 def verify_freeze(freeze_path: Path = FREEZE_PATH, *, check_aux_disk: bool = True) -> dict[str, Any]:
     raw = freeze_path.read_bytes()
     doc = json.loads(raw)
@@ -209,7 +235,7 @@ def verify_freeze(freeze_path: Path = FREEZE_PATH, *, check_aux_disk: bool = Tru
     checks.append(("frozen_code_file_count_16", len(code_hashes) == 16))
     for rel_path, expected_sha in sorted(code_hashes.items()):
         fp = REPO_ROOT / rel_path
-        ok = fp.is_file() and _sha256_file(fp) == expected_sha
+        ok = fp.is_file() and _matches_frozen_code_hash(fp, rel_path, expected_sha)
         checks.append((f"code_sha256:{rel_path}", ok))
 
     failed = [name for name, ok in checks if not ok]

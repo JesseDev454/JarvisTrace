@@ -16,21 +16,44 @@
   "protocol_requirements": {
     "sessions_required": 6,
     "recordings_required": 21,
-    "lighting_conditions": ["standard", "dim", "backlit"],
-    "session_codes": ["S01", "S02", "S03", "S04", "S05", "S06"],
-    "s06_matched_takes_per_light": ["case", "bag"],
+    "lighting_conditions": [
+      "standard",
+      "dim",
+      "backlit"
+    ],
+    "session_codes": [
+      "S01",
+      "S02",
+      "S03",
+      "S04",
+      "S05",
+      "S06"
+    ],
+    "s06_matched_takes_per_light": [
+      "case",
+      "bag"
+    ],
     "video_spec": {
       "intended_camera_model": "TP-Link Tapo C200 (v1-v5, 1080p H.264, 4.0mm, HFOV 75.2 deg, VFOV 40.8 deg, 2.4 GHz Wi-Fi RTSP/ONVIF)",
       "resolution": "1920x1080",
       "codec": "H.264",
-      "frame_rates_cfr": [15, 20, 24, 25, 30],
+      "frame_rates_cfr": [
+        15,
+        20,
+        24,
+        25,
+        30
+      ],
       "tapo_c200_default_fps": 15,
       "tapo_c200_v1_max_fps": 15,
       "tapo_c200_v2_v5_max_fps": 30,
       "min_duration_seconds": 60,
       "target_duration_seconds": 75,
       "bitrate_policy": "native_untouched_vbr_no_artificial_transcode",
-      "expected_native_bitrate_mbps_range": [0.8, 2.5],
+      "expected_native_bitrate_mbps_range": [
+        0.8,
+        2.5
+      ],
       "min_bitrate_warn_mbps": 0.5,
       "rtsp_stream_path": "/stream1",
       "rtsp_transport": "tcp",
@@ -81,7 +104,13 @@
         "reviewer",
         "full_review"
       ],
-      "valid_states": ["visible", "absent", "uncertain", "unreadable", "obscured"],
+      "valid_states": [
+        "visible",
+        "absent",
+        "uncertain",
+        "unreadable",
+        "obscured"
+      ],
       "intake_cli": "python -m tools.gate_d_intake",
       "scorer_module": "tools.gate_d_physical.evaluate",
       "scorer_entrypoint": "tools.gate_d_physical.evaluate_sealed_bundle_with_gate_d2",
@@ -95,9 +124,22 @@
       "revision": "0baefcd002897ce30b1f5e840591fe0e7b99d3fb",
       "conf_threshold": 0.18,
       "prompts": [
-        "backpack", "bag", "laptop", "book", "notebook", "textbook",
-        "phone", "water bottle", "earbud case", "power bank", "charger",
-        "wallet", "chair", "suitcase", "umbrella", "person"
+        "backpack",
+        "bag",
+        "laptop",
+        "book",
+        "notebook",
+        "textbook",
+        "phone",
+        "water bottle",
+        "earbud case",
+        "power bank",
+        "charger",
+        "wallet",
+        "chair",
+        "suitcase",
+        "umbrella",
+        "person"
       ]
     },
     "detector_unfamiliar_pass": {
@@ -105,7 +147,13 @@
       "revision": "0baefcd002897ce30b1f5e840591fe0e7b99d3fb",
       "conf_threshold": 0.18,
       "prompts": [
-        "book", "notebook", "textbook", "charger", "wallet", "power bank", "earbud case"
+        "book",
+        "notebook",
+        "textbook",
+        "charger",
+        "wallet",
+        "power bank",
+        "earbud case"
       ]
     },
     "detector_specialist": {
@@ -179,20 +227,20 @@
     "stage1_distinct_track_budget": 4,
     "stage2_max_distinct_track_budget": 12,
     "stage2_trigger": "only_when_stage1_confirmed_count_is_0",
-    "sam_score_min": 0.50,
-    "valid_parent_sam_min_for_child_binding": 0.50,
-    "component_mask_fraction_min": 0.50,
-    "sam_interior_silhouette_agreement_min": 0.40,
+    "sam_score_min": 0.5,
+    "valid_parent_sam_min_for_child_binding": 0.5,
+    "component_mask_fraction_min": 0.5,
+    "sam_interior_silhouette_agreement_min": 0.4,
     "enforce_can_resolve_color_for_color_queries": true,
     "primary_color_fraction_floor": 0.14,
-    "dual_view_comp_and_soft_min": 0.50,
+    "dual_view_comp_and_soft_min": 0.5,
     "dual_view_boundary_contradiction_comp_min": 0.85,
-    "dual_view_boundary_contradiction_tight_min": 0.70,
-    "soft_halo_protrusion_recovery_min": 0.90,
-    "cover_illustration_vlm_min": 0.50,
+    "dual_view_boundary_contradiction_tight_min": 0.7,
+    "soft_halo_protrusion_recovery_min": 0.9,
+    "cover_illustration_vlm_min": 0.5,
     "cover_illustration_lower_white_min": 0.015,
     "spatial_coplanar_baseline_ratio_max": 0.42,
-    "spatial_pair_vlm_min": 0.50,
+    "spatial_pair_vlm_min": 0.5,
     "temporal_displacement_min_px": 35.0,
     "temporal_raft_flow_min_px": 3.0,
     "temporal_occupancy_l1_min": 18.0,
@@ -202,7 +250,7 @@
     "uncertain_candidates_separated_in_review_mode": true
   },
   "frozen_scoring_and_acceptance_criteria": {
-    "localization_iou_min": 0.50,
+    "localization_iou_min": 0.5,
     "unique_gt_match_required": true,
     "single_observation_joint_credit_only": true,
     "level_5_acceptance_targets": {
@@ -211,7 +259,7 @@
       "negative_query_false_acceptance_rate_max": 0.05,
       "wrong_box_attribution_rate_max": 0.02,
       "indexed_search_p95_latency_seconds_max": 5.0,
-      "playback_timestamp_error_seconds_max": 0.50,
+      "playback_timestamp_error_seconds_max": 0.5,
       "zero_fabricated_visual_details": true,
       "zero_unauthorized_camera_access": true,
       "unobservable_cases_reported_separately": true
@@ -226,15 +274,15 @@
     ]
   },
   "frozen_code_sha256": {
-    "src/fine_grained/d2_models.py": "335aa62166fa3799f0a56eb2e8914931fa540647a7e098c720c4f858efa7e65a",
-    "src/fine_grained/d2_indexing_service.py": "67caded2df99124ab08ab77efcd7c7fa46ce2a8861490842448c15dd9ba5eb56",
-    "src/fine_grained/d2_search_service.py": "6013b17f3a4d6f37f53cda4835c868d95fb0713f87e104c976f54e84e37f5025",
-    "src/fine_grained/evidence_association.py": "8a16fb8cb45b2117128efb52cb10510679dc765a09134e19a0e779960457057c",
+    "src/fine_grained/d2_models.py": "f8aa8a4a32dbdaabad172b36c6d42af5c591a68c0eb3e8cdddc672cafd99a429",
+    "src/fine_grained/d2_indexing_service.py": "b844909736805d3324bb7f592d3e1f22994a3958f54d881d5b04eed32970fe59",
+    "src/fine_grained/d2_search_service.py": "273d73ae2ebc61d6922c7bf7b650a3df8f80947e25d20966869bf9c3a018d958",
+    "src/fine_grained/evidence_association.py": "c25f55322023fe8a4f3d012a66b2b9063b8a14fe6701c8bf0d6beb3c0ff3bfad",
     "src/fine_grained/query_parser.py": "3776baa24dd5d1b75ce5d415ec8534dbb32b641afc542d7164da2fe9f8c6fd89",
-    "src/fine_grained/gpu_manager.py": "9bd28bf3022df375de02b700f795f4b11ef984e3cc4b86ba68a9c758406d4996",
-    "src/fine_grained/pg_store.py": "47199fe5802dcac13afac3526e618b108e1fe3c49324ff1022c9b1fccebfcb77",
+    "src/fine_grained/gpu_manager.py": "97b03e3e68d2dee7b1e925732bf6a426372f0901057c4914052cab79b0473901",
+    "src/fine_grained/pg_store.py": "9d5cc78ae7a2c4315210cecdc1208cffcbb5cdb174b6828747a474b889fa17d3",
     "src/fine_grained/observation_store.py": "9a13ad1b445370e9e22326b917cce5d3681f2cdad14bd68d93f40c36d157821b",
-    "src/fine_grained/worker_integration.py": "4094973d6ab43102563c30b45ac7fce81549f32df21850fd42c4e673ec03d418",
+    "src/fine_grained/worker_integration.py": "3eb23199571b32d6216d09fcbd6b7c288bb7ab2f25dac8f1d68c1126277cccb1",
     "src/fine_grained/vision_rpc.py": "b3c059c42ea594d1420e4ee1331d706612fb464b4e97c4542ab6f1d88a2aff76",
     "src/eval_lab/quality.py": "ddf84ac91c6d0822638e54689763534e693ea5c124805d5576340f2e2dd82b93",
     "migrations/versions/0013_d2_siglip768_and_association.py": "1b69875ced9f8e0a1a4b919d8a7cdb4a994b3158239a86943e5e2293a889cc62",
@@ -242,5 +290,7 @@
     "tools/gate_d_intake.py": "d6b52e06e4815313b915c8708865d66dc69cbc79437728ef5ecbd7aef86083ca",
     "tools/gate_d_joint.py": "d8dc5e99c407d2540fcfe4a196e1143e481fb908f89971b2627ad8af4c56fa28",
     "tools/gate_b_seal.py": "ce75fab59a278384366785b595f144cada0bec484556b09afc8a271a0d30c02c"
-  }
+  },
+  "baseline_freeze_checkpoint": "c47e5da",
+  "promoted_performance_checkpoint": "70b0cfb"
 }

@@ -283,8 +283,9 @@ test('shows research evaluation in a separate, clearly qualified screen', async 
 
 test('manages recordings, jobs, camera configuration and workspace settings', async ({ page }) => {
   await page.getByRole('link', { name: 'Manage recordings' }).click();
-  await expect(page.getByRole('heading', { name: 'Recordings', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: process.env.VITE_ECHO_V2 === '1' ? 'Archive' : 'Recordings', exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Camera', exact: true }).selectOption('G507');
+  if (process.env.VITE_ECHO_V2 === '1') await page.getByText('Recording list', {exact:true}).click();
   const recordingRow = page.getByRole('row').filter({ hasText: 'Waiting room' });
   await expect(recordingRow).toContainText('Capture time unknown');
   await expect(recordingRow.getByText('waiting-room.mp4')).toBeHidden();
@@ -500,7 +501,7 @@ test('captures and checks accessibility for the approved screen states', async (
   await capture('06-playback-unavailable');
 
   await page.getByRole('link', { name: 'Manage recordings' }).click();
-  await expect(page.getByRole('heading', { name: 'Recordings', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: process.env.VITE_ECHO_V2 === '1' ? 'Archive' : 'Recordings', exact: true })).toBeVisible();
   await capture('07-recording-library');
   await page.getByRole('link', { name: 'Import footage' }).click();
   await expect(page.getByRole('heading', { name: 'Import footage' })).toBeVisible();

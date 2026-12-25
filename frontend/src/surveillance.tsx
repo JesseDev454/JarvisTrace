@@ -1,3 +1,4 @@
+import { echoEnabled } from './echo/Shell';
 import { CameraTimeline } from './camera-timeline';
 import { makeCameraTimeline, timelineSegmentAt, type TimelineSegment, type TimelineWindow } from './timeline-model';
 import { AppearanceHistory, observationSummary, observationTime, OpticalOverlay, useRecordingHistory, type PresentedFrame } from './appearance';
@@ -133,6 +134,52 @@ export function CameraDirectory({ catalog, query, setQuery, location, setLocatio
     return result;
   }, [recordings]);
 
+  const [inspection, inspect] = useState('');
+  if (echoEnabled && !loading && !cameraError && cameras.length) {
+    const filtered = [...groups.values()].flatMap(group => [...group.values()].flat());
+    const current = filtered.find(item => item.camera_id === inspection) ?? filtered[0];
+    const clips = current ? byCamera.get(current.camera_id) ?? [] : [];
+    return <main className="page-wrap jt-surveillance">
+      <header className="page-heading jt-surveillance-heading">
+        <div><h1>Cameras</h1><p>Open live views or browse recorded footage.</p></div>
+        <button className="button button-secondary" onClick={refresh}>Refresh cameras</button>
+      </header>
+      <div className="echo-counts">
+        <span><Icon name="camera"/>Online cameras <strong>{cameras.some(c=>c.connection_status==='unknown') ? 'Unknown' : cameras.filter(c=>c.connection_status==='online').length}</strong></span>
+        <span>Available recordings <strong>{recordingError ? '—' : recordings.filter(playable).length}</strong></span>
+        <span>Indexed recordings <strong>{recordingError ? '—' : recordings.filter(r=>r.indexed).length}</strong></span>
+      </div>
+      {recordingError && <Feedback kind="error">{recordingError}</Feedback>}
+      <div className="echo-wall">
+        <form role="search" aria-label="Camera directory" className="echo-panel" onSubmit={e=>e.preventDefault()}>
+          <input type="search" aria-label="Find a camera" placeholder="Search cameras…" value={query} onChange={e=>setQuery(e.target.value)}/>
+          <select aria-label="Site" value={selectedSite} onChange={e=>setLocation(e.target.value)}>
+            <option value="">All sites</option>{sites.map(name=><option key={name}>{name}</option>)}
+          </select>
+          <div className="echo-sites">{['',...sites].map(name=><button key={name} type="button" aria-pressed={selectedSite===name} onClick={()=>setLocation(name)}>
+            {name || 'All cameras'}<small>{name ? cameras.filter(c=>site(c)===name).length : cameras.length}</small>
+          </button>)}</div>
+        </form>
+        <div>
+          {!current && <Feedback kind="empty" title="No matching cameras" action={<button className="button button-secondary" onClick={()=>{setQuery('');setLocation('');}}>Clear filters</button>}>Try another camera name or site.</Feedback>}
+          {[...groups].map(([location, sections])=><section key={location} className="echo-site">
+            {location !== unassignedSite && <h2>{location}</h2>}
+            <div className="jt-camera-grid">{[...sections.values()].flat().map(c=><div className="echo-tile" key={c.camera_id} data-selected={c===current}>
+            <CameraTile camera={c} recordings={byCamera.get(c.camera_id) ?? []} cameraVerified recordingsVerified={!recordingError} onOpen={onOpen}/>
+            <button aria-label={'Inspect '+c.name} aria-pressed={current===c} onClick={()=>inspect(c.camera_id)}>Details</button>
+          </div>)}</div>
+          </section>)}
+        </div>
+        {current && <aside aria-label="Camera details" className="echo-panel" aria-live="polite">
+          <h2>{current.name}</h2><CameraStatus camera={current} verified/>
+          <dl><dt>Camera ID</dt><dd>{current.camera_id}</dd><dt>Location</dt><dd>{site(current)}</dd>
+          {current.camera_group && <><dt>Group</dt><dd>{current.camera_group}</dd></>}
+          <dt>Recordings available</dt><dd>{recordingError ? 'Unknown' : clips.filter(playable).length}</dd></dl>
+          <a className="button button-secondary" href={cameraLink(current.camera_id)}>View camera</a>
+        </aside>}
+      </div>
+    </main>;
+  }
   return <main className="page-wrap jt-surveillance">
     <header className="page-heading jt-surveillance-heading">
       <div><p className="eyebrow">Camera directory</p><h1>Cameras</h1><p>Find a camera and open live or recorded footage.</p></div>
@@ -667,6 +714,12 @@ export function CameraWorkspace({ id, catalog, onSearch, origin, match, onReturn
         {onReturn ? <button className="button button-secondary" onClick={onReturn}>Back to results</button> : onLibraryReturn ? <button className="button button-secondary" onClick={onLibraryReturn}>Back to recordings</button> : <a className="button button-secondary" href="#/cameras">Back to cameras</a>}
       </div>
     </header>
+    {echoEnabled && !focused && <nav className="echo-panel echo-switch" aria-label="Switch camera">
+      <a href="#/cameras">← Cameras</a>
+      {cameras.map(c=><a key={c.camera_id} href={cameraLink(c.camera_id)} aria-current={id===c.camera_id?'page':undefined}>
+        {c.name}<span data-status={c.connection_status} title={c.connection_status} aria-hidden="true"/>
+      </a>)}
+    </nav>}
     <div id="camera-workspace-controls" className="jt-camera-workbar" hidden={Boolean(focused) && !controlsExpanded}>
       <label>Camera<select name="camera" aria-label="Camera" value={id} onChange={event => { window.location.hash = cameraLink(event.target.value); }}>
         {cameras.map(row => <option key={row.camera_id} value={row.camera_id}>{row.name}</option>)}</select></label>

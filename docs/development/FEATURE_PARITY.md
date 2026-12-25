@@ -84,3 +84,6 @@ The isolated scorer distinguishes a scene hit from a localized object. Real acti
 ### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
 
 Search, themes, scoped recordings, preview labels and context return connected. Object-type filtering and Collections unavailable. Existing camera and Archive views preserved.
+
+
+[2026-12-25 · ECHO V2 Stage 3](PHASE_REPORTS/ECHO_V2_3.md) — Recorded camera tiles, camera switcher, archive filters and protected preview linked to existing investigation. No Collections.

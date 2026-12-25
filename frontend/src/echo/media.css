@@ -1,0 +1,139 @@
+
+/* ECHO media surfaces only. The video, frame overlay and timeline keep one coordinate system. */
+.echo .jt-surveillance:not(.jt-admin), .echo[data-screen=recordings] .jt-admin {
+  --surface-raised:var(--paper); --camera-corner-color:var(--accent);
+  --architecture:var(--active); --media-dark:#080b0e;
+  width:94%;max-width:1600px;padding-block:14px 86px;color:var(--ink);overflow-wrap:anywhere;
+}
+.echo .jt-surveillance:not(.jt-admin):before,.echo[data-screen=recordings] .jt-admin:before,
+.echo .jt-surveillance:not(.jt-admin) .eyebrow {display:none}
+.echo[data-screen=recordings] .jt-admin-heading .eyebrow {display:none}
+.echo .jt-surveillance:not(.jt-admin) .button,.echo[data-screen=recordings] .jt-admin .button {
+  border:1px solid var(--edge);clip-path:none;border-radius:10px;min-height:40px;
+  color:var(--ink);background:var(--paper);padding:8px 13px;font-size:14px;
+}
+.echo .jt-surveillance:not(.jt-admin) .button:is(:hover,[aria-pressed=true]),
+.echo[data-screen=recordings] .jt-admin .button:hover,.echo[data-screen=recordings] .jt-admin .button-primary {
+  color:var(--button-text);background:var(--fill)
+}
+.echo-panel,.echo-counts span,.echo .jt-appearance-history,.echo .jt-camera-timeline {
+  border:1px solid var(--line);background:var(--paper);border-radius:14px;padding:16px;min-width:0;
+}
+.echo-panel h2 {font-size:19px;margin:0 0 6px}
+.echo-panel p {font-size:14px;color:var(--muted)}
+.echo-panel dl {display:grid;gap:14px;grid-template-columns:1fr 1fr;font-size:14px;border-block:1px solid var(--line);padding-block:18px}
+.echo-panel dd {margin:0;text-align:right}
+.echo-panel dt {color:var(--muted)}
+.echo-counts,.echo-wall,.echo-archive,.echo-clips {display:grid;gap:clamp(12px,1.35vw,24px)}
+.echo-counts {grid-template-columns:repeat(3,1fr);margin:24px 0 30px}
+.echo-counts span {display:flex;gap:12px;align-items:center;border-color:var(--edge);padding-inline:4%}
+.echo-counts strong {margin-left:auto;font-size:21px;color:var(--accent)}
+.echo-wall {grid-template-columns:18% minmax(0,1fr) 22%;align-items:start}
+.echo-wall .jt-camera-grid,.echo-clips {grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.echo-wall form,.echo-sites,.echo-switch {display:grid;gap:6px}
+.echo-wall form,.echo-switch {padding:12px}
+.echo-wall :is(input,select),.echo .jt-camera-workbar select,.echo[data-screen=recordings] .jt-admin-filters :is(input,select) {
+  min-width:0;width:100%;border:1px solid var(--line);border-radius:18px;
+  background:var(--paper);color:var(--ink);padding:8px 12px;min-height:42px;font-size:14px;
+}
+.echo-sites button,.echo-switch a {display:flex;align-items:center;justify-content:space-between;gap:6px;background:none;
+  font-size:14px;color:var(--ink);padding:10px;min-height:42px;text-align:left;text-decoration:none;
+  border-radius:8px;border:1px solid transparent;cursor:pointer}
+.echo-sites button:hover,.echo-switch a:hover {background:var(--accent-light)}
+.echo-sites [aria-pressed=true],.echo-switch [aria-current] {background:var(--active);border-color:var(--accent)}
+.echo-switch span {width:9px;height:9px;border-radius:50%;flex-shrink:0;border:1px solid var(--muted)}
+.echo-switch [data-status=online] {background:#55c895;border:0}
+.echo-tile {position:relative}
+.echo-tile .jt-camera-tile,.echo-clips button {border-radius:14px;overflow:hidden;color:var(--ink);background:var(--paper);border:1px solid var(--line)}
+.echo-tile[data-selected=true] .jt-camera-tile,.echo-clips button:is(:hover,[aria-pressed=true]) {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.echo-tile .jt-camera-tile-body {padding-right:78px;display:flex;flex-wrap:wrap}
+.echo-tile .jt-camera-tile-body p {width:100%}
+.echo-tile button {position:absolute;right:7px;bottom:8px;min-height:44px;background:none;color:var(--accent);border:0;cursor:pointer}
+.echo .jt-camera-status:before {border-radius:50%}
+.echo .jt-media-tag,.echo .jt-camera-placeholder,.echo .jt-media-message,.echo .jt-transport,.echo .jt-transport :is(button,select),.echo .jt-transport-message {color:white}
+.echo .jt-media-tag {border-radius:10px;opacity:.86;text-transform:none;font:12px Manrope,sans-serif}
+.echo .jt-recorded-stage,.echo .jt-live-stage {overflow:hidden;border-radius:12px}
+.echo .jt-recorded-stage:fullscreen {border-radius:0}
+.echo .jt-recorded-stage:not(:fullscreen) .jt-recorded-frame,.echo .jt-live-stage {
+  height:auto;aspect-ratio:16/9;width:100%;max-height:65vh;min-height:0;
+}
+.echo .jt-recorded-frame video,.echo .jt-live-stage video {width:100%;height:100%;object-fit:contain;min-height:0}
+.echo .jt-recorded-frame,.echo .jt-live-stage {grid-template-rows:minmax(0,1fr)}
+.echo .jt-optical-toolbar {background:var(--media-dark);padding:5px 9px}
+.echo .jt-recording-timeline {border-radius:0 0 10px 10px}
+.echo .jt-tl-row {background:var(--line)}
+.echo .jt-tl-band.recorded {background:var(--muted)}
+.echo .jt-tl-band.current {background:var(--accent)}
+.echo .jt-tl-band.indexed {background:#519c93}
+.echo .jt-tl-band.gap,.echo .jt-tl-band.unknown {border-color:var(--muted)}
+.echo .jt-tl-presented,.echo .jt-tl-presented:before {background:var(--accent-dark)}
+.echo .jt-camera-workbar {align-items:stretch;gap:12px}
+.echo .jt-camera-modes {display:flex;flex-wrap:wrap}
+.echo .jt-camera-modes .button {flex:1;padding:6px;font-size:13px}
+.echo .jt-camera-search {margin:0}
+.echo[data-screen=camera] .jt-surveillance-heading h1 {font-size:22px}
+.echo[data-screen=camera] .jt-surveillance-heading {align-items:center;margin-bottom:6px}
+.echo .jt-view-heading h2 {font-size:15px}
+.echo .jt-view-heading {margin-bottom:4px}
+.echo-archive {grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:start;margin-block:16px}
+.echo-archive>* {min-width:0}
+.echo-archive video {display:block;width:100%;aspect-ratio:16/9;background:#080b0e;border-radius:14px;margin-bottom:12px}
+.echo-clips button {text-align:left;padding:0;cursor:pointer}
+.echo-clips span {position:relative;display:grid;place-items:center;aspect-ratio:16/8;background:var(--canvas)}
+.echo-clips img {position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#080b0e;z-index:1}
+.echo-clips strong,.echo-clips small {display:block;margin:6px 10px;font-size:14px;overflow-wrap:anywhere}
+.echo-clips small {font-size:12px;color:var(--muted)}
+.echo-pages {display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;margin-top:14px}
+@media(min-width:1051px) {
+  .echo[data-screen=camera] main:has(.echo-switch) {display:grid;grid-template-columns:19% minmax(0,1fr) 21%;gap:0 2%;align-items:start;grid-template-rows:auto 1fr}
+  .echo-switch {grid-area:1/1/3/2;max-height:78vh;overflow:auto}
+  .echo-switch + .jt-camera-workbar {grid-area:1/3/3/4;display:grid;grid-template-columns:minmax(0,1fr);padding:14px;border:1px solid var(--line);background:var(--paper);border-radius:14px}
+  .echo[data-screen=camera] main:has(.echo-switch)>:is(header,section) {grid-column:2;min-width:0}
+}
+@media(max-width:1050px) {
+  .echo-switch,.echo-sites {display:none}
+  .echo-wall,.echo-archive {grid-template-columns:minmax(0,1fr)}
+  .echo-wall form {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .echo-clips {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .echo-counts span {display:grid;gap:4px;padding:10px;font-size:13px}
+  .echo-counts :is(strong,svg) {margin:0}
+  .echo-counts svg {display:none}
+}
+@media(max-width:680px) {
+  .echo-counts {gap:6px;margin:12px 0}
+  .echo-counts span {font-size:12px;padding:8px}
+  .echo-wall .jt-camera-grid,.echo-wall form {grid-template-columns:minmax(0,1fr)}
+  .echo-clips {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .echo .jt-camera-workbar {display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+  .echo .jt-camera-workbar[hidden] {display:none}
+  .echo .jt-camera-workbar label {max-width:none}
+  .echo .jt-transport {gap:2px 5px;font-size:13px;padding:3px}
+  .echo .jt-transport :is(select,button) {padding:4px}
+}
+
+.echo :is(.jt-surveillance:not(.jt-admin),.jt-admin:has(.echo-archive)) .evidence-details,
+.echo :is(.jt-surveillance:not(.jt-admin),.jt-admin:has(.echo-archive)) .evidence-details summary {color:var(--muted)}
+.echo .jt-recorded-frame>.jt-media-tag {display:none}
+.echo[data-screen=recordings] .jt-admin-filters label {max-width:100%;min-width:0}
+.echo[data-screen=recordings] .jt-admin-filters :is(input,select) {max-width:100%;box-sizing:border-box}
+.echo .echo-archive video {object-fit:contain}
+@media(min-width:1051px) {
+  .echo[data-screen=recordings] .jt-admin {display:grid;grid-template-columns:18% minmax(0,1fr);gap:12px 20px;align-items:start}
+  .echo[data-screen=recordings] .jt-admin>:not(.jt-admin-heading) {grid-column:2}
+  .echo[data-screen=recordings] .jt-admin .jt-admin-heading {grid-column:1/-1}
+  .echo[data-screen=recordings] .jt-admin .jt-admin-filters {grid-area:2/1/4/2;display:grid;gap:18px;grid-template-columns:minmax(0,1fr);
+    padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:14px}
+  .echo-archive {margin-top:0}
+}
+@media(max-width:480px){
+  .echo[data-screen=recordings] .jt-admin-filters {grid-template-columns:minmax(0,1fr)}
+  .echo .echo-counts strong {font-size:16px}
+}
+
+.echo-site h2 {font-size:16px;margin:0 0 10px}
+.echo-site + .echo-site {margin-top:16px}
+.echo[data-screen=recordings] .jt-admin-disclosure summary {max-width:100%}
+.echo[data-screen=recordings] .jt-admin-filters :is(select,input) {min-width:0}
+.echo[data-screen=recordings] .echo-archive {min-width:0}
+.echo .echo-clips button {min-width:0}
+.echo .echo-clips img[hidden] {display:none}

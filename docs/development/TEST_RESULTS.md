@@ -158,3 +158,6 @@ Stage 7.1 passed the production build, 50 Chromium and Firefox tests with two ex
 ### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
 
 ECHO 72 browser passes, default 64, two expected skips each. Backend 423 passed and 93 subtests passed. Both builds passed.
+
+
+[2026-12-25 · ECHO V2 Stage 3](PHASE_REPORTS/ECHO_V2_3.md) — ECHO 80 passed, default 64 passed with two expected skips each. Backend 425 tests and 93 subtests passed. Both builds passed.

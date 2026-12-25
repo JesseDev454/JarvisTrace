@@ -106,3 +106,6 @@ Require a single recording-bound sample, unique box association and all applicab
 ### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
 
 Build flag VITE_ECHO_V2=1 selects the ECHO presentation with shared search and session logic. Preserve the default UI, authorized media URLs and strict presentation checks.
+
+
+[2026-12-25 · ECHO V2 Stage 3](PHASE_REPORTS/ECHO_V2_3.md) — Share refreshed camera scope with Archive. Intersect recordings with current grants and remove detached preview sources.

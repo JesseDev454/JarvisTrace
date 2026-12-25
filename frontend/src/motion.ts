@@ -42,7 +42,18 @@ export function useNavigationRail(section: string) {
       easing: tokens.getPropertyValue('--motion-ease').trim(),
     });
 
-    const cancel = () => animation.cancel();
+    // A transparent indicator still contributes its old desktop width after rotation.
+    const clearBounds = () => {
+      indicator.style.removeProperty('left');
+      indicator.style.removeProperty('bottom');
+      indicator.style.removeProperty('width');
+    };
+    animation.onfinish = clearBounds;
+    const cancel = () => {
+      animation.onfinish = null;
+      animation.cancel();
+      clearBounds();
+    };
     preference.addEventListener('change', cancel);
     window.addEventListener('resize', cancel);
     return () => {

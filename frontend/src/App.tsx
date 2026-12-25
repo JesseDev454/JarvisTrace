@@ -560,7 +560,14 @@ function App() {
   const [directoryQuery, setDirectoryQuery] = useState('');
   const [directorySite, setDirectorySite] = useState('');
   const [cameraOrigin, setCameraOrigin] = useState<{ id: string; rect: DOMRect } | null>(null);
-  const surveillance = useSurveillanceCatalog(Boolean(user) && (screen === 'camera' || screen === 'cameras'));
+  const echoArchive = echoEnabled && screen === 'recordings';
+  const surveillance = useSurveillanceCatalog(Boolean(user) && (screen === 'camera' || screen === 'cameras' || echoArchive));
+  // A revocation can reach the camera catalogue before the recording list.
+  const archiveRows = useMemo(() => {
+    if (!echoArchive || surveillance.cameraError || surveillance.recordingError) return [];
+    const allowed = new Set(surveillance.cameras.map(camera => camera.camera_id));
+    return surveillance.recordings.filter(row => allowed.has(row.camera_id));
+  }, [echoArchive, surveillance.cameras, surveillance.recordings, surveillance.cameraError, surveillance.recordingError]);
   const [recordings, setRecordings] = useState<Recording[]>([]);
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [jobs, setJobs] = useState<Job[]>([]);
@@ -835,7 +842,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (!user || !['recordings', 'camera-settings', 'import', 'account'].includes(screen)) return;
+    if (!user || echoArchive || !['recordings', 'camera-settings', 'import', 'account'].includes(screen)) return;
     void loadManagementList(screen);
   }, [user?.id, screen]);
 
@@ -878,7 +885,10 @@ function App() {
         window.location.hash = cameraLink(state.candidate.camera_id);
       }} recordings={recordings} recordingsLoading={listLoading} recordingsError={listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} onReferenceImageSearch={(file) => { void submitReferenceImageSearch(file); }} />}
     {managementScreens.includes(screen) && (!adminOnly.includes(screen) || isAdmin) && <main className="page-wrap jt-surveillance jt-admin">
-      {screen === 'recordings' && <RecordingsPage recordings={recordings} cameras={cameras} state={listState} admin={isAdmin} onPlay={row => {
+      {screen === 'recordings' && <RecordingsPage recordings={echoArchive ? archiveRows : recordings}
+        cameras={echoArchive ? surveillance.cameras : cameras}
+        state={echoArchive ? { loading: surveillance.loading, error: surveillance.cameraError || surveillance.recordingError,
+          reload: surveillance.refresh } : listState} admin={isAdmin} onPlay={row => {
         setSavedSearch(null); setCameraOrigin(null);
         window.location.hash = cameraLink(row.camera_id) + '?recording=' + encodeURIComponent(row.video_id);
       }} />}

@@ -12,7 +12,9 @@ The review branch starts from e14fe3e on 25 December 2026. Keep the original wor
 | Results | POST /api/search retains hybrid, limit 10, optional camera_id, video_id, start_seconds, end_seconds and semantic_sources. Preserve /api/search/fine-grained and /api/search/reference-image. Reject unsupported clip time restrictions for these alternative paths in ECHO. Abort superseded requests and guard response application. Display rank only. No new confidence or identity inference. |
 | Evidence | Use server-issued playback and evidence URLs. Show capture start plus window offset when available and retain recording-relative bounds. Samples mark actual evidence timestamps. A sampled frame may differ from the first frame of the window. |
 | Labels | Only on demand via authorized recording history. Require matching camera, recording, media, source dimensions, browser frame callback and API-verified PTS. Never copy a search response box over arbitrary frames. Hide on seeks and unverified frames. The labels are recorded detections, not guaranteed semantic matches. |
-| Investigation | Open the existing camera workspace and preserve query, selection and time on return. Existing camera, recording, administration and setup screens stay in their prior designs. No new saves, notes, exports, migrations, user controls or model policies. |
+| Investigation | Open the existing camera workspace and preserve query, selection and time on return. Stage 3 extends ECHO to Cameras, the existing camera player and Archive. Administration and setup retain their prior designs. No new saves, notes, exports, migrations, user controls or model policies. |
+| Cameras | Group the authorized catalogue by site. Distinguish recorded posters from connectivity. Details selects a camera for inspection. Tile opens its workspace. Use the switch rail above 1050 px and compact selector below. |
+| Archive | Refresh the camera and recording catalogue together. Filter by camera, site and local date. Show six recordings per page and one protected preview. Open in camera passes the recording ID. Full metadata and gap information stay available on demand. |
 
 ## Structural and visual checks
 

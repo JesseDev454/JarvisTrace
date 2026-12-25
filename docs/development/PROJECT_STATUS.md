@@ -78,3 +78,6 @@ Research worktree only. Gate D isolated object evaluation completed on controlle
 ### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
 
 Opt-in ECHO V2 Search Home and Results ready for local review on feature/echo-v2. Stage 3 awaits owner feedback.
+
+
+[2026-12-25 · ECHO V2 Stage 3](PHASE_REPORTS/ECHO_V2_3.md) — Opt-in camera directory, investigation and Archive ready for local visual review. Stage 4 paused.

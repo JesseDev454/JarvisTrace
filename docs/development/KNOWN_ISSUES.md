@@ -85,3 +85,6 @@ The isolated candidate can accept a similar wrong book, erase nested stickers or
 ### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
 
 Chromium protected preview took up to 23.08 s in a short run. Ranking quality remains independent. Existing login and secondary pages retain their prior styling.
+
+
+[2026-12-25 · ECHO V2 Stage 3](PHASE_REPORTS/ECHO_V2_3.md) — Snapshot lacks live connections and stored Tapo histories. Preview removal follows catalogue refresh (7.94 s observed). Archive pagination resets on return.

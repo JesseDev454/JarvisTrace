@@ -1,3 +1,4 @@
+import { echoEnabled } from './echo/Shell';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, captureDay, displayTimestamp, formatTime, requestJSON, uploadRecording, displayZones } from './api';
 import { coverageGaps } from './recording-time';
@@ -48,25 +49,97 @@ export function ZoneOptions() {
   return <>{displayZones.map(([zone, label]) => <option key={zone} value={zone}>{label}</option>)}</>;
 }
 
+function RecordingList({children}:{children:()=>ReactNode}) {
+  const [open,setOpen] = useState(false);
+  return echoEnabled ? <details className="jt-admin-disclosure" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>Recording list</summary>{open && children()}
+  </details> : <>{children()}</>;
+}
+
+function PreviewVideo({recording, onError}: {recording: Recording; onError: () => void}) {
+  const player = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = player.current;
+    return () => queueMicrotask(() => {
+      if (!video || video.isConnected) return;
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    });
+  }, []);
+  return <video ref={player} controls playsInline preload="none" aria-label="Archive preview"
+    poster={recording.indexed && recording.media_id ? '/media/'+encodeURIComponent(recording.media_id)+'/poster' : undefined}
+    src={recording.playback_url ?? undefined} onError={onError}/>;
+}
+
+function ArchiveBrowser({ matches, cameras, onPlay }: {
+  matches: Recording[]; cameras: Camera[]; onPlay: (recording: Recording) => void;
+}) {
+  const [page, setPage] = useState(0);
+  const [selected, select] = useState('');
+  const [failed, setFailed] = useState('');
+  const pages = Math.ceil(matches.length / 6);
+  const active = Math.min(page, pages - 1);
+  const rows = matches.slice(active * 6, active * 6 + 6);
+  const current = rows.find(r=>r.video_id===selected) ?? rows[0];
+  const step = (delta:number) => {setPage(active + delta); select('');};
+  if (!current) return null;
+  return <div className="echo-archive">
+    <div>
+      <div className="echo-clips">{rows.map(row=><button key={row.video_id} aria-pressed={row===current}
+        onClick={()=>select(row.video_id)}>
+        <span>{ready(row) && row.indexed && row.media_id && <img alt="" loading="lazy"
+          src={'/media/'+encodeURIComponent(row.media_id)+'/poster'} onError={e=>e.currentTarget.hidden=true}/>}
+          <Icon name="camera"/></span>
+        <strong>{cameraName(cameras,row.camera_id)}</strong>
+        <small>{displayTimestamp(row.capture_start) ?? 'Capture time unknown'} · {formatTime(row.duration_seconds)}</small>
+      </button>)}</div>
+      <div className="echo-pages">
+        <button className="button button-secondary" disabled={!active} onClick={()=>step(-1)}>Previous page</button>
+        <span role="status">{active+1} / {pages}</span>
+        <button className="button button-secondary" disabled={active+1>=pages} onClick={()=>step(1)}>Next page</button>
+      </div>
+    </div>
+    <section aria-label="Recording preview">
+      {ready(current) && failed !== current.video_id ?
+        <PreviewVideo key={current.video_id} recording={current} onError={()=>setFailed(current.video_id)}/> :
+        <p role="status">{ready(current) ? 'Preview unavailable' : 'Recording unavailable'}</p>}
+      <div className="echo-panel">
+        <h2>{cameraName(cameras,current.camera_id)}</h2>
+        <p>{displayTimestamp(current.capture_start) ?? 'Capture time unknown'} · {formatTime(current.duration_seconds)}</p>
+        <p>{jobName[current.status ?? ''] ?? (current.indexed?'Indexed':'Not processed')}</p>
+        {ready(current) && <button type="button" className="button button-primary" onClick={()=>onPlay(current)}>Open in camera</button>}
+      </div>
+    </section>
+  </div>;
+}
+
 export function RecordingsPage({ state, recordings, cameras, admin, onPlay }: {
   state: ListState; recordings: Recording[]; cameras: Camera[]; admin: boolean; onPlay: (recording: Recording) => void;
 }) {
   const [camera, setCamera] = useState('');
   const [day, setDay] = useState('');
-  const matches = recordings.filter(row => (!camera || row.camera_id === camera) && (!day || captureDay(row.capture_start) === day));
+  const [location,setLocation] = useState('');
+  const locations = new Map(cameras.map(c=>[c.camera_id,c.location?.trim()]));
+  const matches = recordings.filter(row => (!location || locations.get(row.camera_id)===location) && (!camera || row.camera_id === camera) && (!day || captureDay(row.capture_start) === day));
   const gaps = coverageGaps(matches, 'recorded', 5000);
   return <>
-    <AdminHeading name="Recordings" label="Footage library" description="Open recorded footage and check which parts are searchable.">
+    <AdminHeading name={echoEnabled ? "Archive" : "Recordings"} label="Footage library" description="Open recorded footage and check which parts are searchable.">
       {admin && <><AdminLink to="processing">Processing</AdminLink><AdminLink to="import" primary><Icon name="upload" />Import footage</AdminLink></>}
     </AdminHeading>
     <div className="jt-admin-filters" role="group" aria-label="Filter recordings">
       <label>Camera<select name="recording-camera" value={camera} onChange={e => setCamera(e.target.value)}><option value="">All cameras</option>
         {cameras.map(row => <option key={row.camera_id} value={row.camera_id}>{row.name}</option>)}</select></label>
+      {echoEnabled && <label>Location<select value={location} onChange={e=>setLocation(e.target.value)}>
+        <option value="">All locations</option>{[...new Set(locations.values())].sort().map(l=>l && <option key={l}>{l}</option>)}
+      </select></label>}
       <label>Recording date<input name="recording-date" type="date" value={day} onChange={e => setDay(e.target.value)} /></label>
-      <button type="button" className="button button-secondary" onClick={() => { setCamera(''); setDay(''); }}>Clear filters</button>
+      <button type="button" className="button button-secondary" onClick={() => { setCamera(''); setDay(''); setLocation(''); }}>Clear filters</button>
     </div>
     <ListHeading title="Available recordings" detail={state.loading || state.error ? undefined : matches.length + (matches.length === 1 ? ' recording' : ' recordings')} />
     <ListFeedback state={state} empty={matches.length ? '' : 'No recordings match these filters'} item="recordings">
+      {echoEnabled && <ArchiveBrowser key={JSON.stringify([camera,day,location])} matches={matches} cameras={cameras} onPlay={onPlay}/>}
+      <RecordingList>{()=>
       <Table label="Recording library" headings={['Recording', 'Camera', 'Coverage', 'Indexing', 'Playback']} rows={matches.map(row => ({
         id: row.video_id, cells: [
           <><strong>{sourceName[row.source_type ?? ''] ?? 'Saved footage'}</strong><small>{displayTimestamp(row.capture_start) ?? 'Capture time unknown'}</small>
@@ -81,6 +154,7 @@ export function RecordingsPage({ state, recordings, cameras, admin, onPlay }: {
           ready(row) ? <button className="button button-secondary" type="button" onClick={() => onPlay(row)}>Play recording</button> : 'Recording unavailable',
         ],
       }))} />
+      }</RecordingList>
     </ListFeedback>
     {!!matches.length && !state.error && <details className="jt-admin-disclosure">
       <summary>Recording coverage and gaps</summary>

@@ -101,6 +101,36 @@ class PlaybackTests(unittest.TestCase):
             self.assertEqual(client.get(path, params={'at_ms': 0}).status_code, 404)
             self.assertEqual(render.call_count, 1)
 
+    def test_object_preview_is_opt_in_scoped_and_bound_to_unchanged_source(self):
+        store = MemoryWorkspaceStore(self.catalog)
+        store.user['role'] = 'investigator'
+        url = '/api/object-preview/' + next(iter(self.catalog.items))
+        with patch.dict('os.environ', JARVISTRACE_ECHO_WEIGHTS='offline.pt'), patch(
+            'src.echo_preview.PreviewDetector.detect', return_value={'observations': []}
+        ) as detect, TestClient(create_app(catalog=self.catalog, store=store),
+                               base_url='http://127.0.0.1', client=('127.0.0.1',1234)) as client:
+            def get(end=4):
+                return client.get(url, params={'start':0, 'end':end})
+            self.assertEqual(get().status_code,401)
+            client.cookies.set('jarvistrace_session','test-session')
+            self.assertEqual(get(5).status_code,422)
+            self.assertEqual(get().json()['source_sha256'],self.sha)
+            self.assertEqual(get().status_code,200)
+            self.assertEqual(detect.call_count,1)
+            store.user['cameras'] = []
+            self.assertEqual(get().status_code,403)
+            store.user['cameras'] = ['CAM']
+            self.video.write_bytes(b'changed')
+            self.assertEqual(get().status_code,404)
+
+    def test_object_preview_requires_same_class_neighbors_and_unambiguous_boxes(self):
+        from src.echo_preview import corroborate
+        hit = (.9,[1,1,20,20])
+        far = (.9,[30,1,50,20])
+        rows = [(0,{'bottle':[hit]}),(.04,{'bottle':[hit]}),(.08,{'bottle':[far]}),
+                (.12,{'bottle':[far,hit]}),(.16,{'chair':[hit]}),(.8,{'chair':[hit]})]
+        self.assertEqual([r['seconds'] for r in corroborate(rows)], [0,.04])
+
     def test_search_filters_mode_and_private_paths(self):
         r=self.client.post('/api/search',json={'query':' bag ','mode':'visual',
               'camera_id':'CAM','start_seconds':4,'end_seconds':8})

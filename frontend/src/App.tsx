@@ -200,6 +200,7 @@ function SearchPage({ recent, clearRecent, submitted,
   const filteredRecordings = recordings.filter(row => (!camera || row.camera_id === camera) && capturesInRange(row, fromDay, toDay));
   const [filtersOpen, setFiltersOpen] = useState(Boolean(fromDay || toDay || startText || endText || profile));
   const [labels,setLabels]=useState(false);
+  const [highlight,setHighlight]=useState(true);
   const [gapsOpen,setGapsOpen]=useState(false);
   const home=phase==='idle';
   const source=selected && recordingById.get(selected.video_id);
@@ -407,8 +408,8 @@ function SearchPage({ recent, clearRecent, submitted,
                 }
               }}
             />
-              {echoEnabled && labels && source?.media_id && source.camera_id===selected.camera_id && source.playback_url===selected.playback_url &&
-                <PreviewLabels key={selected.playback_url+':'+selected.start_seconds+':'+selected.end_seconds} player={playerRef} recording={source} candidate={selected}/>}
+              {echoEnabled && source?.media_id && source.camera_id===selected.camera_id && source.playback_url===selected.playback_url &&
+                <PreviewLabels loading={Boolean(previewNotice)} enabled={labels || highlight} query={labels ? "" : submitted} key={JSON.stringify([submitted,labels,source.media_id,selected.source_sha256])+selected.playback_url+':'+selected.start_seconds+':'+selected.end_seconds} player={playerRef} recording={source} candidate={selected}/>}
               </EchoWrap>
               <div className="jt-transport jt-preview-transport">
                 <button type="button" aria-label="Previous result boundary" disabled={!previewWindow}
@@ -447,7 +448,9 @@ function SearchPage({ recent, clearRecent, submitted,
             {echoEnabled && <Samples times={selectedEvidence.flatMap(item=>item.timestamp_seconds===undefined?[]:[item.timestamp_seconds])}
               duration={previewDuration} position={previewTime} seek={time=>{if(playerRef.current){bounded.current=false;playerRef.current.currentTime=time;}}}/>}
             <div className="player-actions">{echoEnabled && source?.media_id && source.camera_id===selected.camera_id && source.playback_url===selected.playback_url && selected.playback_url && !playerError &&
-              <button type="button" className="button button-secondary" aria-pressed={labels} onClick={()=>setLabels(!labels)}>{labels?'Hide':'Show'} recorded labels</button>}<button className="button button-secondary" onClick={replay} disabled={!selected.playback_url}><span aria-hidden="true">↻</span> Replay this clip</button><button className="text-button" onClick={() => { const video = playerRef.current; if (video) { bounded.current = false; void video.play().catch(() => undefined); } }}>Play surrounding footage</button>
+              <><button type="button" className="button button-secondary" aria-pressed={highlight && !labels}
+                onClick={()=>{setLabels(false);setHighlight(labels || !highlight);}}>{highlight && !labels?'Hide':'Show'} object box</button>
+              <button type="button" className="button button-secondary" aria-pressed={labels} onClick={()=>setLabels(!labels)}>{labels?'Hide':'Show'} recorded labels</button></>}<button className="button button-secondary" onClick={replay} disabled={!selected.playback_url}><span aria-hidden="true">↻</span> Replay this clip</button><button className="text-button" onClick={() => { const video = playerRef.current; if (video) { bounded.current = false; void video.play().catch(() => undefined); } }}>Play surrounding footage</button>
               <button className="button button-secondary" disabled={!selected.playback_url} onClick={() => {
                 const video = playerRef.current;
                 onOpenCamera({ candidate: selected, position: video && video.readyState > 1 && !video.seeking ? video.currentTime : selected.start_seconds,

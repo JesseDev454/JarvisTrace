@@ -1178,6 +1178,33 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             snapshot.close(); raise
 
 
+    # The local review deployment explicitly supplies trusted offline weights.
+    weights = app_setting('JARVISTRACE_ECHO_WEIGHTS')
+    if weights:
+        from src.echo_preview import Busy, PreviewDetector
+        detector = PreviewDetector(weights, app_setting('JARVISTRACE_ECHO_DEVICE', 'cpu'))
+
+        @app.get('/api/object-preview/{media_id}')
+        def object_preview(media_id: str, start: float, end: float, request: Request):
+            refresh_catalog()
+            item = catalog.items.get(media_id)
+            derivative_scope(request, item)
+            if not item or not catalog.file_present(item):
+                raise HTTPException(404, 'Recording unavailable')
+            if not (0 <= start < end <= item['duration_seconds'] and end-start <= 4.001):
+                raise HTTPException(422, 'Invalid preview window')
+            try:
+                signature = _signature(item['path'])
+                key = (media_id, source_key(item), signature, start, end)
+                result = detector.window(key, lambda: verified_snapshot(item, catalog.roots), start, end)
+            except Busy:
+                raise HTTPException(503, 'Object preview busy') from None
+            except Exception:
+                raise HTTPException(503, 'Object preview unavailable') from None
+            finish_derivative(request, media_id, item, signature)
+            return dict(result, video_id=item['video_id'], camera_id=item['camera_id'],
+                        source_sha256=item['source_sha256'], start=start, end=end)
+
     @app.get('/media/{media_id}/timeline-preview')
     def timeline_preview(media_id:str,at_ms:int,request:Request):
         request.state.spans['dispatch_to_thread'] = time.perf_counter()-request.state.received

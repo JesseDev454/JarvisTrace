@@ -1,0 +1,30 @@
+# ECHO V2 search object boxes
+
+Scope is the local stages 0–2 search preview on feature/echo-v2. Stage 3 is paused. No change to ranking, saved detections, recording, ingestion, or the default build. No database migration. No new training or model downloads.
+
+## Review deployment
+
+Build frontend with VITE_ECHO_V2=1. Before launching the isolated FastAPI review instance set JARVISTRACE_ECHO_WEIGHTS to a trusted, locally installed Ultralytics YOLO detection checkpoint. Without it the new endpoint is absent. The review used existing YOLO11s (SHA-256 85A76FE86DD8AFE384648546B56A7A78580C7CB7B404FC595F97969322D502D5), YOLO_OFFLINE=true and JARVISTRACE_ECHO_DEVICE=cuda:0 on one process. Default device is CPU. Restart without the weights setting and rebuild without the Vite flag to roll back.
+
+All 340 Tapo recordings in the isolated snapshot lacked app_recordings.observation_report. The manual Show recorded labels option remains separate. Automatic boxes are new detector estimates. No claims about identity, unseen pixels, continuous motion or attribute correctness.
+
+## Data flow
+
+* Only the selected preview issues a cancellable GET /api/object-preview/{media_id}?start=…&end=… in recording-relative seconds. The server binds the camera, video and source hash to the protected media catalogue, checks access before processing and again before sending results, including cache hits. It returns the source identifiers, start/end, width/height and per-frame observations with category, seconds and source pixel box [left, top, right, bottom].
+* One detector per review process, one active window, 250 ms admission wait, at most 4 seconds and 128 frames. A 32-entry memory LRU stores coordinates keyed by source, file signature and window. No saved crops. Temporary files include a verified recording copy and up to 191.25 MiB of raw 960 × 544 pixels. Input decoding can read from the beginning. Avoid continuous workloads. Superseded HTTP requests can leave a bounded in-flight check running. The lock does not coordinate with other GPU processes.
+* FFmpeg trim and showinfo preserve source presentation timestamps. One unique box of a class at detector score ≥0.50 also needs an adjacent same-class box within 120 ms and IoU >0.4. Competing detections at ≥0.30 suppress that class. These are provisional display guards, not a calibrated confidence estimate. No interpolation.
+* Match the submitted noun or supported alias, never the edited draft. A descriptive phrase that cannot be resolved safely may produce no outline. For example use “backpack” for category highlighting. Plain object names cannot pick an individual from several identical items. No guaranteed object identification. On unsupported browsers or unverified frames suppress the box. The detected-frame button seeks just inside the sample (0.25 ms), subject to the same presented-frame checks.
+* Reviewed the local V2 prototype .bound rules. Kept its one-pixel amber border, #fddcaa 1.6cqw corner legs and dark label. Use the actual contained video rectangle for scale. Clamp label size and move below a top-edge object where needed. Visible evidence takes priority over the prototype's fixed image placement. No approval implied.
+
+## Verification
+
+Local-only outputs under outputs/echo contain private footage. Keep them out of Git. See boxes.html, target-*-full.png and boxreal3.log. Browser exercise uses an ephemeral investigator scoped to both Tapo cameras. Scoped search, video playback and automatic preview all use FastAPI. Test recordings were deliberately selected for known visible objects and are development examples. No general accuracy estimate.
+
+Earlier probes exposed missed objects in dim light, short detection runs and sparse support. An initial Firefox jump was offered while the browser was still positioning the video and a 1 ms offset could fall just beyond the presentation tolerance. The revised control waits for initial positioning and uses the smaller seek offset. A second device in the same scene as a foreground laptop illustrates the limits of category-only detection.
+
+### Results, 25 December 2026
+
+* npm run build with VITE_ECHO_V2=1 passed TypeScript and Vite. Existing HLS chunk size warning. npm test passed 74, with two Chromium-only visual/accessibility cases skipped in Firefox. The mocked dev server also logged refused proxy connections on port 8770 for unmocked requests. The real review service was on 8786.
+* GROUP8_TEST_POSTGRES=1, GROUP8_TEST_MEDIAMTX pointing to the local binary and the existing isolated suite database via outputs/echo/backendFull.ps1. python -m pytest --import-mode=importlib -q -ra --ignore=outputs passed 425 tests and 93 subtests. Includes revoked access after a cache hit, source changes, timing and competing detections.
+* Scoped actual UI runs at 1440 × 900. Chromium showed the bottle at 40.120 s (only two supported frames) and the small backpack at 48.120 s. Inspected both against decoded footage. FFmpeg comparison with the scaled photo area including the overlay yielded mean absolute channel differences of 4.21 and 2.73 out of 255. Image similarity alone cannot establish exact frame identity. Firefox verified the bottle jump at 40.16025 s versus PTS 40.160 and backpack at 48.000 s. In Firefox overlay container size and center matched the contained image within one CSS pixel at widths 1920, 1440, 1280, 768 and 390. Manual examination included 390 and 1440.
+* Initial Firefox sign-in timed out during simultaneous browser runs. A separate Firefox run with a longer login allowance completed both searches. With cached coordinates, elapsed search submit to preview box or jump control was 47.43 and 39.18 seconds in Chromium under concurrent tests, 2.51 and 1.84 seconds in Firefox after login. These include media readiness, not isolated detector timings. Earlier offline GPU probes ranged from 2.54 to 6.64 seconds warm for four-second windows, with a first load of 14.49 seconds. Browser connection resets appeared during range requests. Slow startup remains open. No sustained throughput or accuracy claim.

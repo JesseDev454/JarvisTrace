@@ -1004,3 +1004,49 @@ if (process.env.VITE_ECHO_V2 === '1') {
     await expect(page.locator('.echo-labels')).toBeHidden();
   });
 }
+
+if(process.env.VITE_ECHO_V2==='1') {
+  test('automatic object box follows submitted category, source and presented frame only',async({page})=>{
+    await page.addInitScript(()=>{
+      Object.defineProperty(HTMLVideoElement.prototype,'requestVideoFrameCallback',{configurable:true,
+        value(this:HTMLVideoElement,callback:VideoFrameRequestCallback){
+          Object.assign(this,{present:callback});return 1;
+        }});
+      Object.defineProperty(HTMLVideoElement.prototype,'cancelVideoFrameCallback',{configurable:true,value(){}});
+    });
+    await page.route('**/api/search',route=>fulfillSearch(route,{results:[{...match,start_seconds:0,end_seconds:1}]}));
+    await page.route('**/api/object-preview/**',route=>route.fulfill({json:{
+      video_id:match.video_id,camera_id:match.camera_id,source_sha256:match.source_sha256,
+      start:0,end:1,width:160,height:90,observations:[
+        {category:'laptop',seconds:0,box:[15,10,50,60]},
+        {category:'bottle',seconds:0,box:[110,10,140,80]},
+        {category:'bottle',seconds:.1,box:[1,2,10,20]},
+        {category:'bottle',seconds:.1,box:[30,2,45,20]}]
+    }}));
+    await page.reload();
+    const q=page.getByLabel('Describe what you are looking for');
+    await q.fill('water bottle');await q.press('Enter');
+    const v=page.locator('video');
+    await expect.poll(()=>v.evaluate((video:HTMLVideoElement)=>video.readyState)).toBeGreaterThanOrEqual(2);
+    await q.fill('laptop');
+    const show=async(seconds:number)=>v.evaluate(async(el,t)=>{
+      const video=el as HTMLVideoElement & {present:VideoFrameRequestCallback};
+      video.pause();
+      await new Promise<void>(resolve=>{
+        video.addEventListener('seeked',()=>resolve(),{once:true});video.currentTime=t;
+      });
+      video.present(0,{mediaTime:t,width:video.videoWidth,height:video.videoHeight} as VideoFrameCallbackMetadata);
+    },seconds);
+    await show(0);
+    const overlay=page.locator('.auto-object');
+    await expect(overlay).toHaveText('bottle');
+    await show(.1);
+    await expect(overlay).toHaveCount(0);
+    await show(0);
+    await expect(overlay).toBeVisible();
+    await v.evaluate(el=>el.dispatchEvent(new Event('seeking')));
+    await expect(overlay).toBeHidden();
+    await page.getByText('Hide object box').click();
+    await expect(overlay).toHaveCount(0);
+  });
+}

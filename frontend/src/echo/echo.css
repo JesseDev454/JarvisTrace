@@ -220,3 +220,16 @@ body:has(.echo[data-theme=light][data-screen=search]) {background:#f7f3ee}
   .echo .topbar .main-nav a {padding:0 7px;font-size:12px}
   .echo .topbar .main-nav .jt-icon {width:14px}
 }
+
+/* ECHO V2 .bound geometry follows the contained video, never the viewport. */
+.echo .auto-object {container-type:inline-size}
+.echo .auto-object div {border:1px solid #fcd29988;box-shadow:0 0 10px #f3bd5333}
+.auto-object div::before,.auto-object div::after {
+  content:"";position:absolute;inset:-1px;
+  --corner:linear-gradient(#fddcaa,#fddcaa);
+  background:var(--corner) left top,var(--corner) right top,var(--corner) left bottom,var(--corner) right bottom;
+  background-repeat:no-repeat;background-size:1.6cqw max(2px,.24cqw)
+}
+.auto-object div::after {background-size:max(2px,.24cqw) 1.6cqw}
+.echo .auto-object span {font-size:clamp(12px,1.5cqw,15px);line-height:18px;background:#151412dd;color:#ffe0b0;border:1px solid #ffdaa490;padding:2px 1.05cqw;border-radius:1cqw;white-space:nowrap}
+.echo button.jump-object {min-height:40px;border:1px solid #ffdaa490;color:#ffe0b0;cursor:pointer}

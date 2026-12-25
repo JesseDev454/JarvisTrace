@@ -261,6 +261,16 @@ def run(args):
             resources.callback(stop_process, process)
             return process
 
+        cameras = []
+        if args.action == 'start' and not video:
+            from src.tapo_live import Camera, load
+            from src.stage12_workspace import PostgresWorkspaceStore
+            store = PostgresWorkspaceStore()
+            cameras = [Camera(item) for item in load()]
+            if cameras:
+                env.setdefault('HF_HUB_OFFLINE', '1')
+                env.setdefault('YOLO_AUTOINSTALL', 'false')
+                env['JARVISTRACE_PREVIEW_CAMERAS'] = ','.join(c.item['camera'] for c in cameras)
         api = start('api', [sys.executable, '-m', 'src.stage12'])
         wait_for('FastAPI did not become ready', api_ready, 60, [api])
         worker = start('worker', [sys.executable, '-m', 'src.stage12_worker'])
@@ -270,6 +280,21 @@ def run(args):
         if args.action == 'smoke':
             smoke(video, start, services, log_dir, env, crop=args.crop, phone_video=args.phone_video)
         else:
+            if cameras:
+                # Close publishers first. Allow the segment hooks and worker to finish
+                # before the relay and API stop, with bounded waiting on failure.
+                def drain():
+                    deadline = time.monotonic() + 48
+                    time.sleep(8)
+                    while time.monotonic() < deadline:
+                        with open_database(readonly=True) as conn:
+                            if not conn.execute("SELECT 1 FROM indexing_jobs WHERE status IN ('queued','processing') LIMIT 1").fetchone():
+                                return
+                        time.sleep(1)
+                    print('Index work pending at shutdown. Check Processing on restart.', flush=True)
+                resources.callback(drain)
+                for camera in cameras:
+                    resources.callback(camera.close)
             publisher = start('publisher', publish(video, args.camera_path, False)) if video else None
             publisher_started = time.monotonic()
             reconnect_at = None
@@ -277,6 +302,8 @@ def run(args):
             reconnect_count = 0
             print(f'JarvisTrace is ready at {URL}. Use Ctrl+C or run the stop command.', flush=True)
             while not STOP.exists():
+                for camera in cameras:
+                    camera.tick(store)
                 for process in services:
                     if process.poll() is not None:
                         raise RuntimeError(f'{process.args[0]} exited with code {process.returncode}')

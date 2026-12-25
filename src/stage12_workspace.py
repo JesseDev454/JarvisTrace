@@ -357,7 +357,13 @@ class PostgresWorkspaceStore:
     def has_crop_scope(self, revision, encoder_key, *, camera_ids=None, camera_id=None, video_id=None):
         with self.connect(readonly=True) as conn:
             rows = conn.execute("""
-                SELECT (r.status='ready' AND r.crop_revision=%s) AS compatible
+                SELECT (r.status='ready' AND r.crop_revision=%s AND
+                    (r.source_type <> 'rtsp' OR EXISTS (
+                        SELECT 1 FROM visual_embeddings crop
+                        WHERE crop.video_id=v.video_id AND crop.source_camera_id=v.camera_id
+                          AND crop.source_sha256=r.source_sha256 AND crop.encoder_key=%s
+                          AND crop.variant='crop' AND crop.crop_provenance->>'revision'=r.crop_revision
+                    ))) AS compatible
                 FROM video_recordings v LEFT JOIN app_recordings r USING(video_id)
                 WHERE (%s::text[] IS NULL OR v.camera_id=ANY(%s::text[]))
                   AND (%s::text IS NULL OR v.camera_id=%s)
@@ -368,7 +374,7 @@ class PostgresWorkspaceStore:
                       AND e.source_camera_id=v.camera_id
                       AND e.crop_provenance->>'revision' IS NULL
                   )
-            """, (revision,camera_ids,camera_ids,camera_id,camera_id,video_id,video_id,encoder_key)).fetchall()
+            """, (revision,encoder_key,camera_ids,camera_ids,camera_id,camera_id,video_id,video_id,encoder_key)).fetchall()
         return bool(rows) and all(row['compatible'] is True for row in rows)
 
     def observation_report(self, video_id, camera_id, source_sha256):

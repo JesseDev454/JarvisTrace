@@ -16,6 +16,7 @@ from src.stage12_workspace import PostgresWorkspaceStore
 def _default_indexer(video_id, *, max_frames=300, expected_source_sha256=None):
     from src.stage10 import index_recording
     return index_recording(video_id,every_seconds=1.0,max_frames=max_frames,batch_size=8,
+                           preview_cameras=os.environ.get('JARVISTRACE_PREVIEW_CAMERAS','').split(','),
                            output_root=Path('outputs/stage10'),expected_source_sha256=expected_source_sha256)
 
 

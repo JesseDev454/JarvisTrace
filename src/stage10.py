@@ -80,7 +80,7 @@ def _tracking_rows(path,video_id,camera_id,source_hash,metadata):
 
 def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
                     tracking_report=None,output_root=Path('outputs/stage10'),encoder=None,index=None,
-                    expected_source_sha256=None,crop_detector=None,crop_revision=None):
+                    expected_source_sha256=None,crop_detector=None,crop_revision=None,preview_cameras=()):
     import cv2
     from PIL import Image
     if (not math.isfinite(every_seconds) or every_seconds<=0 or type(max_frames) is not int
@@ -88,6 +88,22 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
         raise ValueError('Sampling interval/max frames must be positive; batch size 1..64')
     index = index or VisualIndex()
     recording = index.recording(video_id)
+    compact = bool(recording['camera_id'] in preview_cameras and not tracking_report and not crop_detector)
+    pending, encoded_frames = [], []
+    early_load = early_inference = 0.0
+
+    def encode_originals():
+        nonlocal encoder, early_load, early_inference
+        before = time.perf_counter()
+        encoder = encoder or _encoder()
+        early_load += time.perf_counter() - before
+        before = time.perf_counter()
+        vectors = encoder.encode_images(pending)
+        if len(vectors) != len(pending):
+            raise ValueError('Encoder returned an incorrect batch length')
+        encoded_frames.extend(vectors)
+        pending.clear()
+        early_inference += time.perf_counter() - before
     source = Path(recording['local_video_path'])
     if not source.is_file():
         raise FileNotFoundError('Registered source video is missing')
@@ -142,6 +158,15 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
                         detector_confidence=row['confidence'],review_status='unreviewed_detector_output')
                     variants.append(('crop',pixels[y1:y2,x1:x2],[x1,y1,x2,y2],provenance))
                 for variant,picture,bbox,provenance in variants:
+                    if compact:
+                        # Only the UI thumbnail is resized. Keep the original
+                        # RGB inputs in memory for at most one encoder batch.
+                        pending.append(Image.fromarray(cv2.cvtColor(picture,cv2.COLOR_BGR2RGB)))
+                        if len(pending) == batch_size:
+                            encode_originals()
+                        if width > 512:
+                            picture = cv2.resize(picture,(512,max(1,round(height*512/width))),
+                                                 interpolation=cv2.INTER_AREA)
                     path,image_hash=_save_image(picture,root/'images'/digest)
                     samples.append(dict(video_id=video_id,source_sha256=digest,frame_index=i,
                         source_camera_id=recording['camera_id'],source_video_path=recording['local_video_path'],
@@ -156,11 +181,13 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
         raise ValueError('Source changed during decoding; no embeddings were inserted')
     if not samples and not (crop_detector and observed_frames):
         raise ValueError('No frames sampled')
-    decode_seconds=time.perf_counter()-started
+    if pending:
+        encode_originals()
+    decode_seconds=time.perf_counter()-started-early_load-early_inference
     load_started=time.perf_counter()
     encoder=encoder or _encoder()
     key=_identity(encoder)
-    load_seconds=time.perf_counter()-load_started
+    load_seconds=time.perf_counter()-load_started+early_load
     run_dir.mkdir(parents=True,exist_ok=False)
     report_path=run_dir/'index_report.json'
     report=dict(report_format='group8-stage10-index-v1',video_id=video_id,camera_id=recording['camera_id'],
@@ -174,17 +201,23 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
         decoded_sample_sha256=hashlib.sha256(json.dumps(samples,sort_keys=True).encode()).hexdigest(),
         decode_seconds=decode_seconds,encoder_load_seconds=load_seconds,inserted_embeddings=0,
         completed_samples=0,embedding_seconds=0.0,index_write_seconds=0.0,status='indexing',report_path=str(report_path.resolve()))
+    if compact:
+        report.update(preview_max_width=512,encoder_input='original_decoded_rgb',
+                      embedding_seconds=early_inference)
     inference_started=time.perf_counter()
     try:
         for start in range(0,len(samples),batch_size):
             batch=samples[start:start+batch_size]
-            images=[]
-            for sample in batch:
-                with Image.open(sample['image_path']) as image:
-                    images.append(image.convert('RGB'))
-            encode_started=time.perf_counter()
-            vectors=encoder.encode_images(images)
-            report['embedding_seconds']+=time.perf_counter()-encode_started
+            if compact:
+                vectors=encoded_frames[start:start+batch_size]
+            else:
+                images=[]
+                for sample in batch:
+                    with Image.open(sample['image_path']) as image:
+                        images.append(image.convert('RGB'))
+                encode_started=time.perf_counter()
+                vectors=encoder.encode_images(images)
+                report['embedding_seconds']+=time.perf_counter()-encode_started
             if len(vectors)!=len(batch):
                 raise ValueError('Encoder returned an incorrect batch length')
             rows=[dict(sample,embedding=vector) for sample,vector in zip(batch,vectors)]
@@ -200,7 +233,7 @@ def index_recording(video_id,*,every_seconds=1.0,max_frames=300,batch_size=8,
         report['failure_type']=type(exc).__name__
         raise
     finally:
-        report['embedding_and_storage_seconds']=time.perf_counter()-inference_started
+        report['embedding_and_storage_seconds']=time.perf_counter()-inference_started+early_inference
         report['elapsed_seconds']=time.perf_counter()-started
         report_path.write_text(json.dumps(report,indent=2,allow_nan=False),encoding='utf-8')
     return report

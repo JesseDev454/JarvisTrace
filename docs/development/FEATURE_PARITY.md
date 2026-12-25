@@ -79,3 +79,8 @@ Isolated Linux MediaMTX restart and hook delivery passed with a test receiver. N
 ### Gate D research checkpoint
 
 The isolated scorer distinguishes a scene hit from a localized object. Real action correctness and physical generalization are unverified. [Gate D report](../rd/GATE_D_REPORT.md)
+
+
+### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
+
+Search, themes, scoped recordings, preview labels and context return connected. Object-type filtering and Collections unavailable. Existing camera and Archive views preserved.

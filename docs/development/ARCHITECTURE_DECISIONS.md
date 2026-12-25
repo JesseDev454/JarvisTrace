@@ -101,3 +101,8 @@ Use database-scoped advisory admission before worker claims and interactive infe
 ### Gate D research checkpoint
 
 Require a single recording-bound sample, unique box association and all applicable query evidence for joint credit. Keep the candidate offline. [Gate D report](../rd/GATE_D_REPORT.md)
+
+
+### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
+
+Build flag VITE_ECHO_V2=1 selects the ECHO presentation with shared search and session logic. Preserve the default UI, authorized media URLs and strict presentation checks.

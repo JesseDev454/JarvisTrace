@@ -153,3 +153,8 @@ Stage 7.1 passed the production build, 50 Chromium and Firefox tests with two ex
 ### Gate D research checkpoint
 
 64 targeted PostgreSQL-enabled checks passed. An offline audit checked 3146 ranked entries and 95 reverse-order verifier pairs. [Gate D report](../rd/GATE_D_REPORT.md)
+
+
+### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
+
+ECHO 72 browser passes, default 64, two expected skips each. Backend 423 passed and 93 subtests passed. Both builds passed.

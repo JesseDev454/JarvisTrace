@@ -80,3 +80,8 @@ Background GPU pressure prevents an idle baseline. Counterbalanced mixed runs co
 ### Gate D research checkpoint
 
 The isolated candidate can accept a similar wrong book, erase nested stickers or miss a worn object with low motion. No physical results yet. [Gate D report](../rd/GATE_D_REPORT.md)
+
+
+### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
+
+Chromium protected preview took up to 23.08 s in a short run. Ranking quality remains independent. Existing login and secondary pages retain their prior styling.

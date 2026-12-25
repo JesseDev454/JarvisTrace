@@ -73,3 +73,8 @@ Native interrupted-job recovery and authenticated playback verified with Compose
 ### Gate D research checkpoint
 
 Research worktree only. Gate D isolated object evaluation completed on controlled data. Physical review and release are pending. [Gate D report](../rd/GATE_D_REPORT.md)
+
+
+### [ECHO V2 stages 0–2](PHASE_REPORTS/ECHO_V2_0_2.md) · 2026-12-25
+
+Opt-in ECHO V2 Search Home and Results ready for local review on feature/echo-v2. Stage 3 awaits owner feedback.

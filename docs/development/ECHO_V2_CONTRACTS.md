@@ -1,4 +1,4 @@
-# ECHO V2 · stages 0–4
+# ECHO V2 · stages 0–5
 
 The review branch starts from e14fe3e on 25 December 2026. Keep the original workspace and every earlier study. The V2 simulation is the review target for Search Home, Results and their shared header. Permanent visual approval is pending. Local simulation SHA-256 is 7BE4A0223917467AFF33230F6B5519BD033A6C024DE0B3F06B804593895C243D.
 
@@ -6,13 +6,13 @@ The review branch starts from e14fe3e on 25 December 2026. Keep the original wor
 
 | UI | Contract and invariant |
 |---|---|
-| Sign in | Existing /api/session and /api/login. Server determines role and scope. Use the existing sign-in screen. Logout and expiry clear in-memory recent queries. Only the theme preference is newly stored locally. |
+| Sign in | Existing /api/session and /api/login. Server determines role and scope. Stage 5 adapts sign-in to ECHO with no blank login. Logout and expiry clear in-memory recent queries. An optional tab-local first-run marker stores the creating user ID until Finish. |
 | Header | Search → #/search, Cameras → #/cameras, Archive → #/recordings. Account exposes secondary settings, theme and sign out. Keep legacy permission checks on all direct routes. Private Collections → #/collections. |
 | Home | Search text is required. Examples fill the field. Recent submissions are deduplicated, limited to five, memory-only, and clearable. Dates narrow the recording selector. A date-scoped search requires choosing a matching recording. The backend does not provide a general object-type filter. |
 | Results | POST /api/search retains hybrid, limit 10, optional camera_id, video_id, start_seconds, end_seconds and semantic_sources. Preserve /api/search/fine-grained and /api/search/reference-image. Reject unsupported clip time restrictions for these alternative paths in ECHO. Abort superseded requests and guard response application. Display rank only. No new confidence or identity inference. |
 | Evidence | Use server-issued playback and evidence URLs. Show capture start plus window offset when available and retain recording-relative bounds. Samples mark actual evidence timestamps. A sampled frame may differ from the first frame of the window. |
 | Labels | Only on demand via authorized recording history. Require matching camera, recording, media, source dimensions, browser frame callback and API-verified PTS. Never copy a search response box over arbitrary frames. Hide on seeks and unverified frames. The labels are recorded detections, not guaranteed semantic matches. |
-| Investigation | Open the existing camera workspace and preserve query, selection and time on return. Stage 3 extends ECHO to Cameras, the existing camera player and Archive. Administration and setup retain their prior designs. Stage 4 adds private clip references and notes. No video export or model policy change. |
+| Investigation | Open the existing camera workspace and preserve query, selection and time on return. Stage 3 extends ECHO to Cameras, the existing camera player and Archive. Stage 5 adds a role-aware settings directory and setup steps. Stage 4 adds private clip references and notes. No video export or model policy change. |
 | Cameras | Group the authorized catalogue by site. Distinguish recorded posters from connectivity. Details selects a camera for inspection. Tile opens its workspace. Use the switch rail above 1050 px and compact selector below. |
 | Archive | Refresh the camera and recording catalogue together. Filter by camera, site and local date. Show six recordings per page and one protected preview. Open in camera passes the recording ID. Full metadata and gap information stay available on demand. |
 
@@ -53,3 +53,9 @@ Apply 0014_echo_collections before serving the opt-in bundle. Use existing authe
 | DELETE /{id}/clips/{clip} | — | {removed:true} |
 
 Each clip contains id, video_id, camera_id, camera_name, start_ms, end_ms, note, available, nullable capture_start and nullable media_id. Offsets are integers in [start_ms,end_ms) inside one source. Use the protected media route and timeline preview subject to independent permissions. Missing footage disables playback. Revoked cameras disappear. Only the owner controls folder names. Clients reuse the same request_id for an interrupted creation with identical values. A conflicting existing key gives 409, hidden records give 404 and invalid intervals give 422.
+
+## Stage 5 access and settings
+
+GET /api/session is authoritative. Only setup_required=true without a user offers bootstrap. A session failure offers Retry. POST /api/setup/admin accepts display_name, email and password once, returns 201 with user and sets the session cookie. A conflict (409) returns to sign-in. POST /api/login uses email and password. POST /api/logout ends the session. Avoid recording credentials in screenshots and traces.
+
+Both roles can open #/settings and #/account. Administrator-only #/users, #/camera-settings, #/import and #/processing retain the existing protected operations. GET and PUT /api/admin/search-settings keep the crop_search_enabled contract. Do not send camera credentials to the path field. No new privileged public service or fabricated storage measurements.

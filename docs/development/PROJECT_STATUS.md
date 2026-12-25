@@ -85,3 +85,7 @@ Opt-in ECHO V2 Search Home and Results ready for local review on feature/echo-v2
 ## [ECHO V2 Stage 4](PHASE_REPORTS/ECHO_V2_4.md)
 
 ECHO V2 Stage 4 is in local review on feature/echo-v2. Saved clips from Search and Cameras use private PostgreSQL collections. Stage 5 awaits approval.
+
+## [ECHO V2 Stage 5](PHASE_REPORTS/ECHO_V2_5.md)
+
+Stage 5 is available for local review on feature/echo-v2. Sign-in, first run and administration use ECHO V2 when opted in. Stage 6 is paused.

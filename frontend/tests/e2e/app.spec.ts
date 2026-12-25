@@ -381,6 +381,10 @@ test('first-run setup creates an administrator and opens the investigator worksp
   await page.unroute('**/api/session');
   await page.route('**/api/session', (route) => route.fulfill({ json: { user: null, setup_required: true } }));
   await page.reload();
+  if(process.env.VITE_ECHO_V2==='1'){
+    await page.getByRole('button',{name:'Next'}).click();
+    await page.getByRole('button',{name:'Next'}).click();
+  }
   await expect(page.getByRole('heading', { name: 'Set up your administrator account' })).toBeVisible();
   await page.route('**/api/setup/admin', (route) => route.fulfill({ status: 201, json: {
     user: { id: 'first-admin', display_name: 'Goodluck Kassa', role: 'administrator', cameras: [] },
@@ -388,8 +392,15 @@ test('first-run setup creates an administrator and opens the investigator worksp
   } }));
   await page.getByLabel('Your name').fill('Goodluck Kassa');
   await page.getByLabel('Email address').fill('goodluck@example.test');
-  await page.getByLabel('Password').fill('a long local-only password');
+  await page.getByLabel('Password',{exact:true}).fill('a long local-only password');
   await page.getByRole('button', { name: 'Create administrator' }).click();
+  if(process.env.VITE_ECHO_V2==='1'){
+    await page.route('**/api/session',r=>r.fulfill({json:{user:{id:'first-admin',role:'administrator',display_name:'Goodluck Kassa'}}}));
+    await expect(page.getByRole('button',{name:'Continue to finish'})).toBeVisible();
+    await page.reload();
+    await page.getByRole('button',{name:'Continue to finish'}).click();
+    await page.getByRole('button',{name:'Open workspace'}).click();
+  }
   await expect(page.getByRole('heading', { name: 'Find a missing object.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Manage recordings' })).toBeVisible();
 });

@@ -166,3 +166,8 @@ ECHO 72 browser passes, default 64, two expected skips each. Backend 423 passed 
 
 Stage 4 PostgreSQL and backend checks passed 427 tests and 93 subtests. Real Tapo clips opened at 48.120 and 40.120 seconds in Chromium and Firefox. See the report for builds and browser runs.
 Final ECHO browser suite passed 82 with two expected skips. Flag-off build passed 64 with two expected skips. Both builds passed.
+
+## [ECHO V2 Stage 5](PHASE_REPORTS/ECHO_V2_5.md)
+
+Real fresh PostgreSQL first-admin races yielded 201 and 409 in both runs. Investigator requests to users, jobs and search settings returned 403. Backend passed 427 tests and 93 subtests.
+Final ECHO run with VITE_ECHO_V2=1 passed npm run build and npm test -- --output ../outputs/echo/tests5final. Chromium and Firefox passed 88 tests in 3.5 minutes with zero failures and two expected Chromium-only checks skipped in Firefox. Both local hostnames served the current build. All 108 images linked by the local review page resolved.

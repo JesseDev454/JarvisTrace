@@ -91,3 +91,7 @@ Search, themes, scoped recordings, preview labels and context return connected. 
 ## [ECHO V2 Stage 4](PHASE_REPORTS/ECHO_V2_4.md)
 
 ECHO V2 supports private collections, notes, chronological clip selection, move and protected playback. Sharing and file export are outside Stage 4.
+
+## [ECHO V2 Stage 5](PHASE_REPORTS/ECHO_V2_5.md)
+
+Settings, account access, upload, queue and camera management use ECHO. Server-managed storage is informational. RTSP testing and account editing remain unavailable.

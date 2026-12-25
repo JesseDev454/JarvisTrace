@@ -5,6 +5,14 @@ export const echoEnabled = import.meta.env.VITE_ECHO_V2 === '1';
 export type Recent = { text: string; when: number };
 
 const paths = {
+  person:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 8 0 0 1 16 0',
+  lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3',
+  mail:'M2 5h20v14H2zM2 6l10 7 10-7',
+  camera:'M3 6h12v12H3zM15 10l6-4v12l-6-4',
+  display:'M2 4h20v13H2zM12 17v4M8 21h8',
+  upload:'M12 16V3M6 9l6-6 6 6M3 16v5h18v-5',
+  eye:'M2 12Q12-3 22 12Q12 27 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  hidden:'M3 3l18 18M9 5q7-2 13 7l-3 4M5 8l-3 4q6 9 14 7M10 10a3 3 0 0 0 4 4',
   folder: 'M3 5h7l2 2h9v13H3z',
   layers: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
   archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',

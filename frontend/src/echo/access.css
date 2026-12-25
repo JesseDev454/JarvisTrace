@@ -1,0 +1,103 @@
+/* ECHO V2 account surfaces. The login backdrop uses only the two outer walls of the approved asset. */
+.echo.ea-access{min-height:100dvh;display:grid;place-items:center;padding:24px;isolation:isolate;position:relative}
+.ea-access:has(.ea-login):before,.ea-access:has(.ea-login):after{content:"";position:absolute;inset:0 auto 0 0;width:31.2%;background:url('./entry.png') left center/320.52% 100% no-repeat;mask-image:linear-gradient(to right,black 73%,transparent);z-index:-1}
+.ea-access:has(.ea-login):after{left:auto;right:0;width:29.6%;background-position:right center;background-size:337.84% 100%;mask-image:linear-gradient(to left,black 74%,transparent)}
+.ea-access[data-theme=light]:before,.ea-access[data-theme=light]:after{opacity:.22}
+.echo .ea-login{width:min(100%,clamp(390px,32vw,484px));text-align:center;margin-inline-start:1.7vw}
+.echo .ea-login .wave{display:block;width:144px;height:84px;margin:auto}
+.ea-brand{font-size:25px;font-weight:700;letter-spacing:.14em}
+.ea-brand span{font-weight:350}
+.ea-login>small{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.15em}
+.echo .ea-login h1{font-size:20px;font-weight:550;margin:25px 0 18px}
+.ea-login p,.ea-access small{font-size:13px;color:var(--muted);margin-bottom:0}
+.ea-access form{display:grid;gap:16px}
+.ea-access form :is(label,.ea-password){display:flex;align-items:center;gap:12px;border:1px solid var(--edge);background:var(--paper);border-radius:12px;padding:0 16px;min-height:50px;color:var(--muted)}
+.ea-access form :is(label,.ea-password):focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.echo.ea-access form input{flex:1;min-width:0;padding:0;background:transparent;border:0;outline:none;box-shadow:none;color:var(--ink);font:inherit}
+.ea-access input::placeholder{color:var(--muted)}
+.ea-access .jt-icon,.ea-layout nav .jt-icon{width:20px;height:20px;flex:none}
+.echo .ea-password button{display:grid;place-items:center;width:44px;min-height:44px;margin-right:-10px;background:none;color:inherit;border:0}
+.ea-access form p{margin:0}
+.echo :is(.ea-primary,.ea-card>button,.ea-layout .button,.ea-finish .button){border:1px solid var(--edge);border-radius:10px;background:var(--paper);color:var(--ink);clip-path:none;padding:9px 17px;min-height:40px;box-shadow:none;font-weight:550;cursor:pointer}
+.echo :is(button.ea-primary,.ea-layout .button-primary,.ea-finish .button-primary,.ea-card button.ea-primary){background:var(--fill);color:var(--button-text);border-color:transparent}
+.echo .ea-login button.ea-primary{min-height:49px;border-radius:18px;font-size:17px}
+.echo :is(.ea-primary,.ea-layout .button,.ea-card button):hover{outline:1px solid var(--accent);outline-offset:2px}
+.echo :is(.ea-layout,.ea-access,.ea-finish) :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.ea-access:has(.ea-wizard){align-items:start;padding-top:0}
+.ea-wizard,.ea-layout{display:grid;width:100%;grid-template-columns:clamp(230px,19vw,320px) minmax(0,1fr);gap:clamp(22px,3vw,60px);align-items:start}
+.ea-wizard{width:min(94vw,1580px);row-gap:12px}
+.ea-wizard header{grid-column:1/-1}
+.ea-wizard .echo-brand i{display:none}
+.ea-wizard .ea-progress{margin-top:64px}
+.ea-progress{list-style:none;padding:0;display:grid;gap:7px}
+.ea-progress li{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid transparent;border-radius:10px}
+.ea-progress span{width:36px;height:36px;border:1px solid var(--edge);border-radius:50%;display:grid;place-items:center}
+.ea-progress li[aria-current]{background:var(--accent-light);border-color:var(--accent)}
+.ea-progress [aria-current] span{background:var(--fill);color:var(--button-text)}
+.ea-finish .ea-progress{display:flex;justify-content:space-between;margin:0 0 26px}
+.ea-card,.ea-layout nav,.echo .ea-layout :is(.jt-admin-panel,.ea-storage){background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:clamp(16px,2vw,30px);color:var(--ink);box-shadow:none}
+.ea-card>small{float:right}
+.echo .ea-card h1{font-size:24px;margin:0 0 14px}
+.ea-card dl{display:grid;grid-template-columns:40% 60%}
+.ea-card :is(dd,dt){margin:0;padding:16px 8px;border-bottom:1px solid var(--line)}
+.ea-card dt{font-weight:600}
+.ea-card form{max-width:600px;margin:24px 0}
+footer.ea-card{display:flex;align-items:center;margin-top:28px;padding:14px 20px}
+.ea-card button+button{margin-left:16px}
+footer.ea-card button.ea-primary{margin-left:auto}
+.echo[data-admin=yes]{--architecture:transparent;min-height:100dvh}
+.echo[data-admin=yes] main.page-wrap{width:min(93vw,1640px);max-width:none;margin:0 auto;padding:18px 0 50px;display:block;background:none;position:relative}
+.ea-layout nav{display:grid;gap:4px;padding:14px;background:color-mix(in srgb,var(--paper) 64%,transparent)}
+.ea-layout nav h2{font-size:22px;margin:0 6px 10px}
+.ea-layout nav a{display:flex;align-items:center;gap:14px;padding:10px 12px;min-height:42px;border:1px solid transparent;border-radius:9px;color:var(--ink);text-decoration:none;font-size:15px;font-weight:550}
+.ea-layout nav svg{color:var(--accent)}
+.ea-layout nav a:hover{background:var(--accent-light)}
+.ea-layout nav a[aria-current]{border-color:var(--accent);background:var(--active)}
+.ea-content,.ea-content section,.ea-content form{min-width:0}
+.echo :is(.ea-content,.ea-finish) .jt-admin-heading{padding:4px 0 16px;margin:0;background:none;border:0;align-items:center}
+.echo :is(.ea-content,.ea-finish) .jt-admin-heading h1{font-size:23px;font-weight:600;line-height:1.25;letter-spacing:-.03em;color:var(--ink);margin:0}
+.echo .jt-admin-heading .eyebrow,.ea-content .jt-admin-listhead{display:none}
+.echo .jt-admin-heading p{color:var(--muted);font-size:14px;margin:3px 0}
+.echo :is(.ea-layout,.ea-finish) .jt-admin-split{grid-template-columns:minmax(0,1fr)}
+.echo .jt-admin-table,.echo .jt-admin-table th{background:none;color:var(--ink)}
+.echo .jt-admin-table :is(td,th){padding:16px 10px;border-color:var(--line)}
+.echo .jt-admin-table td:first-child{color:var(--ink)}
+.echo .jt-admin-dialog{background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:14px}
+.echo .jt-admin-dialog::backdrop{background:#090a0ccc}
+.echo .jt-admin :is(input:not([type=checkbox]),select,textarea){background:var(--canvas);color:var(--ink);border:1px solid var(--edge);border-radius:8px}
+.echo .jt-admin :is(input,progress){accent-color:var(--accent)}
+.echo .ea-storage h2{font-size:18px;margin:0}
+.echo .ea-storage a,.echo .jt-admin-disclosure summary{color:var(--accent)}
+.echo .jt-admin .evidence-details summary{color:var(--accent)}
+.echo .jt-admin .upload-drop,.echo .jt-admin .form-grid small,.echo .jt-admin .field-hint,.echo .jt-admin .optional{color:var(--muted);font-size:13px}
+.echo .jt-admin .upload-drop strong{color:var(--ink)}
+.echo .jt-admin-dialog .form-grid label{color:var(--ink);font-size:14px}
+.echo .ea-layout .jt-admin-disclosure section label{display:block;margin-top:12px}
+.echo .ea-layout .jt-admin-disclosure input{width:18px;height:18px;vertical-align:middle}
+.echo .ea-layout .jt-admin-side,.echo .ea-layout .jt-admin-disclosure{background:transparent;color:var(--ink)}
+@media(max-width:1050px){
+  .ea-layout,.ea-wizard{grid-template-columns:100%;gap:15px}
+  .ea-layout nav,.ea-finish .ea-progress,.ea-wizard .ea-progress{display:flex;flex-wrap:wrap;gap:4px;margin:0;padding:5px}
+  .ea-layout nav h2,.ea-progress li:not([aria-current]){display:none}
+  .ea-layout nav a{font-size:14px;padding:8px;gap:6px}
+  .ea-access:has(.ea-login):before,.ea-access:has(.ea-login):after{display:none}
+  .echo .ea-login{margin:0}
+  .ea-access:has(.ea-wizard){padding:0 4vw 24px}
+  .ea-wizard{width:100%}
+  .ea-wizard .ea-progress li{padding:4px}
+}
+@media(max-width:650px){
+  .ea-layout nav a{flex:1 1 44%;line-height:1.2}
+  .ea-layout nav svg{width:16px}
+  .ea-card dl{display:block}
+  .ea-card dt{padding-bottom:0;border:0}
+  .ea-card dd{padding-top:4px}
+  .ea-card>small{float:none;display:block;margin-bottom:10px}
+  .ea-access form :is(label,.ea-password){padding:0 10px}
+  .echo :is(.ea-layout,.ea-finish) .jt-admin-heading{display:grid;gap:12px}
+  .echo .jt-admin-heading .jt-admin-actions{justify-content:flex-start}
+  .echo .jt-admin-table td{padding:9px}
+  .echo .ea-login{width:100%;min-width:0;transform:translateY(-1.7vh)}
+  .ea-access{grid-template-columns:minmax(0,1fr)}
+  .ea-access form{min-width:0;grid-template-columns:minmax(0,1fr)}
+}

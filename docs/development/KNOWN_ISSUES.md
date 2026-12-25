@@ -92,3 +92,7 @@ Chromium protected preview took up to 23.08 s in a short run. Ranking quality re
 ## [ECHO V2 Stage 4](PHASE_REPORTS/ECHO_V2_4.md)
 
 A saved reference can outlive its recording. Open Collections refreshes permissions every six seconds after each response. Browser pause at the reference end is approximate. Large collections have no pagination yet.
+
+## [ECHO V2 Stage 5](PHASE_REPORTS/ECHO_V2_5.md)
+
+A new database requires the original prototype schema before Alembic adoption. Setup cannot configure storage, test RTSP or change existing account grants. Resume after tab loss through normal sign-in.

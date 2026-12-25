@@ -1,3 +1,4 @@
+import {Access, PasswordToggle, FinishSetup, Management} from './echo/Access';
 import { Collections, SaveClip } from './echo/Collections';
 import { positionPreview } from './echo/preview';
 import { EchoBrand, Glyph, Suggestions, echoEnabled, useTheme, type Recent } from './echo/Shell';
@@ -13,7 +14,7 @@ import './administration.css';
 import type { Camera, Candidate, EvaluationSummary, FineGrainedSearchResponse, Job, MatchOutcome, Recording, Role, SearchResponse, User } from './types';
 
 type Screen = AdminScreen | 'collections' | 'search' | 'cameras' | 'camera' | 'about' | 'evaluation';
-type AuthMode = 'loading' | 'login' | 'setup';
+type AuthMode = 'loading' | 'login' | 'setup' | 'unavailable';
 type SearchPhase = 'idle' | 'loading' | 'results' | 'empty' | 'error' | 'restricted';
 type EmptySearchStatus = Exclude<SearchResponse['result_status'], 'matches'> | 'unindexed';
 type SearchReturn = { candidate: Candidate; position: number; scroll: number; listScroll: number };
@@ -79,13 +80,16 @@ function formatGapDuration(milliseconds: number): string {
   return minutes ? `about ${minutes}m ${remainingSeconds}s` : `about ${seconds}s`;
 }
 
-function LoginScreen({ mode, sessionExpired, onSignedIn }: { mode: Exclude<AuthMode, 'loading'>; sessionExpired: boolean; onSignedIn: (user: User) => void }) {
+function LoginScreen({ mode, sessionExpired, onSignedIn }: { mode: Exclude<AuthMode, 'loading'>; sessionExpired: boolean; onSignedIn: (user: User, created?:boolean) => void }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const setup = mode === 'setup';
+  const [conflict,setConflict]=useState(false);
+  const [visible,setVisible]=useState(false);
+  const {theme}=useTheme();
+  const setup = mode === 'setup' && !conflict;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,14 +101,32 @@ function LoginScreen({ mode, sessionExpired, onSignedIn }: { mode: Exclude<AuthM
         body: JSON.stringify(setup ? { display_name: name, email, password } : { email, password }),
       });
       if (!payload.user) throw new Error('Your account could not be loaded. Try again or contact an administrator.');
-      onSignedIn(payload.user);
+      onSignedIn(payload.user,setup);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Sign-in did not complete. Try again.');
+      if(echoEnabled){
+        setPassword(''); setVisible(false);
+        if(setup && cause instanceof ApiError && cause.status===409){
+          setConflict(true);setError('An administrator already exists. Sign in to continue.');
+        } else setError(setup?'Setup could not finish. Check your details or refresh to check account status.':
+          'Sign-in failed. Check your email and password or try again later.');
+      } else setError(cause instanceof Error ? cause.message : 'Sign-in did not complete. Try again.');
     } finally {
       setBusy(false);
     }
   }
 
+  if(echoEnabled)return <Access setup={setup} theme={theme}>
+    {sessionExpired && <p role="status">Your session has expired. Sign in again to continue.</p>}
+    <form onSubmit={submit}>
+      {setup && <label><Glyph name="person"/><input aria-label="Your name" placeholder="Your name" autoComplete="name" maxLength={120} required value={name} onChange={e=>setName(e.target.value)}/></label>}
+      <label><Glyph name="mail"/><input aria-label="Email address" placeholder="Email address" type="email" autoComplete="username" maxLength={320} required value={email} onChange={e=>setEmail(e.target.value)}/></label>
+      <div className="ea-password"><Glyph name="lock"/><input aria-label="Password" placeholder="Password" type={visible?'text':'password'} autoComplete={setup?'new-password':'current-password'} maxLength={256} minLength={setup?12:undefined} required value={password} onChange={e=>setPassword(e.target.value)}/>
+        <PasswordToggle visible={visible} toggle={()=>setVisible(!visible)}/></div>
+      {setup && <small>Use at least 12 characters.</small>}
+      {error && <p role="alert">{error}</p>}
+      <button className="ea-primary" type="submit" disabled={busy}>{busy?'Please wait…':setup?'Create administrator':'Sign in'}</button>
+    </form>
+  </Access>;
   return (
     <div className="app-shell">
       <header className="topbar"><Brand /></header>
@@ -558,6 +580,19 @@ function App() {
   }
   const [zone, setZone] = useState(displayZone);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [onboarding,setOnboarding]=useState(false);
+  function enter(next:User,created=false){
+    let resume=false;
+    if(echoEnabled && next.role==='administrator'){
+      try{
+        if(created)sessionStorage.setItem('jt.setup',next.id);
+        resume=sessionStorage.getItem('jt.setup')===next.id && initialScreen()==='camera-settings';
+      }catch{ /* Setup still works without browser storage. */ }
+      if(created)navigate('camera-settings');
+    }
+    setOnboarding(echoEnabled && (created || resume));
+    setUser(next);
+  }
   const [authMode, setAuthMode] = useState<AuthMode>('loading');
   const [user, setUser] = useState<User | null>(null);
   const [screen, setScreen] = useState<Screen>(initialScreen);
@@ -578,6 +613,8 @@ function App() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [listLoading, setListLoading] = useState(false);
+  const [catalogueError,setCatalogueError]=useState('');
+  const [catalogueLoading,setCatalogueLoading]=useState(false);
   const [listError, setListError] = useState('');
   const [query, setQuery] = useState(''); const [camera, setCamera] = useState(''); const [videoId, setVideoId] = useState('');
   const [startText, setStartText] = useState(''); const [endText, setEndText] = useState('');
@@ -598,11 +635,11 @@ function App() {
     let active = true;
     requestJSON<SessionPayload>('/api/session').then((payload) => {
       if (!active) return;
-      if (payload.user) { setUser(payload.user); setAuthMode('loading'); }
+      if (payload.user) { enter(payload.user); setAuthMode('loading'); }
       else setAuthMode(payload.setup_required ? 'setup' : 'login');
     }).catch((cause: unknown) => {
       if (!active) return;
-      setAuthMode(cause instanceof ApiError && cause.status === 404 ? 'setup' : 'login');
+      setAuthMode(echoEnabled?'unavailable':cause instanceof ApiError && cause.status === 404 ? 'setup' : 'login');
     });
     return () => { active = false; };
   }, []);
@@ -625,14 +662,20 @@ function App() {
 
   const refreshRecordings = useCallback(async () => {
     const payload = await requestJSON<{ recordings: Recording[] }>('/api/recordings');
-    setRecordings(payload.recordings);
+    setRecordings(payload.recordings);setCatalogueError('');
   }, []);
 
   useEffect(() => {
     if (!user) return;
     let active = true;
-    setListLoading(true); setListError('');
-    requestJSON<{ recordings: Recording[] }>('/api/recordings').then((payload) => { if (active) setRecordings(payload.recordings); }).catch((cause) => { if (active) setListError(cause instanceof Error ? cause.message : 'Recordings could not be loaded.'); }).finally(() => { if (active) setListLoading(false); });
+    // An initial catalogue response must not clear an administration denial.
+    const loading=echoEnabled?setCatalogueLoading:setListLoading;
+    const failure=echoEnabled?setCatalogueError:setListError;
+    loading(true); failure('');
+    requestJSON<{ recordings: Recording[] }>('/api/recordings')
+      .then(payload=>{if(active)setRecordings(payload.recordings);})
+      .catch(cause=>{if(active)failure(cause instanceof Error?cause.message:'Recordings could not be loaded.');})
+      .finally(()=>{if(active)loading(false);});
     requestJSON<{ cameras: Camera[] }>('/api/cameras').then((payload) => { if (active) setCameras(payload.cameras); }).catch(() => undefined);
     return () => { active = false; };
   }, [user?.id]);
@@ -730,7 +773,7 @@ function App() {
       setResults(payload.results);
       if (echoEnabled) setSelected(payload.results[0] ?? null);
       const scope = recordings.filter(row => (!camera || row.camera_id === camera) && (!videoId || row.video_id === videoId));
-      const hasNoIndex = !profile && !listError && !listLoading && scope.length > 0 && scope.every(row => row.indexed === false);
+      const hasNoIndex = !profile && !(echoEnabled ? catalogueError || catalogueLoading : listError || listLoading) && scope.length > 0 && scope.every(row => row.indexed === false);
       const status = payload.result_status === 'matches' ? 'no_candidates' : payload.result_status;
       setEmptyResultStatus(status === 'no_candidates' && hasNoIndex ? 'unindexed' : status);
       setPhase(payload.results.length ? 'results' : 'empty');
@@ -852,8 +895,9 @@ function App() {
   }, [user?.id, screen]);
 
   if (authMode === 'loading' && !user) return <main className="auth-shell"><div className="loading-brand"><Brand /><p role="status">Opening your workspace…</p></div></main>;
+  if(!user && authMode==='unavailable')return <main className="echo ea-access" data-screen="access" data-theme={theme}><section className="ea-card"><h1>Account service unavailable</h1><button className="ea-primary" onClick={()=>location.reload()}>Retry</button></section></main>;
   if (!user) return <LoginScreen sessionExpired={sessionExpired} mode={authMode === 'setup' ? 'setup' : 'login'}
-    onSignedIn={next => { setUser(next); setAuthMode('loading'); setSessionExpired(false); }} />;
+    onSignedIn={(next,created) => { enter(next,created); setAuthMode('loading'); setSessionExpired(false); }} />;
 
   const isAdmin = user.role === 'administrator';
   const openScreen = navigate;
@@ -864,7 +908,16 @@ function App() {
     setSavedSearch(null); setSelected(candidate); setPlayerError(false);
   };
 
-  return <div className={echoEnabled ? 'app-shell echo' : 'app-shell'} data-theme={echoEnabled?theme:undefined} data-screen={echoEnabled?screen:undefined}>
+  const settingsFrame=echoEnabled && screen!=='recordings' && managementScreens.includes(screen);
+  const setupActive=onboarding && screen==='camera-settings' && isAdmin;
+  function renderManagement(children:React.ReactNode){
+    if(setupActive)return <FinishSetup done={()=>{
+      try{sessionStorage.removeItem('jt.setup');}catch{ /* tab only */ }
+      setOnboarding(false);navigate('search');
+    }}>{children}</FinishSetup>;
+    return settingsFrame?<Management screen={screen as AdminScreen} admin={isAdmin}>{children}</Management>:children;
+  }
+  return <div data-admin={settingsFrame || (echoEnabled && adminOnly.includes(screen))?'yes':undefined} className={echoEnabled ? 'app-shell echo' : 'app-shell'} data-theme={echoEnabled?theme:undefined} data-screen={echoEnabled?screen:undefined}>
     <TopBar themeToggle={toggle} user={user} screen={screen} navigate={openScreen} signOut={() => { void signOut(); }} />
     {echoEnabled && screen==='collections' && <Collections key={user.id}/>}
     {screen === 'cameras' && <CameraDirectory catalog={surveillance} query={directoryQuery} setQuery={setDirectoryQuery}
@@ -889,7 +942,7 @@ function App() {
       saved={savedSearch} onOpenCamera={(state) => {
         setSavedSearch(state); cameraPosition.current = state.position; setCameraOrigin(null);
         window.location.hash = cameraLink(state.candidate.camera_id);
-      }} recordings={recordings} recordingsLoading={listLoading} recordingsError={listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} onReferenceImageSearch={(file) => { void submitReferenceImageSearch(file); }} />}
+      }} recordings={recordings} recordingsLoading={echoEnabled?catalogueLoading:listLoading} recordingsError={echoEnabled?catalogueError:listError} phase={phase} results={results} selected={selected} query={query} setQuery={setQuery} camera={camera} setCamera={setCamera} videoId={videoId} setVideoId={setVideoId} startText={startText} setStartText={setStartText} endText={endText} setEndText={setEndText} error={formError} setError={setFormError} busy={searchBusy} onSearch={(event) => { void submitSearch(event); }} onClear={clearSearch} onSelect={onSelect} playerError={playerError} clearPlayerError={() => setPlayerError(false)} onPlaybackError={() => setPlayerError(true)} emptyResultStatus={emptyResultStatus} onReferenceImageSearch={(file) => { void submitReferenceImageSearch(file); }} />}
     {managementScreens.includes(screen) && (!adminOnly.includes(screen) || isAdmin) && <main className="page-wrap jt-surveillance jt-admin">
       {screen === 'recordings' && <RecordingsPage recordings={echoArchive ? archiveRows : recordings}
         cameras={echoArchive ? surveillance.cameras : cameras}
@@ -898,6 +951,7 @@ function App() {
         setSavedSearch(null); setCameraOrigin(null);
         window.location.hash = cameraLink(row.camera_id) + '?recording=' + encodeURIComponent(row.video_id);
       }} />}
+      {screen!=='recordings' && renderManagement(<>
       {screen === 'import' && <ImportPage cameras={cameras} zone={zone} onImported={message => {
         setImportMessage(message); openScreen('processing'); void refreshRecordings().catch(() => undefined);
       }} />}
@@ -910,6 +964,7 @@ function App() {
       {screen === 'settings' && <SettingsPage zone={zone} saveZone={value => { const saved = setDisplayZone(value); setZone(value); return saved; }} admin={isAdmin}
         advanced={isAdmin ? <CropSearchSetting /> : undefined} />}
       {screen === 'account' && <AccountPage user={user} cameras={cameras} signOut={() => { void signOut(); }} />}
+      </>)}
     </main>}
     {adminOnly.includes(screen) && !isAdmin && <main className="page-wrap"><h1>Restricted access</h1><Feedback kind="restricted" title="Administrator access required"
       action={<a className="button button-secondary" href="#/search">Back to search</a>}>Your account can search footage from the cameras you have access to.</Feedback></main>}

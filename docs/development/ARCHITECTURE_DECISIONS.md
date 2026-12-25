@@ -113,3 +113,7 @@ Build flag VITE_ECHO_V2=1 selects the ECHO presentation with shared search and s
 ## [ECHO V2 Stage 4](PHASE_REPORTS/ECHO_V2_4.md)
 
 0014_echo_collections separates personal references from the recording lifecycle. Owner-scoped UUIDs and serialized writes handle retries. No copied media, implicit retention holds or camera grants.
+
+## [ECHO V2 Stage 5](PHASE_REPORTS/ECHO_V2_5.md)
+
+The server session owns bootstrap eligibility. Only after first-admin creation can a tab-local ID resume the camera step. No secrets or privileges are stored in the marker.

@@ -333,7 +333,7 @@ export function UsersPage({ users, cameras, state, onCreated }: { users: User[];
         cameras: role === 'investigator' ? data.getAll('cameras') : [],
       }) });
       onCreated(result.user); setOpen(false); setNote('Account created.');
-    } catch (cause) { setError(errorMessage(cause, 'The account could not be created.')); }
+    } catch (cause) { setError(echoEnabled?'Account creation failed. Check the email, password and camera permissions.':errorMessage(cause, 'The account could not be created.')); }
     finally { setBusy(false); }
   }
   return <>
@@ -466,10 +466,11 @@ export function SettingsPage({ zone, saveZone, admin, advanced }: { zone: string
         </form>
         {advanced && <details className="jt-admin-disclosure"><summary>Advanced search settings</summary>{advanced}</details>}
       </section>
-      <aside className="jt-admin-side"><h2>{admin ? 'Administration' : 'Account'}</h2><div className="jt-admin-links">
+       {echoEnabled && admin && <section className="ea-storage"><h2>Recording &amp; storage</h2><p>Storage paths and retention are managed on the server. Saved clips depend on the original footage.</p><a href="#/recordings">Open archive</a></section>}
+      {!echoEnabled && <aside className="jt-admin-side"><h2>{admin ? 'Administration' : 'Account'}</h2><div className="jt-admin-links">
         {admin && <><AdminLink to="camera-settings">Camera configuration</AdminLink><AdminLink to="users">Users & access</AdminLink><AdminLink to="processing">Processing queue</AdminLink></>}
         <AdminLink to="account">Your account</AdminLink>
-      </div></aside>
+      </div></aside>}
     </div>
   </>;
 }

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="180" viewBox="0 0 360 180">
+<defs>
+<linearGradient id="wall"><stop stop-color="#101317"/><stop offset=".48" stop-color="#39302c"/><stop offset=".51" stop-color="#111215"/><stop offset="1" stop-color="#101317"/></linearGradient>
+<linearGradient id="light" x2=".35" y2="1"><stop stop-color="#f0ceae"/><stop offset=".4" stop-color="#604736"/><stop offset="1" stop-color="#101317"/></linearGradient>
+<pattern id="slats" width="9" height="80" patternUnits="userSpaceOnUse"><rect width="8" height="80" fill="#101317" opacity=".6"/><path d="M0 0v80" stroke="#100f10"/></pattern>
+<linearGradient id="fade"><stop stop-color="#101317" stop-opacity="0"/><stop offset="1" stop-color="#101317"/></linearGradient>
+</defs>
+<path fill="url(#wall)" d="M0 0h360v180H0z"/>
+<path fill="#0e1014" d="M0 160 175 48v132H0z"/>
+<path fill="url(#light)" d="m180 47 103-47h77v180H180z"/>
+<path fill="url(#slats)" d="m180 47 103-47h77v180H180z"/>
+<path fill="#d8bda5" d="m180 47 44-47h63z"/>
+<path fill="url(#fade)" d="M252 0h108v180H252z"/>
+</svg>

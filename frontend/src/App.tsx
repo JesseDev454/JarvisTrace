@@ -1,8 +1,11 @@
+import { positionPreview } from './echo/preview';
+import { EchoBrand, Glyph, Suggestions, echoEnabled, useTheme, type Recent } from './echo/Shell';
+import { PreviewLabels, Samples } from './echo/Evidence';
 import { cameraLink, CameraDirectory, CameraWorkspace, useSurveillanceCatalog } from './surveillance';
 import { boundPlaybackTime, coverageGaps as recordingCoverageGaps, localWindow } from './recording-time';
 import { useNavigationRail } from './motion';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ApiError, captureDay, displayZone, SESSION_EXPIRED, setDisplayZone, formatTime, parseTime, recordingLabel, requestJSON } from './api';
+import { ApiError, captureDay, displayTimestamp, displayZone, SESSION_EXPIRED, setDisplayZone, formatTime, parseTime, recordingLabel, requestJSON } from './api';
 import { AccountMenu, Brand, Feedback, Icon } from './foundation';
 import { AccountPage, AdminHeading, CamerasPage, ImportPage, ProcessingPage, RecordingsPage, SettingsPage, UsersPage, type AdminScreen } from './administration';
 import './administration.css';
@@ -126,7 +129,7 @@ function LoginScreen({ mode, sessionExpired, onSignedIn }: { mode: Exclude<AuthM
   );
 }
 
-function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Screen; navigate: (target: Screen) => void; signOut: () => void }) {
+function TopBar({ themeToggle, user, screen, navigate, signOut }: { themeToggle: React.ReactNode; user: User; screen: Screen; navigate: (target: Screen) => void; signOut: () => void }) {
   const admin = user.role === 'administrator';
   const { navigation, rail } = useNavigationRail(screen === 'camera' ? 'cameras' : screen);
   const link = (target: Screen, label: string, active: boolean, icon?: 'search' | 'camera' | 'clock', accessibleName?: string) =>
@@ -135,15 +138,23 @@ function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Scree
     </a>;
   return (
     <header className="topbar">
-      <Brand />
+      {echoEnabled ? <EchoBrand/> : <Brand />}
       <nav ref={navigation} className="main-nav" aria-label="Main navigation">
         <span ref={rail} className="jt-nav-rail" aria-hidden="true" />
+        {echoEnabled ? <>
+          {link('search','Search',screen === 'search','search','Search footage')}
+          {link('cameras','Cameras',screen === 'camera' || screen === 'cameras','camera')}
+          <a href="#/recordings" aria-label={admin ? 'Manage recordings' : 'Archive'} aria-current={['recordings','import','processing'].includes(screen)?'page':undefined}
+            onClick={e=>{e.preventDefault();navigate('recordings');}}><Glyph name="archive"/>Archive</a>
+        </> : <>
         {link('cameras', 'Cameras', screen === 'cameras' || screen === 'camera', 'camera')}
         {link('search', 'Search footage', screen === 'search', 'search')}
         {admin && link('recordings', 'Recordings', ['recordings', 'import', 'processing'].includes(screen), 'clock', 'Manage recordings')}
+        </>}
       </nav>
       <AccountMenu name={user.display_name} role={roleLabel(user.role)}>
         {link('account', 'Your account', screen === 'account')}
+        {echoEnabled && themeToggle}
         {link('settings', 'Settings', screen === 'settings')}
         {link('about', 'About', screen === 'about' || screen === 'evaluation')}
         <button type="button" onClick={signOut}>Sign out</button>
@@ -152,12 +163,24 @@ function TopBar({ user, screen, navigate, signOut }: { user: User; screen: Scree
   );
 }
 
-function SearchPage({
+function momentLabel(recording:Recording, seconds:number) {
+  const start=Date.parse(recording.capture_start ?? '');
+  if (!Number.isFinite(start) || !Number.isFinite(seconds)) return 'Capture time unknown';
+  const date=new Date(start + seconds*1000);
+  return Number.isFinite(date.getTime()) ? displayTimestamp(date.toISOString()) : 'Capture time unknown';
+}
+
+function EchoWrap({className,children}:{className:string;children:React.ReactNode}) {
+  return echoEnabled ? <div className={className}>{children}</div> : <>{children}</>;
+}
+
+function SearchPage({ recent, clearRecent, submitted,
   recordings, recordingsLoading, recordingsError, phase, results, selected, query, setQuery, camera, setCamera, videoId, setVideoId,
   startText, setStartText, endText, setEndText, error, setError, busy, onSearch, onClear, onSelect,
   playerError, clearPlayerError, onPlaybackError, emptyResultStatus, cameras, fromDay, toDay, setDates,
   profile, setProfile, saved, onOpenCamera, onReferenceImageSearch,
 }: {
+  recent:Recent[]; clearRecent:()=>void; submitted:string;
   recordings: Recording[]; recordingsLoading: boolean; recordingsError: string; phase: SearchPhase; results: Candidate[]; selected: Candidate | null;
   query: string; setQuery: (value: string) => void; camera: string; setCamera: (value: string) => void;
   videoId: string; setVideoId: (value: string) => void; startText: string; setStartText: (value: string) => void;
@@ -176,6 +199,10 @@ function SearchPage({
   const coverageGaps = useMemo(() => recordingCoverageGaps(recordings, 'indexed', 5000), [recordings]);
   const filteredRecordings = recordings.filter(row => (!camera || row.camera_id === camera) && capturesInRange(row, fromDay, toDay));
   const [filtersOpen, setFiltersOpen] = useState(Boolean(fromDay || toDay || startText || endText || profile));
+  const [labels,setLabels]=useState(false);
+  const [gapsOpen,setGapsOpen]=useState(false);
+  const home=phase==='idle';
+  const source=selected && recordingById.get(selected.video_id);
   const bounded = useRef(true);
   const resultList = useRef<HTMLOListElement>(null);
   const restored = useRef(false);
@@ -198,12 +225,16 @@ function SearchPage({
   const openedResult = useRef<Candidate | null>(null);
   useEffect(() => {
     if (!selected || selected === saved?.candidate || selected === openedResult.current) return;
+    if (echoEnabled && !openedResult.current && results[0]===selected) {
+      openedResult.current=selected;
+      return;
+    }
     openedResult.current = selected;
     if (window.matchMedia('(max-width: 860px)').matches) {
       previewHeading.current?.focus({ preventScroll: true });
       previewHeading.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
     }
-  }, [selected, saved]);
+  }, [selected, saved, results]);
   const previewWindow = selected ? localWindow(selected.start_seconds, selected.end_seconds, previewDuration) : undefined;
   const selectedEvidence = selected ? evidenceFor(selected) : [];
   const crop = selectedEvidence.find((item) => item.variant === 'crop' && item.evidence_url)
@@ -213,38 +244,55 @@ function SearchPage({
     const video = playerRef.current;
     if (!selected || !video || !selected.playback_url || playerError) return;
     bounded.current = true;
-    setPreviewTime(selected.start_seconds);
+    setPreviewTime(echoEnabled ? 0 : selected.start_seconds);
     setPreviewDuration(0);
     setPreviewPlaying(false);
-    setPreviewNotice('');
+    setPreviewNotice(echoEnabled ? 'Loading recorded footage…' : '');
+    let cancelPosition: (()=>void) | undefined;
     const seekAndPlay = () => {
-      setPreviewDuration(Number.isFinite(video.duration) ? video.duration : 0);
+      const duration = echoEnabled && source?.duration_seconds ? source.duration_seconds : video.duration;
+      setPreviewDuration(Number.isFinite(duration) ? duration : 0);
       const resume = saved?.candidate === selected;
-      const matchWindow = localWindow(selected.start_seconds, selected.end_seconds, video.duration);
-      const target = resume ? boundPlaybackTime(saved.position, video.duration) : matchWindow?.start;
+      const matchWindow = localWindow(selected.start_seconds, selected.end_seconds, duration);
+      const target = resume ? boundPlaybackTime(saved.position, duration) : matchWindow?.start;
+      if (echoEnabled && target !== undefined && matchWindow) {
+        cancelPosition=positionPreview(video,target,!resume,setPreviewNotice);
+        return;
+      }
       if (target !== undefined) video.currentTime = target;
       if (matchWindow && !resume) void video.play().catch(() => undefined);
       if (!matchWindow) setPreviewNotice('The search interval is outside this recording. Surrounding footage remains available.');
     };
     if (video.readyState >= HTMLMediaElement.HAVE_METADATA) seekAndPlay();
     else video.addEventListener('loadedmetadata', seekAndPlay, { once: true });
-    return () => video.removeEventListener('loadedmetadata', seekAndPlay);
+    return () => { cancelPosition?.(); video.removeEventListener('loadedmetadata', seekAndPlay); };
   }, [selected, playerError, saved]);
 
   const replay = () => {
     const video = playerRef.current;
     clearPlayerError();
     if (!video || !selected || video.readyState === 0) return;
-    const matchWindow = localWindow(selected.start_seconds, selected.end_seconds, video.duration);
+    const matchWindow = localWindow(selected.start_seconds, selected.end_seconds, echoEnabled ? previewDuration : video.duration);
     if (!matchWindow) return;
     bounded.current = true;
     video.currentTime = matchWindow.start;
     void video.play().catch(() => undefined);
   };
 
+  const gaps = <>
+      {echoEnabled && coverageGaps.length>0 && <button type="button" className="echo-gaps" aria-expanded={gapsOpen} onClick={()=>setGapsOpen(!gapsOpen)}>{gapsOpen?'Hide':'Review'} indexed coverage gaps ({coverageGaps.length})</button>}
+      {coverageGaps.length > 0 && (!echoEnabled || gapsOpen) && <section className="coverage-gap-panel" role="region" aria-label="Indexed coverage gaps">
+        <div className="coverage-gap-heading"><span className="coverage-gap-mark" aria-hidden="true">↗</span><div><h2>Gaps between indexed recordings</h2><p>The indexed portions of available dated recordings leave these intervals uncovered.</p></div></div>
+        <ul>{coverageGaps.map((gap) => <li key={`${gap.cameraId}-${gap.startsAt}`}><strong>{cameraName(gap.cameraId)}</strong><span>{formatUtcTimestamp(gap.startsAt)} – {formatUtcTimestamp(gap.endsAt)}</span><small>{formatGapDuration(gap.endsAt - gap.startsAt)}</small></li>)}</ul>
+        <p className="coverage-gap-note">Times are UTC. Indexed gaps describe search coverage. Segment timestamps do not confirm continuous capture.</p>
+      </section>}
+
+  </>;
+
   return (
-    <main className="page-wrap search-page">
-      <div className="page-heading search-heading">
+    <main className="page-wrap search-page" data-view={echoEnabled ? (home?'home':'results') : undefined}>
+      {echoEnabled && home && <EchoBrand hero/>}
+      <div className={echoEnabled ? 'jt-sr-only':'page-heading search-heading'}>
         <div><p className="eyebrow">Visual search</p><h1>Find a missing object.</h1><p className="search-description">Describe an object and review possible matches in recorded footage.</p></div>
       </div>
 
@@ -253,18 +301,21 @@ function SearchPage({
           <label className="query-field">
             <span className="jt-sr-only">Describe what you are looking for</span>
             <Icon name="search" />
-            <input value={query} onChange={(e) => { setQuery(e.target.value); setError(''); }} placeholder="For example, a dark backpack beside a bench" required maxLength={1000} />
+            <input value={query} onChange={(e) => { setQuery(e.target.value); setError(''); }} placeholder={echoEnabled?'Describe an object…':'For example, a dark backpack beside a bench'} required maxLength={1000} />
           </label>
-          <select aria-label="Camera" value={camera} onChange={(e) => { setCamera(e.target.value); setVideoId(''); }}><option value="">All cameras</option>{cameraIds.map((id) => <option key={id} value={id}>{cameraName(id)}</option>)}</select>
-          <select aria-label="Recording" value={videoId} onChange={(e) => setVideoId(e.target.value)}><option value="">All recordings</option>{filteredRecordings.map((row) => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}</option>)}</select>
-          <button className="button button-primary search-button" type="submit" disabled={busy}>{busy ? 'Searching…' : 'Search footage'}</button>
+          <EchoWrap className="echo-filter">{echoEnabled && <><Icon name="camera"/><span>Camera</span><Glyph name="arrow"/></>}
+            <select aria-label="Camera" value={camera} onChange={(e) => { setCamera(e.target.value); setVideoId(''); }}><option value="">All cameras</option>{cameraIds.map((id) => <option key={id} value={id}>{cameraName(id)}</option>)}</select></EchoWrap>
+          <EchoWrap className="echo-filter">{echoEnabled && <><Glyph name="archive"/><span>Recording</span><Glyph name="arrow"/></>}
+            <select aria-label="Recording" value={videoId} onChange={(e) => setVideoId(e.target.value)}><option value="">All recordings</option>{filteredRecordings.map((row) => <option key={row.video_id} value={row.video_id}>{recordingLabel(row)}</option>)}</select></EchoWrap>
+          <button className="button button-primary search-button" type="submit" disabled={!echoEnabled && busy} aria-label={echoEnabled?'Search footage':undefined}>{echoEnabled ? (home ? <><span>Enter</span> <Glyph name="enter"/></> : 'Search') : (busy ? 'Searching…' : 'Search footage')}</button>
         </div>
-        <div className="search-suggestions" aria-label="Example searches">
+          {echoEnabled && !home && <button type="button" className="echo-reset" aria-label="New search" onClick={onClear}><Glyph name="close"/></button>}
+        {!echoEnabled && <div className="search-suggestions" aria-label="Example searches">
           {['Black backpack', 'Water bottle', 'Bag beside a chair'].map(example => <button key={example} type="button" className="text-button"
             onClick={() => { setQuery(example); setError(''); }}>{example}</button>)}
-        </div>
+        </div>}
         <details className="search-options" open={filtersOpen} onToggle={event => setFiltersOpen(event.currentTarget.open)}>
-          <summary>Dates, clip time and search profile</summary>
+          <summary>{echoEnabled && <><Glyph name="date"/><span>Date range</span><b>{fromDay || toDay ? 'Custom dates':'All dates'}</b><Glyph name="arrow"/></>}<span className={echoEnabled?'echo-more':''}>Dates, clip time and search profile</span></summary>
           <div className="filters-row">
             <label>Capture date from<input type="date" value={fromDay} onChange={event => setDates(event.target.value, toDay)} /></label>
             <label>Capture date to<input type="date" value={toDay} onChange={event => setDates(fromDay, event.target.value)} /></label>
@@ -295,12 +346,9 @@ function SearchPage({
         </details>
       </form>
 
-      {coverageGaps.length > 0 && <section className="coverage-gap-panel" role="region" aria-label="Indexed coverage gaps">
-        <div className="coverage-gap-heading"><span className="coverage-gap-mark" aria-hidden="true">↗</span><div><h2>Gaps between indexed recordings</h2><p>The indexed portions of available dated recordings leave these intervals uncovered.</p></div></div>
-        <ul>{coverageGaps.map((gap) => <li key={`${gap.cameraId}-${gap.startsAt}`}><strong>{cameraName(gap.cameraId)}</strong><span>{formatUtcTimestamp(gap.startsAt)} – {formatUtcTimestamp(gap.endsAt)}</span><small>{formatGapDuration(gap.endsAt - gap.startsAt)}</small></li>)}</ul>
-        <p className="coverage-gap-note">Times are UTC. Indexed gaps describe search coverage. Segment timestamps do not confirm continuous capture.</p>
-      </section>}
-
+      {echoEnabled && home && <Suggestions recent={recent} clear={clearRecent} choose={value=>{setQuery(value);setError('');}}/>}
+      {echoEnabled && !home && submitted && submitted!==query.trim() && <p className="echo-applied">Submitted search · {submitted}</p>}
+      {!echoEnabled && gaps}
       {error && (phase === 'restricted' ? <Feedback kind="restricted" title="Search access restricted">{error}</Feedback>
         : <Feedback kind="error">{error}</Feedback>)}
       {phase === 'loading' && <Feedback kind="loading">Searching indexed recordings…</Feedback>}
@@ -309,7 +357,7 @@ function SearchPage({
       {phase === 'idle' && !recordingsLoading && !recordingsError && (recordings.length === 0
         ? <Feedback kind="empty" title="No recordings available">There are no recordings in the catalogue your account can access.</Feedback>
         : recordings.some((recording) => recording.indexed)
-          ? <Feedback kind="empty" title="Start with what you remember">Try “a person carrying a blue case”. Add a camera or time range if you know it.</Feedback>
+          ? echoEnabled ? null : <Feedback kind="empty" title="Start with what you remember">Try “a person carrying a blue case”. Add a camera or time range if you know it.</Feedback>
           : <Feedback kind="empty" title="No indexed recordings available">Search looks for matches in indexed footage your account can access.</Feedback>)}
       {phase === 'empty' && <Feedback kind="empty" title={emptySearchCopy[emptyResultStatus][0]} action={<button type="button" className="button button-secondary" onClick={onClear}>Clear filters</button>}>{emptySearchCopy[emptyResultStatus][1]}</Feedback>}
       {phase === 'results' && <section className="results-layout" aria-label="Search results and playback">
@@ -326,7 +374,7 @@ function SearchPage({
                 <article className={`result-card${active ? ' result-card-selected' : ''}`}>
                   <button className="result-select" onClick={() => onSelect(candidate)} aria-label={`${cameraName(candidate.camera_id)} from ${formatTime(candidate.start_seconds)} to ${formatTime(candidate.end_seconds)}, select possible match`} aria-pressed={active}>
                     {evidence?.evidence_url ? <img className="result-thumb" src={evidence.evidence_url} alt="" loading="lazy" /> : <span className="result-thumb result-thumb-placeholder" aria-hidden="true"><Icon name="camera" /></span>}
-                    <span className="result-copy"><strong>{cameraName(candidate.camera_id)}</strong><span>{formatTime(candidate.start_seconds)} – {formatTime(candidate.end_seconds)}{candidate.match_outcome ? ` · ${outcomeLabels[candidate.match_outcome]}` : ''}</span><small>{recording ? recordingLabel(recording) : "Capture time unknown"}</small></span>
+                    <span className="result-copy"><strong>{echoEnabled && <em>#{index+1}</em>}{cameraName(candidate.camera_id)}</strong><span>{formatTime(candidate.start_seconds)} – {formatTime(candidate.end_seconds)}{candidate.match_outcome ? ` · ${outcomeLabels[candidate.match_outcome]}` : ''}</span><small>{recording ? (echoEnabled ? momentLabel(recording,candidate.start_seconds) : recordingLabel(recording)) : "Capture time unknown"}</small>{echoEnabled && <small>Relevance rank {index+1}</small>}</span>
                     <span className="result-open" aria-hidden="true">↗</span>
                   </button>
                 </article>
@@ -337,14 +385,14 @@ function SearchPage({
 
         <section className="player-column" aria-label="Selected footage" role="region">
           {selected ? <>
-            <div className="player-heading"><div><h2 ref={previewHeading} tabIndex={-1}>{cameraName(selected.camera_id)}</h2>{recordingById.get(selected.video_id) && <p className="search-filter-note">{recordingLabel(recordingById.get(selected.video_id)!)}</p>}</div><span className="clip-range">{formatTime(selected.start_seconds)} <span>to</span> {formatTime(selected.end_seconds)} <span>in recording</span></span></div>
-            {selected.playback_url && !playerError ? <div className="jt-search-preview" ref={previewSurface}><video
+            <div className="player-heading"><div><h2 ref={previewHeading} tabIndex={-1}>{cameraName(selected.camera_id)}</h2>{recordingById.get(selected.video_id) && <p className="search-filter-note">{echoEnabled && source ? momentLabel(source,selected.start_seconds) : recordingLabel(recordingById.get(selected.video_id)!)}</p>}</div><span className="clip-range">{formatTime(selected.start_seconds)} <span>to</span> {formatTime(selected.end_seconds)} <span>in recording</span></span></div>
+            {selected.playback_url && !playerError ? <div className="jt-search-preview" ref={previewSurface}><EchoWrap className="echo-frame"><video
               key={selected.playback_url + ':' + selected.start_seconds + ':' + selected.end_seconds}
               ref={playerRef}
               className="recording-player"
               src={selected.playback_url}
               playsInline
-              preload="metadata"
+              preload={echoEnabled?'auto':'metadata'}
               aria-label={`Recording from camera ${selected.camera_id}`}
               onError={onPlaybackError}
               onPlay={() => setPreviewPlaying(true)} onPause={() => setPreviewPlaying(false)}
@@ -359,6 +407,9 @@ function SearchPage({
                 }
               }}
             />
+              {echoEnabled && labels && source?.media_id && source.camera_id===selected.camera_id && source.playback_url===selected.playback_url &&
+                <PreviewLabels key={selected.playback_url+':'+selected.start_seconds+':'+selected.end_seconds} player={playerRef} recording={source} candidate={selected}/>}
+              </EchoWrap>
               <div className="jt-transport jt-preview-transport">
                 <button type="button" aria-label="Previous result boundary" disabled={!previewWindow}
                   onClick={() => { if (playerRef.current && previewWindow) playerRef.current.currentTime = previewWindow.start; }}>‹</button>
@@ -393,7 +444,10 @@ function SearchPage({
               </div>
               {previewNotice && <p className="jt-transport-message" role="status">{previewNotice}</p>}
             </div> : <div className="player-unavailable" role="status"><span aria-hidden="true">▣</span><strong>Playback unavailable</strong><p>The candidate is still selected. Check that this recording is available, then try again.</p><button className="button button-secondary" onClick={replay}>Try again</button></div>}
-            <div className="player-actions"><button className="button button-secondary" onClick={replay} disabled={!selected.playback_url}><span aria-hidden="true">↻</span> Replay this clip</button><button className="text-button" onClick={() => { const video = playerRef.current; if (video) { bounded.current = false; void video.play().catch(() => undefined); } }}>Play surrounding footage</button>
+            {echoEnabled && <Samples times={selectedEvidence.flatMap(item=>item.timestamp_seconds===undefined?[]:[item.timestamp_seconds])}
+              duration={previewDuration} position={previewTime} seek={time=>{if(playerRef.current){bounded.current=false;playerRef.current.currentTime=time;}}}/>}
+            <div className="player-actions">{echoEnabled && source?.media_id && source.camera_id===selected.camera_id && source.playback_url===selected.playback_url && selected.playback_url && !playerError &&
+              <button type="button" className="button button-secondary" aria-pressed={labels} onClick={()=>setLabels(!labels)}>{labels?'Hide':'Show'} recorded labels</button>}<button className="button button-secondary" onClick={replay} disabled={!selected.playback_url}><span aria-hidden="true">↻</span> Replay this clip</button><button className="text-button" onClick={() => { const video = playerRef.current; if (video) { bounded.current = false; void video.play().catch(() => undefined); } }}>Play surrounding footage</button>
               <button className="button button-secondary" disabled={!selected.playback_url} onClick={() => {
                 const video = playerRef.current;
                 onOpenCamera({ candidate: selected, position: video && video.readyState > 1 && !video.seeking ? video.currentTime : selected.start_seconds,
@@ -403,12 +457,16 @@ function SearchPage({
             <div className="object-preview">
               {crop?.evidence_url ? <img src={crop.evidence_url} alt={crop.variant === "crop" ? "Object preview from the selected clip" : "Frame preview from the selected clip"} loading="lazy" /> : <div className="object-placeholder" aria-hidden="true">Frame evidence</div>}
               <div><p className="eyebrow">VISUAL EVIDENCE</p><h3>{crop?.variant === "crop" ? "Object preview" : "Frame evidence"}</h3><p>{crop?.timestamp_seconds === undefined ? "Review the recording for supporting footage." : "Sampled at " + formatTime(crop.timestamp_seconds) + " within the recording."}</p></div>
+              {echoEnabled && <><div><small>Camera</small><strong>{cameraName(selected.camera_id)}</strong></div>
+              <div><small>In recording</small><strong>{formatTime(selected.start_seconds)} – {formatTime(selected.end_seconds)}</strong></div>
+              <div><small>Relevance</small><strong>Rank {results.indexOf(selected)+1}</strong></div></>}
             </div>
             <details className="evidence-details"><summary>Recording and match details</summary>{recordingById.get(selected.video_id)?.filename && <p>{recordingById.get(selected.video_id)?.filename}</p>}{selected.match_outcome && <p><strong>Outcome:</strong> {outcomeLabels[selected.match_outcome]}{selected.quality_tier ? ` · Visual quality: ${selected.quality_tier}` : ''}</p>}{selected.evidence_hits && selected.evidence_hits.length > 0 && <p><strong>Corroborated evidence:</strong> {selected.evidence_hits.join(', ')}</p>}<ul>{selectedEvidence.map((item, index) => <li key={`${item.frame_index ?? item.timestamp_seconds}-${index}`}><strong>{item.variant === 'crop' ? 'Detector crop' : item.description ? 'Reviewed description' : 'Full-frame sample'}</strong><span>{item.timestamp_seconds !== undefined ? ` · ${formatTime(item.timestamp_seconds)}` : ''}</span>{item.description && <p>{item.description}</p>}</li>)}</ul></details>
           </> : <div className="player-empty"><div className="player-placeholder-mark" aria-hidden="true">▶</div><p>Select a possible match to review its original recording.</p></div>}
         </section>
         <p className="ranking-note">Possible matches are ranked suggestions. A search result does not establish a recorded detection.</p>
       </section>}
+      {echoEnabled && gaps}
       <p className="page-footnote">A result helps you review a recording. It does not identify a person or establish what happened.</p>
     </main>
   );
@@ -481,6 +539,15 @@ function CropSearchSetting() {
 }
 
 function App() {
+  const { theme, toggle } = useTheme();
+  const [recent,setRecent] = useState<Recent[]>([]);
+  const [submitted,setSubmitted] = useState('');
+  function remember(text:string) {
+    if (!echoEnabled) return;
+    setSubmitted(text);
+    const when=Date.now();
+    setRecent(items=>[{text,when},...items.filter(item=>item.text!==text)].slice(0,5));
+  }
   const [zone, setZone] = useState(displayZone);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('loading');
@@ -528,11 +595,12 @@ function App() {
   const navigate = useCallback((target: Screen) => {
     setScreen(target); setListError('');
     window.history.replaceState(null, '', `#/${target}`);
-    if (target !== 'search') { requestId.current?.abort(); setSearchBusy(false); }
+    if (target !== 'search') { requestId.current?.abort(); setSearchBusy(false); if(echoEnabled) setPhase(p=>p==='loading'?'idle':p); }
   }, []);
 
   useEffect(() => {
     const onHash = () => {
+      if(echoEnabled && initialScreen()!=='search' && requestId.current){ requestId.current.abort(); setSearchBusy(false); setPhase(p=>p==='loading'?'idle':p); }
       setCameraRouteId(cameraFromHash());
       setScreen(initialScreen());
     };
@@ -585,6 +653,9 @@ function App() {
     const start = parseTime(startText); const end = parseTime(endText);
     if (Number.isNaN(start) || Number.isNaN(end)) { setFormError('Enter time as MM:SS, for example 01:24.'); return; }
     if (start !== undefined && end !== undefined && end <= start) { setFormError('End time must be after the start time.'); return; }
+    if (echoEnabled && profile==='fine-grained' && (startText || endText)) {
+      setFormError('Clip times are unavailable for fine-grained search. Clear the times or choose another evidence source.'); return;
+    }
     if (fromDay && toDay && fromDay > toDay) { setFormError('The last capture date must be on or after the first.'); return; }
     if ((fromDay || toDay) && !recordings.some(row => row.video_id === videoId && (!camera || row.camera_id === camera) && capturesInRange(row, fromDay, toDay))) {
       setFormError('Choose a recording within the capture dates before searching.'); return;
@@ -593,6 +664,7 @@ function App() {
     setSavedSearch(null);
     const controller = new AbortController(); requestId.current = controller;
     setSearchBusy(true); setPhase('loading'); setResults([]); setSelected(null); setPlayerError(false);
+    remember(cleanQuery);
     const body: Record<string, string | number | string[]> = { query: cleanQuery, mode: 'hybrid', limit: 10 };
     if (profile) body.semantic_sources = profile.split(',');
     if (camera) body.camera_id = camera;
@@ -629,6 +701,7 @@ function App() {
           };
         });
         setResults(mapped);
+        if (echoEnabled) setSelected(mapped[0] ?? null);
         setEmptyResultStatus(
           payload.overall_outcome === 'insufficient_visual_detail'
             ? 'insufficient_visual_detail'
@@ -640,6 +713,7 @@ function App() {
       const payload = await requestJSON<SearchResponse>('/api/search', { method: 'POST', body: JSON.stringify(body), signal: controller.signal });
       if (controller.signal.aborted || requestId.current !== controller) return;
       setResults(payload.results);
+      if (echoEnabled) setSelected(payload.results[0] ?? null);
       const scope = recordings.filter(row => (!camera || row.camera_id === camera) && (!videoId || row.video_id === videoId));
       const hasNoIndex = !profile && !listError && !listLoading && scope.length > 0 && scope.every(row => row.indexed === false);
       const status = payload.result_status === 'matches' ? 'no_candidates' : payload.result_status;
@@ -660,11 +734,15 @@ function App() {
   }
 
   async function submitReferenceImageSearch(file: File) {
+    if (echoEnabled && (startText || endText || ((fromDay || toDay) && !videoId))) {
+      setFormError('For a photo search, select a recording for any date filter and clear clip times.'); return;
+    }
     setFormError('');
     requestId.current?.abort();
     setSavedSearch(null);
     const controller = new AbortController(); requestId.current = controller;
     setSearchBusy(true); setPhase('loading'); setResults([]); setSelected(null); setPlayerError(false);
+    if (echoEnabled) setSubmitted('Reference photo');
     const form = new FormData();
     form.append('image', file);
     if (camera) form.append('camera_id', camera);
@@ -695,6 +773,7 @@ function App() {
         };
       });
       setResults(mapped);
+      if (echoEnabled) setSelected(mapped[0] ?? null);
       setEmptyResultStatus('no_reliable_match');
       setPhase(mapped.length ? 'results' : 'empty');
     } catch (cause) {
@@ -720,7 +799,7 @@ function App() {
   useEffect(() => {
     if (!user) return;
     function expire() {
-      setUser(null); setAuthMode('login'); setSessionExpired(true);
+      setRecent([]); setSubmitted(''); setUser(null); setAuthMode('login'); setSessionExpired(true);
       setRecordings([]); setCameras([]); setJobs([]); setUsers([]); setImportMessage('');
       clearSearch();
     }
@@ -730,7 +809,7 @@ function App() {
 
   async function signOut() {
     try { await requestJSON('/api/logout', { method: 'POST' }); } catch { /* Cookie expiry remains enforced by the server. */ }
-    setUser(null); setAuthMode('login'); setSessionExpired(false); navigate('search'); setRecordings([]); setCameras([]); setJobs([]); setUsers([]); setImportMessage(''); clearSearch();
+    setRecent([]); setSubmitted(''); setUser(null); setAuthMode('login'); setSessionExpired(false); navigate('search'); setRecordings([]); setCameras([]); setJobs([]); setUsers([]); setImportMessage(''); clearSearch();
   }
 
   async function loadManagementList(target: Screen) {
@@ -770,8 +849,8 @@ function App() {
     setSavedSearch(null); setSelected(candidate); setPlayerError(false);
   };
 
-  return <div className="app-shell">
-    <TopBar user={user} screen={screen} navigate={openScreen} signOut={() => { void signOut(); }} />
+  return <div className={echoEnabled ? 'app-shell echo' : 'app-shell'} data-theme={echoEnabled?theme:undefined} data-screen={echoEnabled?screen:undefined}>
+    <TopBar themeToggle={toggle} user={user} screen={screen} navigate={openScreen} signOut={() => { void signOut(); }} />
     {screen === 'cameras' && <CameraDirectory catalog={surveillance} query={directoryQuery} setQuery={setDirectoryQuery}
       location={directorySite} setLocation={setDirectorySite} onOpen={(id, rect) => setCameraOrigin({ id, rect })} />}
     {screen === 'camera' && <CameraWorkspace key={cameraRouteId} id={cameraRouteId} catalog={surveillance}
@@ -789,7 +868,7 @@ function App() {
       setSavedSearch(null); setFromDay(''); setToDay(''); setCamera(cameraId); setVideoId(''); setSelected(null); setResults([]); setPhase('idle'); setFormError('');
       openScreen('search');
     }} />}
-    {screen === 'search' && <SearchPage cameras={cameras} fromDay={fromDay} toDay={toDay} profile={profile} setProfile={setProfile}
+    {screen === 'search' && <SearchPage recent={recent} clearRecent={()=>setRecent([])} submitted={submitted} cameras={cameras} fromDay={fromDay} toDay={toDay} profile={profile} setProfile={setProfile}
       setDates={(from, to) => { setFromDay(from); setToDay(to); setVideoId(''); setFormError(''); }}
       saved={savedSearch} onOpenCamera={(state) => {
         setSavedSearch(state); cameraPosition.current = state.position; setCameraOrigin(null);

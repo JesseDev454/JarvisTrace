@@ -206,6 +206,7 @@ test('shows a measured gap between indexed camera segments without claiming cont
   await page.route('**/api/recordings', (route) => route.fulfill({ json: { recordings: segments, unavailable_sources: 0 } }));
   await page.reload();
 
+  if (process.env.VITE_ECHO_V2 === '1') await page.getByRole('button',{name:/Review indexed coverage gaps/}).click();
   const coverage = page.getByRole('region', { name: 'Indexed coverage gaps' });
   await expect(coverage).toContainText('CAM-TEST');
   await expect(coverage).toContainText('2026-11-19 20:06:48 UTC');
@@ -908,3 +909,98 @@ test('supports fine-grained hybrid search, calibrated outcomes, abstention and r
   });
   await expect(page.getByRole('button', { name: /Waiting room.*select possible match/i })).toContainText('Possible match');
 });
+
+if (process.env.VITE_ECHO_V2 === '1') {
+  test('ECHO shell switches theme and preserves session-only history', async ({page}) => {
+    await expect(page.getByText('Visual intelligence system')).toBeVisible();
+    await page.locator('summary[aria-label=Account]').click();
+    await page.getByRole('button',{name:'Use light theme'}).click();
+    await page.reload();
+    await expect(page.locator('.echo')).toHaveAttribute('data-theme','light');
+    await page.getByLabel('Describe what you are looking for').fill('blue travel case');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading',{name:'Possible matches'})).toBeVisible();
+    await page.getByRole('button',{name:'New search'}).click();
+    await expect(page.getByText('blue travel case')).toBeVisible();
+    await page.getByRole('button',{name:'Clear all'}).click();
+    await expect(page.getByText('blue travel case')).toHaveCount(0);
+  });
+
+  test('ECHO newest submission owns the result thumbnail and playback', async ({page}) => {
+    await page.route('**/media/opaque-demo-02',route=>route.fulfill({body:tinyVideo,contentType:'video/mp4'}));
+    await page.route('**/evidence/new',route=>route.fulfill({body:'<svg xmlns="http://www.w3.org/2000/svg"/>',contentType:'image/svg+xml'}));
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {release = resolve;});
+    await page.route('**/api/search',async route=>{
+      if(route.request().postDataJSON().query==='first') {
+        await held;
+        return fulfillSearch(route,{results:[match]});
+      }
+      return fulfillSearch(route,{results:[{...match, video_id:'demo02',camera_id:'G508',playback_url:'/media/opaque-demo-02',
+        channels:{visual:{rank:1,evidence:[{variant:'frame',evidence_url:'/evidence/new'}]}}}]});
+    });
+    const input = page.getByLabel('Describe what you are looking for');
+    await input.fill('first');
+    await Promise.all([page.waitForRequest('**/api/search'),input.press('Enter')]);
+    await input.fill('second');
+    await input.press('Enter');
+    try {
+      await expect(page.locator('video')).toHaveAttribute('src','/media/opaque-demo-02');
+    } finally {release();}
+    await page.waitForLoadState('networkidle');
+    await expect(page.locator('.result-thumb')).toHaveAttribute('src','/evidence/new');
+    await expect(page.locator('video')).toHaveAttribute('src','/media/opaque-demo-02');
+    await expect(page.locator('.result-select')).toHaveAccessibleName(/Reception/);
+  });
+}
+
+if (process.env.VITE_ECHO_V2 === '1') {
+  test('ECHO retries a clamped initial preview seek and stops when the requested frame is reached', async ({page})=>{
+    await page.addInitScript(()=>{
+      const time=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime')!;
+      let first=true;
+      Object.defineProperty(HTMLMediaElement.prototype,'currentTime',{
+        ...time,set(value:number){time.set!.call(this, first && value>.5 ? .2 : value);first=false;}
+      });
+    });
+    await page.route('**/api/search',route=>fulfillSearch(route,{results:[{...match,start_seconds:.6,end_seconds:.9}]}));
+    await page.reload();
+    const field=page.getByLabel('Describe what you are looking for');
+    await field.fill('phone');
+    await field.press('Enter');
+    await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.currentTime)).toBeCloseTo(.6,2);
+  });
+}
+
+if (process.env.VITE_ECHO_V2 === '1') {
+  test('ECHO hides unverified labels and clears the overlay immediately on seek', async ({page})=>{
+    await page.addInitScript(()=>{
+      Object.defineProperty(HTMLVideoElement.prototype,'requestVideoFrameCallback',{configurable:true,
+        value(this:HTMLVideoElement,fn:VideoFrameRequestCallback){
+          (this as HTMLVideoElement & {show:VideoFrameRequestCallback}).show=fn;
+          return 1;
+        }});
+      Object.defineProperty(HTMLVideoElement.prototype,'cancelVideoFrameCallback',{configurable:true,value(){}});
+    });
+    await page.route('**/api/search',route=>fulfillSearch(route,{results:[{...match,start_seconds:0,end_seconds:1}]}));
+    await page.route('**/api/recording-history/opaque-demo-01',route=>route.fulfill({json:{
+      recording_id:'demo01',camera_id:'G507',presentation_timestamps:{0:0,1:.2},
+      histories:{a:{category:'bag',trajectory:[{frame:0,seconds:0,box:[1,1,9,9]}]},
+        b:{category:'wrong',trajectory:[{frame:1,seconds:0,box:[1,1,9,9]}]}}
+    }}));
+    await page.reload();
+    const field=page.getByLabel('Describe what you are looking for');
+    await field.fill('bag'); await field.press('Enter');
+    const v=page.locator('video');
+    await expect.poll(()=>v.evaluate((video:HTMLVideoElement)=>video.readyState)).toBeGreaterThanOrEqual(2);
+    await page.getByRole('button',{name:'Show recorded labels'}).click();
+    await expect(page.getByText('Play to verify the displayed frame')).toBeVisible();
+    await v.evaluate((video:HTMLVideoElement)=>{
+      (video as HTMLVideoElement & {show:VideoFrameRequestCallback}).show(0,
+        {mediaTime:0,width:video.videoWidth,height:video.videoHeight} as VideoFrameCallbackMetadata);
+    });
+    await expect(page.locator('.echo-labels')).toHaveText('bag');
+    await v.evaluate(el=>el.dispatchEvent(new Event('seeking')));
+    await expect(page.locator('.echo-labels')).toBeHidden();
+  });
+}

@@ -10,3 +10,4 @@ import './timeline.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('Application root element is missing');
 createRoot(root).render(<App />);
+if (import.meta.env.VITE_ECHO_V2 === '1') void import('./echo/echo.css');

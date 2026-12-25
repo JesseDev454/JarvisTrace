@@ -137,3 +137,18 @@ export interface EvaluationSummary {
   absent_item_queries_returning_candidates: string;
   warning: string;
 }
+
+export interface ClipCollection { id: string; name: string; count: number }
+export interface SavedClip {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  video_id: string;
+  media_id: string | null;
+  start_ms: number;
+  end_ms: number;
+  capture_start: string | null;
+  note: string;
+  available: boolean;
+}
+export type CollectionDetail = Pick<ClipCollection,'name'|'id'> & { clips: SavedClip[] };

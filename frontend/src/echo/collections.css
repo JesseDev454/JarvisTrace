@@ -1,0 +1,68 @@
+.ec-page {width:94%;max-width:1600px;margin:20px auto 80px;color:var(--ink)}
+.ec-page h1 {font-size:clamp(28px,2.7vw,40px);line-height:1.15;letter-spacing:-.035em;margin:0}
+.ec-page h2,.ec-dialog h2 {font-size:21px;line-height:1.3;margin:0;display:flex;gap:12px;align-items:center;overflow-wrap:anywhere}
+.ec-page h3 {font-size:16px;padding-top:18px;border-top:1px solid var(--line);margin:20px 0 12px}
+.ec-page .jt-icon {color:var(--accent);width:20px;height:20px;flex:none}
+.ec-layout {display:grid;grid-template-columns:21% minmax(0,1fr) 18%;gap:16px;margin-top:26px}
+.ec-page p,.ec-dialog p {margin:6px 0 14px;color:var(--muted);overflow-wrap:anywhere}
+.ec-page .echo-panel {background:linear-gradient(115deg,var(--accent-light),transparent 40%),var(--paper);padding:clamp(12px,1.5vw,22px)}
+.ec-page :is(button,a),.ec-dialog button,.ec-saved {display:flex;align-items:center;gap:10px;min-height:44px;
+  background:transparent;border:1px solid var(--edge);border-radius:10px;padding:9px 12px;color:var(--ink);
+  text-decoration:none;text-align:left;font-size:14px;cursor:pointer;overflow-wrap:anywhere;transition:background var(--motion-control)}
+.ec-page button[aria-pressed=true],.ec-page .ec-primary,.ec-dialog .ec-primary {
+  background:var(--active);border-color:var(--accent);box-shadow:inset 0 0 12px var(--shade)}
+.ec-page :is(button,a):hover,.ec-dialog button:hover {background:var(--accent-light);border-color:var(--accent)}
+.ec-page :disabled {opacity:.65;cursor:default}
+.ec-page input,.ec-dialog :is(input,textarea,select) {border-radius:10px;padding:10px 12px;min-height:44px;min-width:0;
+  width:100%;background:var(--paper);color:var(--ink);border:1px solid var(--edge);font-size:16px}
+.ec-folders,.ec-actions {display:flex;flex-direction:column;gap:9px}
+.ec-folders input {margin-bottom:10px}
+.ec-folders button {border-color:transparent}
+.ec-folders button small {margin-left:auto}
+.ec-folders button:last-child {margin-top:auto;align-self:start;border-color:var(--line)}
+.ec-content h2 {font-size:clamp(20px,1.7vw,28px)}
+.ec-grid {display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(156px,100%),1fr))}
+.ec-grid button {display:grid;grid-template-columns:minmax(0,1fr);align-content:start;overflow:hidden;padding:0 0 10px;gap:5px;max-width:300px}
+.ec-grid strong,.ec-grid button>small {padding:0 10px}
+.ec-image {display:grid;place-items:center;aspect-ratio:16/10;position:relative;background:#090b0d;color:white;margin-bottom:6px}
+.ec-image img {position:absolute;width:100%;height:100%;object-fit:contain}
+.ec-image small {position:absolute;bottom:5px;right:6px;background:#101317df;border-radius:5px;padding:2px 5px}
+.ec-track {display:flex;overflow:auto;gap:8px;padding:7px}
+.ec-track button {display:grid;flex:1 0 150px;font-size:13px;gap:4px;border-color:transparent}
+.ec-track button:before {content:'';width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.ec-track small,.ec-grid button>small {color:var(--muted)}
+.ec-note {white-space:pre-wrap}
+.ec-dialog {width:min(470px,94vw);max-height:90dvh;overflow:auto;margin:auto;background:var(--paper);color:var(--ink);
+  border:1px solid var(--edge);padding:22px;border-radius:16px}
+.ec-dialog::backdrop {background:#030507b8}
+.ec-dialog form,.ec-dialog label {display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.ec-dialog label {font-size:14px;gap:5px}
+.ec-dialog footer,.ec-times {display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.ec-times label {flex:1 1 120px}
+.ec-dialog:has(video) {width:min(980px,96vw)}
+.ec-dialog video {width:100%;max-height:62vh;background:black}
+.echo .ec-saved {color:var(--accent);font-size:13px}
+@media(max-width:1120px) {
+ .ec-layout {grid-template-columns:27% minmax(0,1fr)}
+ .ec-actions {grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center}
+ .ec-actions p {margin:0}
+ .echo .topbar .main-nav a {padding-inline:9px;gap:6px}
+}
+@media(max-width:860px) {
+ .echo .topbar .echo-brand>i {display:none}
+ .echo .topbar .main-nav a {font-size:12px;padding-inline:6px}
+ .ec-layout {grid-template-columns:minmax(0,1fr)}
+ .ec-folders {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-height:235px;overflow:auto}
+ .ec-folders input {grid-column:1/-1;margin:0}
+ .ec-folders button {padding:6px;gap:5px}
+ .ec-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ec-actions h2,.ec-actions p {width:100%}
+}
+@media(max-width:680px) {
+ .echo .topbar nav.main-nav a {padding-inline:4px;font-size:12px}
+ .ec-dialog {padding:14px}
+}
+@media(max-width:359px) {
+ .echo .topbar nav.main-nav a {padding-inline:2px;font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){.ec-page :is(button,a),.ec-dialog button {transition:none}}

@@ -87,3 +87,7 @@ Search, themes, scoped recordings, preview labels and context return connected. 
 
 
 [2026-12-25 · ECHO V2 Stage 3](PHASE_REPORTS/ECHO_V2_3.md) — Recorded camera tiles, camera switcher, archive filters and protected preview linked to existing investigation. No Collections.
+
+## [ECHO V2 Stage 4](PHASE_REPORTS/ECHO_V2_4.md)
+
+ECHO V2 supports private collections, notes, chronological clip selection, move and protected playback. Sharing and file export are outside Stage 4.

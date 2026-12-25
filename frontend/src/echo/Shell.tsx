@@ -5,6 +5,8 @@ export const echoEnabled = import.meta.env.VITE_ECHO_V2 === '1';
 export type Recent = { text: string; when: number };
 
 const paths = {
+  folder: 'M3 5h7l2 2h9v13H3z',
+  layers: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
   archive: 'M3 4h18v4H3zM5 8v12h14V8M10 12h4',
   date: 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16',
   history: 'M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v6l4 2',

@@ -1,3 +1,4 @@
+import { Collections, SaveClip } from './echo/Collections';
 import { positionPreview } from './echo/preview';
 import { EchoBrand, Glyph, Suggestions, echoEnabled, useTheme, type Recent } from './echo/Shell';
 import { PreviewLabels, Samples } from './echo/Evidence';
@@ -11,7 +12,7 @@ import { AccountPage, AdminHeading, CamerasPage, ImportPage, ProcessingPage, Rec
 import './administration.css';
 import type { Camera, Candidate, EvaluationSummary, FineGrainedSearchResponse, Job, MatchOutcome, Recording, Role, SearchResponse, User } from './types';
 
-type Screen = AdminScreen | 'search' | 'cameras' | 'camera' | 'about' | 'evaluation';
+type Screen = AdminScreen | 'collections' | 'search' | 'cameras' | 'camera' | 'about' | 'evaluation';
 type AuthMode = 'loading' | 'login' | 'setup';
 type SearchPhase = 'idle' | 'loading' | 'results' | 'empty' | 'error' | 'restricted';
 type EmptySearchStatus = Exclude<SearchResponse['result_status'], 'matches'> | 'unindexed';
@@ -50,6 +51,7 @@ function roleLabel(role: Role): string {
 
 function initialScreen(): Screen {
   const value = window.location.hash.replace(/^#\/?/, '');
+  if (echoEnabled && value==='collections') return 'collections';
   if (value.startsWith('camera/')) return 'camera';
   return managementScreens.includes(value as Screen) || value === 'cameras' || value === 'about' || value === 'evaluation'
     ? value as Screen
@@ -144,6 +146,8 @@ function TopBar({ themeToggle, user, screen, navigate, signOut }: { themeToggle:
         {echoEnabled ? <>
           {link('search','Search',screen === 'search','search','Search footage')}
           {link('cameras','Cameras',screen === 'camera' || screen === 'cameras','camera')}
+          <a href="#/collections" aria-current={screen==='collections'?'page':undefined}
+            onClick={e=>{e.preventDefault();navigate('collections');}}><Glyph name="layers"/>Collections</a>
           <a href="#/recordings" aria-label={admin ? 'Manage recordings' : 'Archive'} aria-current={['recordings','import','processing'].includes(screen)?'page':undefined}
             onClick={e=>{e.preventDefault();navigate('recordings');}}><Glyph name="archive"/>Archive</a>
         </> : <>
@@ -448,7 +452,8 @@ function SearchPage({ recent, clearRecent, submitted,
             {echoEnabled && <Samples times={selectedEvidence.flatMap(item=>item.timestamp_seconds===undefined?[]:[item.timestamp_seconds])}
               duration={previewDuration} position={previewTime} seek={time=>{if(playerRef.current){bounded.current=false;playerRef.current.currentTime=time;}}}/>}
             <div className="player-actions">{echoEnabled && source?.media_id && source.camera_id===selected.camera_id && source.playback_url===selected.playback_url && selected.playback_url && !playerError &&
-              <><button type="button" className="button button-secondary" aria-pressed={highlight && !labels}
+              <><SaveClip key={JSON.stringify([source.media_id,selected.start_seconds,selected.end_seconds])} source={source} start={selected.start_seconds} end={selected.end_seconds}/>
+              <button type="button" className="button button-secondary" aria-pressed={highlight && !labels}
                 onClick={()=>{setLabels(false);setHighlight(labels || !highlight);}}>{highlight && !labels?'Hide':'Show'} object box</button>
               <button type="button" className="button button-secondary" aria-pressed={labels} onClick={()=>setLabels(!labels)}>{labels?'Hide':'Show'} recorded labels</button></>}<button className="button button-secondary" onClick={replay} disabled={!selected.playback_url}><span aria-hidden="true">↻</span> Replay this clip</button><button className="text-button" onClick={() => { const video = playerRef.current; if (video) { bounded.current = false; void video.play().catch(() => undefined); } }}>Play surrounding footage</button>
               <button className="button button-secondary" disabled={!selected.playback_url} onClick={() => {
@@ -861,6 +866,7 @@ function App() {
 
   return <div className={echoEnabled ? 'app-shell echo' : 'app-shell'} data-theme={echoEnabled?theme:undefined} data-screen={echoEnabled?screen:undefined}>
     <TopBar themeToggle={toggle} user={user} screen={screen} navigate={openScreen} signOut={() => { void signOut(); }} />
+    {echoEnabled && screen==='collections' && <Collections key={user.id}/>}
     {screen === 'cameras' && <CameraDirectory catalog={surveillance} query={directoryQuery} setQuery={setDirectoryQuery}
       location={directorySite} setLocation={setDirectorySite} onOpen={(id, rect) => setCameraOrigin({ id, rect })} />}
     {screen === 'camera' && <CameraWorkspace key={cameraRouteId} id={cameraRouteId} catalog={surveillance}

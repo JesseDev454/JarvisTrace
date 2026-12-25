@@ -81,3 +81,7 @@ Opt-in ECHO V2 Search Home and Results ready for local review on feature/echo-v2
 
 
 [2026-12-25 · ECHO V2 Stage 3](PHASE_REPORTS/ECHO_V2_3.md) — Opt-in camera directory, investigation and Archive ready for local visual review. Stage 4 paused.
+
+## [ECHO V2 Stage 4](PHASE_REPORTS/ECHO_V2_4.md)
+
+ECHO V2 Stage 4 is in local review on feature/echo-v2. Saved clips from Search and Cameras use private PostgreSQL collections. Stage 5 awaits approval.

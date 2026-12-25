@@ -1,26 +1,27 @@
+@import './collections.css';
 @import './media.css';
 /* ECHO V2. Share the palette across investigator routes only. */
-.echo .topbar, .echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings]) {
+.echo .topbar, .echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings],[data-screen=collections]) {
   color-scheme:dark; --canvas:#101317; --ink:#faf9f7; --muted:#d1cdca; --accent:#ebc89d;
   --accent-dark:#ffe0bf; --accent-light:#e2bd901c; --focus:var(--accent);
   --paper:#181b1f; --line:#ffffff26; --edge:#d8c5a640; --active:#493e34;
   --fill:#e7c49b; --button-text:#21190e; --shade:#ffd28b24; --wave:url('./logo.svg');
   color:var(--ink); background:var(--canvas);
 }
-.echo[data-theme=light] .topbar, .echo[data-theme=light]:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings]) {
+.echo[data-theme=light] .topbar, .echo[data-theme=light]:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings],[data-screen=collections]) {
   color-scheme:light; --canvas:#f7f3ee; --ink:#251f19; --muted:#584f47; --accent:#805932;
   --accent-dark:#513318; --accent-light:#aa794415; --paper:#fffdf9; --line:#4e301737;
   --edge:#aa8a6970; --active:#eaddce; --fill:#79532b; --button-text:white; --wave:url('./bronze.svg');
 }
-body:has(.echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings])) {background:#101317}
-body:has(.echo[data-theme=light]:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings])) {background:#f7f3ee}
+body:has(.echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings],[data-screen=collections])) {background:#101317}
+body:has(.echo[data-theme=light]:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings],[data-screen=collections])) {background:#f7f3ee}
 .echo {max-width:none}
 .echo :focus-visible {outline:2px solid var(--focus);outline-offset:3px}
 .echo .topbar {display:flex;align-items:center;gap:20px;min-height:clamp(66px,4.8vw,80px);padding:0 max(2vw,calc((100% - 1600px)/2));border:0;box-shadow:none;isolation:isolate}
-.echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings]) .topbar {position:relative;z-index:1;top:auto}
-.echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings]) .topbar:before {content:"";position:absolute;z-index:-1;pointer-events:none;inset:0 0 auto;height:clamp(128px,12vw,205px);background:url('./ceiling.svg') center top / auto 100% no-repeat;mask-image:linear-gradient(black 25%,transparent)}
+.echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings],[data-screen=collections]) .topbar {position:relative;z-index:1;top:auto}
+.echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings],[data-screen=collections]) .topbar:before {content:"";position:absolute;z-index:-1;pointer-events:none;inset:0 0 auto;height:clamp(128px,12vw,205px);background:url('./ceiling.svg') center top / auto 100% no-repeat;mask-image:linear-gradient(black 25%,transparent)}
 .echo[data-theme=light] .topbar:before {opacity:.09;mask-image:radial-gradient(ellipse at top,black,transparent 70%)}
-.echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings]) .topbar:has(details[open]) {z-index:5}
+.echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings],[data-screen=collections]) .topbar:has(details[open]) {z-index:5}
 .echo .query-field:after {display:none}
 .echo .wordmark small {text-transform:uppercase}
 .echo-brand i,.echo-hero i {display:block;transform:skewX(-11deg)}
@@ -178,7 +179,7 @@ body:has(.echo[data-theme=light]:is([data-screen=search],[data-screen=camera],[d
   .echo .topbar {display:grid;grid-template-columns:1fr auto;gap:6px;padding:6px 4%}
   .echo .topbar .main-nav {display:flex;grid-row:2;grid-column:1/-1;margin:0;justify-content:space-between}
   .echo .topbar .main-nav a {min-height:54px;padding:6px 12px;gap:4px;font-size:12px;flex-direction:column;justify-content:center;border-radius:14px}
-  .echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings]) .topbar:before {background-position:95% top;background-size:42% auto;opacity:.45}
+  .echo:is([data-screen=search],[data-screen=camera],[data-screen=cameras],[data-screen=recordings],[data-screen=collections]) .topbar:before {background-position:95% top;background-size:42% auto;opacity:.45}
   .echo .jt-account {grid-column:2;grid-row:1}
   .echo .echo-brand .wave {width:59px;height:48px}
   .echo .search-page {width:92%}

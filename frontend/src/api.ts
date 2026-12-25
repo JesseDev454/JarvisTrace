@@ -110,3 +110,22 @@ export function uploadRecording(body: FormData, progress: (percent: number | nul
     request.send(body);
   });
 }
+
+const folders = '/api/collections';
+const folderPath = (key:string) => folders+'/'+encodeURIComponent(key);
+const clipPath = (key:string, clip:string) => folderPath(key)+'/clips/'+encodeURIComponent(clip);
+function writeReference(path:string, method:string, body?:object) {
+  return requestJSON<{id:string}>(path, {method,body:JSON.stringify(body)});
+}
+export const collectionsAPI = {
+  list: (signal:AbortSignal) => requestJSON<import('./types').ClipCollection[]>(folders,{signal}),
+  read: (id:string,signal:AbortSignal) => requestJSON<import('./types').CollectionDetail>(folderPath(id),{signal}),
+  create: (name:string,request_id:string) => writeReference(folders,'POST',{name,request_id}),
+  rename: (id:string,name:string) => writeReference(folderPath(id),'PATCH',{name}),
+  remove: (id:string) => requestJSON(folderPath(id),{method:'DELETE'}),
+  save: (id:string,data:{request_id:string;media_id:string;start_ms:number;end_ms:number;note:string}) =>
+    writeReference(folderPath(id)+'/clips','POST',data),
+  update: (id:string,clip:string,collection_id:string,note:string) =>
+    writeReference(clipPath(id,clip),'PATCH',{collection_id,note}),
+  discard: (id:string,clip:string) => requestJSON(clipPath(id,clip),{method:'DELETE'}),
+};

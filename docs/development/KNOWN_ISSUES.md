@@ -88,3 +88,7 @@ Chromium protected preview took up to 23.08 s in a short run. Ranking quality re
 
 
 [2026-12-25 · ECHO V2 Stage 3](PHASE_REPORTS/ECHO_V2_3.md) — Snapshot lacks live connections and stored Tapo histories. Preview removal follows catalogue refresh (7.94 s observed). Archive pagination resets on return.
+
+## [ECHO V2 Stage 4](PHASE_REPORTS/ECHO_V2_4.md)
+
+A saved reference can outlive its recording. Open Collections refreshes permissions every six seconds after each response. Browser pause at the reference end is approximate. Large collections have no pagination yet.

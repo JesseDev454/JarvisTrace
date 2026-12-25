@@ -161,3 +161,8 @@ ECHO 72 browser passes, default 64, two expected skips each. Backend 423 passed 
 
 
 [2026-12-25 · ECHO V2 Stage 3](PHASE_REPORTS/ECHO_V2_3.md) — ECHO 80 passed, default 64 passed with two expected skips each. Backend 425 tests and 93 subtests passed. Both builds passed.
+
+## [ECHO V2 Stage 4](PHASE_REPORTS/ECHO_V2_4.md)
+
+Stage 4 PostgreSQL and backend checks passed 427 tests and 93 subtests. Real Tapo clips opened at 48.120 and 40.120 seconds in Chromium and Firefox. See the report for builds and browser runs.
+Final ECHO browser suite passed 82 with two expected skips. Flag-off build passed 64 with two expected skips. Both builds passed.

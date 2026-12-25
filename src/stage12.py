@@ -572,6 +572,9 @@ def create_app(*,catalog=None,search_fn=None,roots=None,store=None,storage_root=
             except Exception:
                 raise HTTPException(503,'Recording catalog unavailable. Check the local database and index.') from None
 
+    from src.echo_collections import router as collections_router
+    app.include_router(collections_router(store, current_user, catalog, refresh_catalog))
+
     @app.get('/',response_class=HTMLResponse)
     def page():
         built=ROOT/'frontend/dist/index.html'

@@ -1,3 +1,4 @@
+import { SaveClip } from './echo/Collections';
 import { echoEnabled } from './echo/Shell';
 import { CameraTimeline } from './camera-timeline';
 import { makeCameraTimeline, timelineSegmentAt, type TimelineSegment, type TimelineWindow } from './timeline-model';
@@ -451,6 +452,7 @@ function RecordingPlayer({ recording, timeline, initialTime = 0, resume, rate, s
     <div className="jt-investigation-media">
     <div className={analysis ? 'jt-recorded-stage jt-optical-active' : 'jt-recorded-stage'} ref={stage}>
       <div className="jt-optical-toolbar">
+        {echoEnabled && !failed && <SaveClip source={recording} start={time} end={Math.min(time+10,recording.duration_seconds)}/>}
         <button type="button" className="button button-secondary" aria-pressed={analysis} disabled={failed}
           onClick={() => { invalidateFrame(); setAnalysis(!analysis); setTrackId(''); setHistoryOpen(false); onInvestigation(null); }}>
           {analysis ? 'Close analysis' : 'Analyze footage'}

@@ -11,7 +11,7 @@ interface PreviewResult {
   message?: string;
 }
 
-function usePreview(key: string | undefined) {
+export function usePreview(key: string | undefined, refreshedByCatalogue = false) {
   const [result, setResult] = useState<PreviewResult>();
 
   useEffect(() => {
@@ -39,7 +39,7 @@ function usePreview(key: string | undefined) {
         }
         objectUrl = URL.createObjectURL(image);
         setResult({ key, url: objectUrl, presentation });
-        expiry = window.setTimeout(() => {
+        if (!refreshedByCatalogue) expiry = window.setTimeout(() => {
           if (objectUrl) URL.revokeObjectURL(objectUrl);
           setResult({ key, message: 'Select a time to refresh the preview.' });
         }, 8000);
@@ -54,7 +54,7 @@ function usePreview(key: string | undefined) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       setResult(previous => previous?.key === key ? undefined : previous);
     };
-  }, [key]);
+  }, [key, refreshedByCatalogue]);
 
   return result?.key === key ? result : undefined;
 }

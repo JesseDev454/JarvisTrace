@@ -590,7 +590,7 @@ test('lists scoped cameras, filters by site, and restores the directory on retur
   await expect(page.getByRole('link', { name: 'Open Reception camera' })).toHaveCount(0);
   await page.getByLabel('Find a camera').fill('Waiting');
   await page.getByRole('link', { name: 'Open Waiting room camera' }).click();
-  await expect(page.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Waiting room', exact: true })).toBeVisible();
   await expect(page.getByRole('slider', { name: 'Seek recording' })).toBeVisible();
   await page.getByRole('button', { name: 'Live view' }).click();
   await expect(page.getByText('Camera offline', { exact: true })).toBeVisible();

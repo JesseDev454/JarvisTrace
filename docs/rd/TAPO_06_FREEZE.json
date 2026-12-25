@@ -1,0 +1,117 @@
+{
+  "name": "Tapo-06-Frozen-01",
+  "base_commit": "c47e5da1e71bbf7dfe1b57fb5f67d8c078bd94b7",
+  "python": "3.13.17",
+  "packages": {
+    "torch": "2.14.0+cu130",
+    "torchvision": "0.29.0+cu130",
+    "transformers": "5.23.0",
+    "numpy": "2.5.4",
+    "ultralytics": "8.4.202",
+    "accelerate": "1.15.0",
+    "pillow": "11.3.0"
+  },
+  "opencv": "5.0.0",
+  "models": {
+    "omlab/omdet-turbo-swin-tiny-hf": {
+      "revision": "0baefcd002897ce30b1f5e840591fe0e7b99d3fb",
+      "files": {
+        "config.json": "c0d6546428c6dd7e72d9c8e2123cdd7ff24925dfbff9b535b66cd2f19ca65c46",
+        "merges.txt": "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a",
+        "model.safetensors": "439d1575d7e237ad565ed6969ea2a2dfcedf2086155e9ca3ac96cd6180a48cfd",
+        "preprocessor_config.json": "cc6c8ac92ba1a8a62065f3439ebb58f01e4895fa038901e1df14c3427a617e23",
+        "special_tokens_map.json": "2cdb3b8331a60c92fc1e55a13e9fd61fd2293c5a51275fdcccd62b780052530e",
+        "tokenizer_config.json": "e27c4dfb5e3f95e39968080f024ad7fd8f11709acfd0b9ae669285bbedc5fad3",
+        "vocab.json": "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349"
+      }
+    },
+    "IDEA-Research/grounding-dino-tiny": {
+      "revision": "a2bb814dd30d776dcf7e30523b00659f4f141c71",
+      "files": {
+        "added_tokens.json": "909e96cb32d92ce728a01bc99850cbba26196d74115c17ebeb019275412588f2",
+        "config.json": "eec82c5ab66e16df12a9a212e68ac011779927c2536cf9078658e35d85f0c67a",
+        "download-and-verify.log": "68776b85ac6d0e07e59e01ca1aaecf0446566118738b4b3db271143198708f7a",
+        "model.safetensors": "1a2412ef99bd74bcd3c2a246fa1e48581f8889a1300c9051974741314fc042f3",
+        "model.safetensors.verified-download.part": "cadfff7ec78b67282429425cdee66289ae91a884e64eb240408e4dcf5ea66b58",
+        "preprocessor_config.json": "8454179ba95e2ad22947835aad7b45862a601fc0055ab88bf1ee70892d3aea60",
+        "special_tokens_map.json": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+        "tokenizer.json": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66",
+        "tokenizer_config.json": "d40ab645b68211910b9170d22433d43186a6ec8ee6fd10ba170524b25bf4fb56",
+        "verify-offline.py": "a505deb32381349588a2a9efbc97e9dfe3d679d534bac2b76cb09ed773675e54",
+        "vocab.txt": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
+      }
+    },
+    "Qwen/Qwen3-VL-2B-Instruct": {
+      "revision": "89644892e4d85e24eaac8bacfd4f463576704203",
+      "files": {
+        "chat_template.json": "6f8a6a55027e3da5160105556cda5dd69f6423f1c32645f6730d32de7773d0c4",
+        "config.json": "bec4b3d446efa05807365c9e1cec03ac590836879d02f3a6da879971154bdd3b",
+        "generation_config.json": "1e241830b48b397cb0900101421df5450baddc7adf01e5fc86b5615865f3bae4",
+        "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+        "model.safetensors": "7de1838c87a5349b016c26a1c3f7d2bc400a3d485f95ef39a7059ffd734977a0",
+        "preprocessor_config.json": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516",
+        "tokenizer.json": "a5d85b6dcc535e6b93115a9ef287e6132fdbf30270da6218194ba742261173c7",
+        "tokenizer_config.json": "c2da771801886ad9ae98181793ffd3dfb7f1af30f6f7c6a4e15d7dbba52e2399",
+        "video_preprocessor_config.json": "7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13",
+        "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+      }
+    },
+    "yolo11m.pt": "d5ffc1a674953a08e11a8d21e022781b1b23a19b730afc309290bd9fb5305b95"
+  },
+  "queries": [
+    [
+      "bottle",
+      "water bottle"
+    ],
+    [
+      "water bottle",
+      "water bottle"
+    ],
+    [
+      "red wheeled suitcase",
+      "suitcase"
+    ],
+    [
+      "acoustic guitar",
+      "acoustic guitar"
+    ],
+    [
+      "black plastic chair",
+      "chair"
+    ],
+    [
+      "laptop",
+      "laptop"
+    ],
+    [
+      "backpack",
+      "backpack"
+    ],
+    [
+      "chair",
+      "chair"
+    ]
+  ],
+  "prompts": [
+    "water bottle",
+    "suitcase",
+    "acoustic guitar",
+    "chair",
+    "laptop",
+    "backpack",
+    "person"
+  ],
+  "arms": [
+    "combined",
+    "combined",
+    "both"
+  ],
+  "replayed": {
+    "empty": 2464,
+    "review": 43,
+    "supported": 138,
+    "uncertain": 3,
+    "events": 7
+  },
+  "local_archive_sha256": "1bb6a4ca177e0825a0f5f77eebb925415de4b28c7049dd520d326830e0f97350"
+}

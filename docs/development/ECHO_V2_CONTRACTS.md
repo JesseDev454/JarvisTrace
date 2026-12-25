@@ -1,0 +1,36 @@
+# ECHO V2 · stages 0–2
+
+The review branch starts from e14fe3e on 25 December 2026. Keep the original workspace and every earlier study. The V2 simulation is the review target for Search Home, Results and their shared header. Permanent visual approval is pending. Local simulation SHA-256 is 7BE4A0223917467AFF33230F6B5519BD033A6C024DE0B3F06B804593895C243D.
+
+## Capability map
+
+| UI | Contract and invariant |
+|---|---|
+| Sign in | Existing /api/session and /api/login. Server determines role and scope. Use the existing sign-in screen. Logout and expiry clear in-memory recent queries. Only the theme preference is newly stored locally. |
+| Header | Search → #/search, Cameras → #/cameras, Archive → #/recordings. Account exposes secondary settings, theme and sign out. Keep legacy permission checks on all direct routes. No Collections destination until persistence exists. |
+| Home | Search text is required. Examples fill the field. Recent submissions are deduplicated, limited to five, memory-only, and clearable. Dates narrow the recording selector. A date-scoped search requires choosing a matching recording. The backend does not provide a general object-type filter. |
+| Results | POST /api/search retains hybrid, limit 10, optional camera_id, video_id, start_seconds, end_seconds and semantic_sources. Preserve /api/search/fine-grained and /api/search/reference-image. Reject unsupported clip time restrictions for these alternative paths in ECHO. Abort superseded requests and guard response application. Display rank only. No new confidence or identity inference. |
+| Evidence | Use server-issued playback and evidence URLs. Show capture start plus window offset when available and retain recording-relative bounds. Samples mark actual evidence timestamps. A sampled frame may differ from the first frame of the window. |
+| Labels | Only on demand via authorized recording history. Require matching camera, recording, media, source dimensions, browser frame callback and API-verified PTS. Never copy a search response box over arbitrary frames. Hide on seeks and unverified frames. The labels are recorded detections, not guaranteed semantic matches. |
+| Investigation | Open the existing camera workspace and preserve query, selection and time on return. Existing camera, recording, administration and setup screens stay in their prior designs. No new saves, notes, exports, migrations, user controls or model policies. |
+
+## Structural and visual checks
+
+App → TopBar → EchoBrand, main navigation with existing motion rail and AccountMenu. App → SearchPage → home identity, search form, scope selectors, disclosure, recent list or feedback, results list, player, evidence and coverage disclosure. On phones the selected footage precedes the list. Preserve keyboard and reduced-motion behavior. Manrope and IBM Plex Mono remain local. The two supplied waveform SVGs and a separate architectural illustration avoid baking simulation pixels into production.
+
+Dark canvas #101317, text #faf9f7, accent #ebc89d. Light canvas #f7f3ee, text #251f19, accent #805932. At 1440 × 900 the target home input spans x=240–1200 and y=305–377. The capture matches these edges to visual inspection. Three filters follow at y=409. Result list and media columns use approximately 30% and 68% of the inner width. Full evidence frames use contain. Thus the 16:9 Tapo picture has side margins in the wide reference surface. Preserve the native aspect ratio.
+
+Review covered the V2 simulation, supplied measurements and captures. Reference Fidelity Enforcer guided matched-state overlays. Impeccable and Hallmark informed the smaller mobile controls, uncluttered navigation and compact coverage disclosure. Web Design Guidelines and the React skills informed keyboard order, native controls, effect cleanup and conditional rendering. Existing evidence was sufficient for the task. No additional vendor investigation. Style Decoder and Design to Code were unavailable by those exact names. The application was compared directly. Earlier workspace guidance still applies outside this scoped design review.
+
+## Build and rollback
+
+Use Node 24 and the frontend lockfile. From frontend in a fresh PowerShell session:
+
+~~~powershell
+npm ci
+$env:VITE_ECHO_V2 = '1'
+npm run build
+npm test
+~~~
+
+The default build uses the existing presentation. Remove the environment variable before rebuilding to roll back. Keep the previous dist and hashed assets together. The feature is a build selection, not a runtime permission. Never point this test suite at a production database. Review failures in the phase report before deciding on release.

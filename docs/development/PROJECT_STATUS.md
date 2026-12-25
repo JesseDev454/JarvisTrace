@@ -98,3 +98,8 @@ Stage 6 is under review on feature/echo-v2. Local ECHO is opt-in. No merge, rele
 ## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
 
 Stage 6 follow-up verified on the isolated ECHO branch. Awaiting release approval. No default switch.
+
+
+## ECHO V2 default build
+
+The local release branch selects ECHO V2 by default. Existing installed bundles require a rebuild. See the [release check](PHASE_REPORTS/ECHO_V2_DEFAULT.md).

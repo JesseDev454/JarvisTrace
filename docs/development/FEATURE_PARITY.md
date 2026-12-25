@@ -104,3 +104,8 @@ Both modes returned the same three backpack window starts on each of two simulat
 ## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
 
 Both modes validated decoded top thumbnails against a real API and both recorded paths. All 68 thumbnail burst requests decoded and a restricted warm-cache read returned 403.
+
+
+## ECHO V2 default build
+
+Development, local production and the backend Dockerfile now select the same ECHO interface by default. Search, playback and camera permissions are unchanged. See the [release check](PHASE_REPORTS/ECHO_V2_DEFAULT.md).

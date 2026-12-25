@@ -182,3 +182,7 @@ Extra two-worker ECHO pass had 87 passed, one Firefox setup timeout and two skip
 ## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
 
 431 backend and 93 subtests passed. Final legacy 64 passed and ECHO 88 passed with two expected Firefox skips per mode. All four production browser checks, both serial Windows smoke modes, both builds and offline Docker image checks passed.
+
+## ECHO V2 default
+
+Default browser suite 88 passed and legacy 64 passed, two expected Firefox skips per run. Production lab 4 passed. Backend repeat 431 passed plus 93 subtests after one initial timeout. See [verification and build details](PHASE_REPORTS/ECHO_V2_DEFAULT.md).

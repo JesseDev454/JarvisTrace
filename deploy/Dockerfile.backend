@@ -4,7 +4,7 @@ WORKDIR /web
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
-ARG VITE_ECHO_V2=0
+ARG VITE_ECHO_V2=1
 RUN VITE_ECHO_V2="$VITE_ECHO_V2" npm run build
 
 FROM python:3.12-slim AS runtime

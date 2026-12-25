@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
+import { echoMode } from './echo-mode';
 
+// The fixture server builds in production mode before serving it.
+process.env.VITE_ECHO_V2 = echoMode('production');
 const chromiumExecutable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 
 export default defineConfig({

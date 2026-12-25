@@ -42,6 +42,8 @@ Open [JarvisTrace on localhost](http://127.0.0.1:8770). If MediaMTX is outside y
 3. **Configure local secrets.** If `scene-search-prototype/.env` is missing, copy the template there. Set the database credentials and generate the shared MediaMTX hook token using the [operations guide](docs/JARVISTRACE_FRONTEND_AND_OPERATIONS.md). Keep credentials and private recordings out of Git.
 4. **Build and migrate.** Run each command below in order. Stop if any step fails.
 
+ECHO V2 is the default for development, production builds and Docker. Existing deployments need a rebuild. For the legacy interface, set `$env:VITE_ECHO_V2 = '0'` before building or pass `--build-arg VITE_ECHO_V2=0` to Docker. See [build and rollback](docs/development/ECHO_V2_CONTRACTS.md#build-and-rollback).
+
 ~~~powershell
 Push-Location frontend
 npm ci

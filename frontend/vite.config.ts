@@ -1,11 +1,12 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type UserConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { fileURLToPath } from 'node:url';
+import { echoMode, frontendRoot } from './echo-mode';
 
 const browserTest = process.env.JARVISTRACE_BROWSER_TEST === '1';
 
-export default defineConfig({
-  root: fileURLToPath(new URL('./', import.meta.url)),
+export default defineConfig(({ mode }): UserConfig => ({
+  root: frontendRoot,
+  define: { 'import.meta.env.VITE_ECHO_V2': JSON.stringify(echoMode(mode)) },
   plugins: [react()],
   build: { outDir: browserTest ? '../outputs/implementation/browser-dist' : 'dist', emptyOutDir: true },
   server: {
@@ -18,4 +19,4 @@ export default defineConfig({
       '/auth': 'http://127.0.0.1:8770',
     },
   },
-});
+}));

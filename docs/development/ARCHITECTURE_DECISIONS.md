@@ -126,3 +126,8 @@ Pin release verification to an explicit disposable loopback target. Keep the bui
 ## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
 
 Bound independent image transforms to two slots with per-key in-flight sharing and short metadata locking. Keep authorization per request. Serve a dedicated built bundle with no live proxy in browser fixture tests.
+
+
+## ECHO V2 default build
+
+Resolve VITE_ECHO_V2 once per build using Vite mode and environment precedence. Playwright uses production mode for its fixture bundle. Fail invalid values early and preserve 0 as an explicit legacy build. See the [release check](PHASE_REPORTS/ECHO_V2_DEFAULT.md).

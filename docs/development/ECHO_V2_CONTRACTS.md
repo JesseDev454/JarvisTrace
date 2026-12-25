@@ -30,12 +30,12 @@ Use Node 24 and the frontend lockfile. From frontend in a fresh PowerShell sessi
 
 ~~~powershell
 npm ci
-$env:VITE_ECHO_V2 = '1'
+Remove-Item Env:VITE_ECHO_V2 -ErrorAction SilentlyContinue
 npm run build
 npm test
 ~~~
 
-The default build uses the existing presentation. Remove the environment variable before rebuilding to roll back. Keep the previous dist and hashed assets together. The feature is a build selection, not a runtime permission. Never point this test suite at a production database. Review failures in the phase report before deciding on release.
+ECHO V2 is the default. To build the legacy interface, set `$env:VITE_ECHO_V2 = '0'` before the build and tests, or use `--build-arg VITE_ECHO_V2=0` for the backend Docker image. To restore ECHO remove any override including frontend .env files or explicitly set 1, then rebuild and redeploy. Keep the previous dist and hashed assets together. The feature is a build selection, not a runtime permission. Never point this test suite at a production database. Review failures in the phase report before deciding on release.
 
 ## Stage 4 private references
 

@@ -107,3 +107,8 @@ Two busy legacy evidence image responses and late Firefox setup and teardown fai
 ## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
 
 Concurrent browser launches can stall on Windows. Run supervisor and browser tests sequentially. Rapid switches can still encounter the separate optional detector busy response. The final supervised image and production checks had no 5xx responses. Favicon requests still return 404.
+
+
+## ECHO V2 default build
+
+An existing frontend .env override of 0 will still select legacy. A running server may still serve a previous bundle until redeployment. Vite warns about future native config loader compatibility and the existing large HLS chunk. See the [release check](PHASE_REPORTS/ECHO_V2_DEFAULT.md).

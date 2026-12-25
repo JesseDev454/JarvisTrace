@@ -103,3 +103,7 @@ A new database requires the original prototype schema before Alembic adoption. S
 ECHO first frame and post-response rendering exceeded the proposed 10% comparison trigger. A nonuniform stream copy was rejected. Capture overlap, one transient object-preview 503, true browser zoom, physical devices and visual acceptance remain review items.
 
 Two busy legacy evidence image responses and late Firefox setup and teardown failures keep release pending.
+
+## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
+
+Concurrent browser launches can stall on Windows. Run supervisor and browser tests sequentially. Rapid switches can still encounter the separate optional detector busy response. The final supervised image and production checks had no 5xx responses. Favicon requests still return 404.

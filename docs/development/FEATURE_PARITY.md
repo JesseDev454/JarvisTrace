@@ -100,3 +100,7 @@ Settings, account access, upload, queue and camera management use ECHO. Server-m
 ## [ECHO V2 Stage 6](PHASE_REPORTS/ECHO_V2_6.md)
 
 Both modes returned the same three backpack window starts on each of two simulated paths. ECHO additionally demonstrated protected save, reload, playback, focus return and revocation. No fresh live Tapo claim.
+
+## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
+
+Both modes validated decoded top thumbnails against a real API and both recorded paths. All 68 thumbnail burst requests decoded and a restricted warm-cache read returned 403.

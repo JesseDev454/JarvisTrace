@@ -44,6 +44,10 @@ async function main() {
     expect([403, 404]).toContain(searchDenied.status());
 
     const page = await context.newPage();
+    const evidenceErrors = [];
+    page.on('response', r => {
+      if (new URL(r.url()).pathname.startsWith('/evidence/') && !r.ok()) evidenceErrors.push(r.status());
+    });
     await page.goto('/');
     await expect(page.getByLabel('Describe what you are looking for')).toBeVisible();
     const echo = await page.locator('.echo').count() > 0;
@@ -80,6 +84,7 @@ async function main() {
     // ECHO opens the top window automatically. Legacy needs an explicit selection.
     const top = page.locator('.result-select').first();
     await expect(top).toBeVisible({ timeout: 90000 });
+    await expect.poll(() => top.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
     if (!echo) await top.click();
     await expect(page.locator('video')).toHaveAttribute('src', own.playback_url);
     await expect.poll(() => page.locator('video').evaluate(video =>
@@ -129,6 +134,7 @@ async function main() {
       }
       console.log('Crop search overlapped the reviewed interval, sought to the result, and rejected both negative queries.');
     }
+    expect(evidenceErrors).toEqual([]);
     console.log('Scoped search returned playable footage. Restricted search and playback were denied.');
     if (env.DEMO_BROWSER_PASS_FILE) {
       writeFileSync(env.DEMO_BROWSER_PASS_FILE, 'passed\n', { flag: 'wx' });

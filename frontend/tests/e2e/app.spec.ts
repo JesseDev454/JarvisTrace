@@ -136,6 +136,9 @@ async function fulfillSearch(route: Route, result: { results: unknown[]; result_
 test.beforeEach(async ({ page }) => {
   await installApiMocks(page);
   await page.goto('/', { waitUntil: 'domcontentloaded' });
+  // The entry document can be ready before React requests its session. Never
+  // replace a route or reload while the initial session is still pending.
+  await expect(page.getByLabel('Describe what you are looking for')).toBeVisible();
 });
 
 test('searches footage, opens a candidate, and shows its evidence and player', async ({ page }) => {
@@ -632,6 +635,11 @@ test('scopes capture dates through a real recording filter and returns to the se
     expect(route.request().postDataJSON()).toMatchObject({ query: 'Black backpack', camera_id: 'G507', video_id: 'demo01', start_seconds: 3 });
     await fulfillSearch(route, { results: [match] });
   });
+  // Load this test's catalogue explicitly instead of racing the initial fetch.
+  const catalogue = page.waitForResponse(r => r.url().endsWith('/api/recordings'));
+  await page.reload();
+  await catalogue;
+  await expect(page.getByLabel('Recording', {exact:true}).locator('option')).toHaveCount(3);
   await page.getByRole('button', { name: 'Black backpack', exact: true }).click();
   await page.getByLabel('Camera', { exact: true }).selectOption('G507');
   await page.getByText('Dates, clip time and search profile').click();
@@ -663,6 +671,11 @@ test('scopes capture dates through a real recording filter and returns to the se
 test('distinguishes no indexed footage from a forbidden camera scope', async ({ page }) => {
   await page.route('**/api/recordings', route => route.fulfill({ json: { recordings: recordings.map(row => ({...row, indexed: false})) } }));
   await page.route('**/api/search', route => fulfillSearch(route, { results: [], result_status: 'no_candidates' }));
+  // Load this test's catalogue explicitly instead of racing the initial fetch.
+  const catalogue = page.waitForResponse(r => r.url().endsWith('/api/recordings'));
+  await page.reload();
+  await catalogue;
+  await expect(page.getByLabel('Recording', {exact:true}).locator('option')).toHaveCount(3);
   await page.getByRole('button', { name: 'Water bottle', exact: true }).click();
   const search = page.getByRole('button', { name: 'Search footage' });
   await search.click();

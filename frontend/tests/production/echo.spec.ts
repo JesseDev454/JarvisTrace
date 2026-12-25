@@ -18,6 +18,10 @@ async function login(page:Page,account:string){
 }
 type RecordingRow={camera_id:string;video_id:string;playback_url:string;indexed:boolean;capture_start:string;duration_seconds:number};
 test('real build, two recorded paths, playback and permission boundaries',async({page,browser,request})=>{
+  const imageErrors:number[]=[];
+  page.on('response',res=>{
+    if(new URL(res.url()).pathname.startsWith('/evidence/') && !res.ok())imageErrors.push(res.status());
+  });
   const root=await request.get('/');
   expect((await root.text()).replace(/\r\n?/g,'\n')).toEqual(readFileSync(join(dist,'index.html'),'utf8').replace(/\r\n?/g,'\n'));
   for(const name of readdirSync(join(dist,'assets'))){
@@ -39,6 +43,11 @@ test('real build, two recorded paths, playback and permission boundaries',async(
     const q=page.getByLabel('Describe what you are looking for');
     await q.fill('backpack');
     const response=page.waitForResponse(r=>r.url().endsWith('/api/search'),{timeout:90000});
+    // A CPU detector can outlive an abandoned window. When explicitly
+    // exercising overlays, inspect the response before leaving the footage.
+    const overlay=echo && process.env.ECHO_EXPECT_OBJECT_PREVIEW==='1'
+      ? page.waitForResponse(r=>new URL(r.url()).pathname.startsWith('/api/object-preview/'),{timeout:90000})
+      : undefined;
     await q.press('Enter');
     const result=await response;
     expect(result.status()).toBe(200);
@@ -47,9 +56,16 @@ test('real build, two recorded paths, playback and permission boundaries',async(
     expect(results.every((r:RecordingRow)=>r.video_id===row.video_id)).toBe(true);
     console.log('ranking',row.camera_id,JSON.stringify(results.map((r:{start_seconds:number})=>r.start_seconds)));
     const first=page.locator('.result-select').first();
+    const thumbnail=first.locator('img');
+    await expect.poll(()=>thumbnail.evaluate((im:HTMLImageElement)=>im.naturalWidth)).toBeGreaterThan(0);
     if(!echo)await first.click();
     const video=page.locator('video').first();
     await expect.poll(()=>video.evaluate((v:HTMLVideoElement,range:number[])=>v.readyState>=2 && v.videoWidth>0 && v.currentTime>=range[0]-.1 && v.currentTime<=range[1]+.1,[results[0].start_seconds,results[0].end_seconds]),{timeout:20000}).toBe(true);
+    if(overlay){
+      const preview=await overlay;
+      expect(preview.status()).toBe(200);
+      expect((await preview.json()).video_id).toBe(row.video_id);
+    }
     if(echo && row===b){
       await button(page,'Save clip').click();
       const dialog=page.getByRole('dialog');
@@ -73,6 +89,7 @@ test('real build, two recorded paths, playback and permission boundaries',async(
       await expect(page.locator('.echo-clips button').first()).toBeVisible();
     }
   }
+  expect(imageErrors).toEqual([]);
   const limited=await browser.newPage();
   try{
     await login(limited,'limited');

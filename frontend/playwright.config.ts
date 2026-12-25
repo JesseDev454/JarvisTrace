@@ -24,12 +24,23 @@ export default defineConfig({
         ...(chromiumExecutable ? { launchOptions: { executablePath: chromiumExecutable } } : {}),
       },
     },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    {
+      name: 'firefox',
+      use: {
+        ...devices['Desktop Firefox'],
+        // Keep failure actions/network and failure screenshots without a continuous
+        // screencast or DOM snapshots during media playback and context teardown.
+        trace: { mode: 'retain-on-failure', screenshots: false, snapshots: false },
+      },
+    },
   ],
   webServer: {
-    command: 'npm run dev -- --port 5173 --strictPort',
+    // Exercise a fixed build. Avoid HMR reloads and first-navigation transforms
+    // while Playwright is installing session and protected-media routes.
+    command: 'npm run test:serve',
+    env: { JARVISTRACE_BROWSER_TEST: '1' },
     url: 'http://127.0.0.1:5173',
-    reuseExistingServer: process.env.CI !== 'true',
+    reuseExistingServer: false,
     timeout: 30_000,
   },
 });

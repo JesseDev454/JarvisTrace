@@ -4,7 +4,8 @@ from hashlib import sha256
 from io import BytesIO
 import math
 from tempfile import TemporaryFile
-from threading import Lock
+from concurrent.futures import Future, wait
+from threading import BoundedSemaphore, Lock
 
 from PIL import Image
 
@@ -174,26 +175,53 @@ def find(connection, identity, kind, slot, target=None):
 class ImageCache:
     """Byte-bounded, single-flight cache for verified legacy image transforms."""
 
-    def __init__(self):
+    def __init__(self, *, workers=2, wait_seconds=2.0):
         self._items = OrderedDict()
         self._lock = Lock()
         self._bytes = 0
+        self._pending = {}
+        self._slots = BoundedSemaphore(workers)
+        self._wait = wait_seconds
 
     def get(self, key, render):
         from src.timeline_preview import PreviewBusy
 
-        if not self._lock.acquire(timeout=.4):
-            raise PreviewBusy('Image generation is busy')
-        try:
+        # Hold only the metadata lock for lookups. Each caller keeps its own
+        # source validation and authorization, including after a shared render.
+        with self._lock:
             if key in self._items:
                 self._items.move_to_end(key)
                 return self._items[key]
-            body = render()
+            pending = self._pending.get(key)
+            if pending is None:
+                if len(self._pending) >= 16:
+                    raise PreviewBusy('Image queue is full')
+                self._pending[key] = flight = Future()
+
+        if pending is not None:
+            if not wait([pending], timeout=self._wait).done:
+                raise PreviewBusy('Image generation is busy')
+            return pending.result()
+
+        try:
+            if not self._slots.acquire(timeout=self._wait):
+                raise PreviewBusy('Image generation is busy')
+            try:
+                body = render()
+            finally:
+                self._slots.release()
             if len(body) <= MAX_IMAGE_BYTES:
-                while self._items and (len(self._items) >= 96 or self._bytes + len(body) > 8 * 1024 ** 2):
-                    self._bytes -= len(self._items.popitem(last=False)[1])
-                self._items[key] = body
-                self._bytes += len(body)
+                with self._lock:
+                    while self._items and (len(self._items) >= 96 or
+                                           self._bytes + len(body) > 8 * 1024 ** 2):
+                        self._bytes -= len(self._items.popitem(last=False)[1])
+                    self._items[key] = body
+                    self._bytes += len(body)
+            flight.set_result(body)
             return body
+        except BaseException as exc:
+            flight.set_exception(exc)
+            raise
         finally:
-            self._lock.release()
+            with self._lock:
+                del self._pending[key]

@@ -178,3 +178,7 @@ Final ECHO run with VITE_ECHO_V2=1 passed npm run build and npm test -- --output
 PostgreSQL and MediaMTX enabled, 427 tests and 93 subtests passed. Browser regression 64 legacy and 88 ECHO passed with two expected Firefox skips each. Real FastAPI production suite 2/2 per mode. Native Windows smoke and Docker builds passed.
 
 Extra two-worker ECHO pass had 87 passed, one Firefox setup timeout and two skips. Separate Firefox diagnostics also reproduced runner failures. Keep release on hold. Both Windows supervisor modes passed playback and role checks.
+
+## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
+
+431 backend and 93 subtests passed. Final legacy 64 passed and ECHO 88 passed with two expected Firefox skips per mode. All four production browser checks, both serial Windows smoke modes, both builds and offline Docker image checks passed.

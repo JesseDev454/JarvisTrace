@@ -94,3 +94,7 @@ Stage 5 is available for local review on feature/echo-v2. Sign-in, first run and
 ## [ECHO V2 Stage 6](PHASE_REPORTS/ECHO_V2_6.md)
 
 Stage 6 is under review on feature/echo-v2. Local ECHO is opt-in. No merge, release or default switch.
+
+## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
+
+Stage 6 follow-up verified on the isolated ECHO branch. Awaiting release approval. No default switch.

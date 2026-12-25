@@ -122,3 +122,7 @@ The server session owns bootstrap eligibility. Only after first-admin creation c
 ## [ECHO V2 Stage 6](PHASE_REPORTS/ECHO_V2_6.md)
 
 Pin release verification to an explicit disposable loopback target. Keep the build flag off by default, ship the existing retrieval policy, retain old hashed assets through rollback and leave additive collection data intact.
+
+## [Stage 6 Firefox and image follow-up](PHASE_REPORTS/ECHO_V2_6_FIXES.md)
+
+Bound independent image transforms to two slots with per-key in-flight sharing and short metadata locking. Keep authorization per request. Serve a dedicated built bundle with no live proxy in browser fixture tests.

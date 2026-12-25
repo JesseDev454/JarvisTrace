@@ -102,7 +102,11 @@ async function installApiMocks(page: Page) {
       absent_item_queries_returning_candidates: '3 of 3',
       warning: 'Small, single-camera sample. Candidate returns do not prove absence or presence.' },
   }));
-  await page.route('**/media/opaque-demo-01', (route) => route.fulfill({
+  // Synthetic recordings must never reach the local API via Vite. Specific
+  // observation tests register their own responses after this fallback.
+  await page.route('**/api/object-preview/opaque-demo-*', route => route.fulfill({status:404}));
+  await page.route('**/media/opaque-demo-*/timeline-preview?*', route => route.fulfill({status:404}));
+  await page.route('**/media/opaque-demo-{01,02}', (route) => route.fulfill({
     status: 200,
     contentType: 'video/mp4',
     headers: { 'accept-ranges': 'bytes' },

@@ -72,6 +72,7 @@ if (process.env.VITE_ECHO_V2 === '1') {
     await click('Play clip');
     await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.currentTime)).toBeCloseTo(.2,1);
     await click('Close preview');
+    await expect(page.getByRole('button',{name:'Play clip',exact:true})).toBeFocused();
     for(const width of [1920,1440,1280,1051,1050,768,390,320]){
       await page.setViewportSize({width,height:850});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

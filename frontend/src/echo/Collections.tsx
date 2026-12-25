@@ -18,8 +18,13 @@ function Dialog({title, close, children, submit, action, busy=false, error}:{
   const ref=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
     const dialog=ref.current!;
+    const trigger=document.activeElement;
     dialog.showModal();
-    return ()=>dialog.close();
+    return ()=>{
+      dialog.close();
+      // React can detach the native dialog before its implicit focus restore.
+      if(trigger instanceof HTMLElement && trigger.isConnected)trigger.focus({preventScroll:true});
+    };
   },[]);
   return <dialog className="ec-dialog" aria-label={title} ref={ref} onCancel={e=>{e.preventDefault();if(!busy)close();}}>
     <form onSubmit={e=>{e.preventDefault(); if(!busy)submit?.();}}>

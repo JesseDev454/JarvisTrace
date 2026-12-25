@@ -59,3 +59,8 @@ Each clip contains id, video_id, camera_id, camera_name, start_ms, end_ms, note,
 GET /api/session is authoritative. Only setup_required=true without a user offers bootstrap. A session failure offers Retry. POST /api/setup/admin accepts display_name, email and password once, returns 201 with user and sets the session cookie. A conflict (409) returns to sign-in. POST /api/login uses email and password. POST /api/logout ends the session. Avoid recording credentials in screenshots and traces.
 
 Both roles can open #/settings and #/account. Administrator-only #/users, #/camera-settings, #/import and #/processing retain the existing protected operations. GET and PUT /api/admin/search-settings keep the crop_search_enabled contract. Do not send camera credentials to the path field. No new privileged public service or fabricated storage measurements.
+
+
+## [ECHO V2 release review](PHASE_REPORTS/ECHO_V2_6.md)
+
+Closing a saved clip returns focus to its invoking control when still mounted, without scrolling the page. Preserve the real filter and evidence context even where it moves the player lower than the illustrative reference. Test both themes at the five reference widths and around the 1050 px breakpoint. Visual approval remains with the user.

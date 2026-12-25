@@ -45,7 +45,9 @@ async function main() {
 
     const page = await context.newPage();
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Search footage' })).toBeVisible();
+    await expect(page.getByLabel('Describe what you are looking for')).toBeVisible();
+    const echo = await page.locator('.echo').count() > 0;
+    await expect(page.getByRole('heading', { name: 'Find a missing object.' })).toBeVisible();
     await page.getByLabel('Camera', { exact: true }).selectOption(env.DEMO_CAMERA);
     await page.getByLabel('Recording', { exact: true }).selectOption(env.DEMO_ALLOWED_VIDEO);
     const crop = env.DEMO_CROP === '1';
@@ -74,8 +76,11 @@ async function main() {
         .toBeGreaterThanOrEqual(0.5);
       console.log(JSON.stringify({ expected, observed: [first.start_seconds, first.end_seconds] }));
     }
-    await page.getByRole('button', { name: new RegExp('Camera ' + env.DEMO_CAMERA) })
-      .first().click({ timeout: 90000 });
+    expect(first?.video_id).toBe(env.DEMO_ALLOWED_VIDEO);
+    // ECHO opens the top window automatically. Legacy needs an explicit selection.
+    const top = page.locator('.result-select').first();
+    await expect(top).toBeVisible({ timeout: 90000 });
+    if (!echo) await top.click();
     await expect(page.locator('video')).toHaveAttribute('src', own.playback_url);
     await expect.poll(() => page.locator('video').evaluate(video =>
       video.readyState >= 2 && video.videoWidth > 0 && !video.error

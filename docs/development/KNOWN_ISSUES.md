@@ -96,3 +96,10 @@ A saved reference can outlive its recording. Open Collections refreshes permissi
 ## [ECHO V2 Stage 5](PHASE_REPORTS/ECHO_V2_5.md)
 
 A new database requires the original prototype schema before Alembic adoption. Setup cannot configure storage, test RTSP or change existing account grants. Resume after tab loss through normal sign-in.
+
+
+## [ECHO V2 Stage 6](PHASE_REPORTS/ECHO_V2_6.md)
+
+ECHO first frame and post-response rendering exceeded the proposed 10% comparison trigger. A nonuniform stream copy was rejected. Capture overlap, one transient object-preview 503, true browser zoom, physical devices and visual acceptance remain review items.
+
+Two busy legacy evidence image responses and late Firefox setup and teardown failures keep release pending.

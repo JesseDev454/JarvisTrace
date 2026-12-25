@@ -89,3 +89,8 @@ ECHO V2 Stage 4 is in local review on feature/echo-v2. Saved clips from Search a
 ## [ECHO V2 Stage 5](PHASE_REPORTS/ECHO_V2_5.md)
 
 Stage 5 is available for local review on feature/echo-v2. Sign-in, first run and administration use ECHO V2 when opted in. Stage 6 is paused.
+
+
+## [ECHO V2 Stage 6](PHASE_REPORTS/ECHO_V2_6.md)
+
+Stage 6 is under review on feature/echo-v2. Local ECHO is opt-in. No merge, release or default switch.

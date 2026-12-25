@@ -95,3 +95,8 @@ ECHO V2 supports private collections, notes, chronological clip selection, move 
 ## [ECHO V2 Stage 5](PHASE_REPORTS/ECHO_V2_5.md)
 
 Settings, account access, upload, queue and camera management use ECHO. Server-managed storage is informational. RTSP testing and account editing remain unavailable.
+
+
+## [ECHO V2 Stage 6](PHASE_REPORTS/ECHO_V2_6.md)
+
+Both modes returned the same three backpack window starts on each of two simulated paths. ECHO additionally demonstrated protected save, reload, playback, focus return and revocation. No fresh live Tapo claim.

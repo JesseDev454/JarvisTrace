@@ -171,3 +171,10 @@ Final ECHO browser suite passed 82 with two expected skips. Flag-off build passe
 
 Real fresh PostgreSQL first-admin races yielded 201 and 409 in both runs. Investigator requests to users, jobs and search settings returned 403. Backend passed 427 tests and 93 subtests.
 Final ECHO run with VITE_ECHO_V2=1 passed npm run build and npm test -- --output ../outputs/echo/tests5final. Chromium and Firefox passed 88 tests in 3.5 minutes with zero failures and two expected Chromium-only checks skipped in Firefox. Both local hostnames served the current build. All 108 images linked by the local review page resolved.
+
+
+## [ECHO V2 Stage 6](PHASE_REPORTS/ECHO_V2_6.md)
+
+PostgreSQL and MediaMTX enabled, 427 tests and 93 subtests passed. Browser regression 64 legacy and 88 ECHO passed with two expected Firefox skips each. Real FastAPI production suite 2/2 per mode. Native Windows smoke and Docker builds passed.
+
+Extra two-worker ECHO pass had 87 passed, one Firefox setup timeout and two skips. Separate Firefox diagnostics also reproduced runner failures. Keep release on hold. Both Windows supervisor modes passed playback and role checks.

@@ -4,7 +4,8 @@ WORKDIR /web
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
-RUN npm run build
+ARG VITE_ECHO_V2=0
+RUN VITE_ECHO_V2="$VITE_ECHO_V2" npm run build
 
 FROM python:3.12-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
@@ -23,6 +24,7 @@ COPY src/ ./src/
 COPY migrations/ ./migrations/
 COPY alembic.ini ./
 COPY config/ ./config/
+COPY docs/evaluation/stage11_text_exclusions.json ./docs/evaluation/stage11_text_exclusions.json
 COPY --from=frontend-builder /web/dist ./frontend/dist
 EXPOSE 8770
 CMD ["sh", "-c", "python -m src.stage10 migrate && exec uvicorn src.stage12:create_app --no-proxy-headers --factory --host 127.0.0.1 --port 8770"]

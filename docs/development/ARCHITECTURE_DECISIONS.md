@@ -117,3 +117,8 @@ Build flag VITE_ECHO_V2=1 selects the ECHO presentation with shared search and s
 ## [ECHO V2 Stage 5](PHASE_REPORTS/ECHO_V2_5.md)
 
 The server session owns bootstrap eligibility. Only after first-admin creation can a tab-local ID resume the camera step. No secrets or privileges are stored in the marker.
+
+
+## [ECHO V2 Stage 6](PHASE_REPORTS/ECHO_V2_6.md)
+
+Pin release verification to an explicit disposable loopback target. Keep the build flag off by default, ship the existing retrieval policy, retain old hashed assets through rollback and leave additive collection data intact.

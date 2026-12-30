@@ -1,10 +1,12 @@
 # JarvisTrace
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 **Search surveillance footage in ordinary language and check each match against the original recording.**
 
 An investigator looking for a *black backpack with white stripes* can narrow the search to authorized cameras and times, open a ranked moment, then inspect the object in the displayed frame. Where observations exist, the investigator can jump between recorded appearances and see where the evidence stops.
 
-[Run locally](#run-locally) · [Architecture](#architecture) · [Verification](#verification) · [Object-level evaluation](#object-level-evaluation) · [Documentation](#documentation)
+[Run locally](#run-locally) · [Architecture](#architecture) · [Verification](#verification) · [Object-level evaluation](#object-level-evaluation) · [Documentation](#documentation) · [License](#license)
 
 ## From a description to footage
 
@@ -134,3 +136,9 @@ Physical validation still requires **21 CCTV recordings across six sessions**, i
 | Project history | [Earlier SQLite and ChromaDB experiments](https://github.com/JesseDev454/JarvisTrace/blob/50256fece45e1156e5bdf37c9ab2caeb1b94966f/README.md) |
 
 **Group 8 final-year project** · Design and Implementation of a Text-Guided Surveillance Video Retrieval System for Portable Objects.
+
+## License
+
+JarvisTrace's original software and associated documentation are released under the [MIT License](LICENSE), copyright 2026 JarvisTrace Group 8 contributors.
+
+Third-party dependencies, model weights, datasets, footage, fonts, and reference assets remain subject to their respective owners' licences and terms. The MIT licence does not grant rights to third-party material. Use only footage and cameras that you are authorized to access.
